@@ -53,8 +53,24 @@ exports.projectSchema = z.object({
       z.object({
         id: z.string().optional(),
         title: z.string().min(1).max(200),
-        url: z.string().min(1).max(2000),
+        url: z.string().min(1).max(8_000_000),
+        kind: z.enum(["link", "file"]).optional(),
+        content_type: z.string().max(120).optional().nullable(),
+        size_bytes: z.number().nonnegative().optional().nullable(),
         added_at: z.string().optional(),
+      }),
+    )
+    .optional(),
+  updates: z
+    .array(
+      z.object({
+        id: z.string(),
+        kind: z.enum(["update", "comment"]).default("update"),
+        health: z.enum(["On Track", "At Risk", "Off Track"]).optional().nullable(),
+        body: z.string().min(1).max(10000),
+        author_name: z.string().max(200).optional().nullable(),
+        author_avatar: z.string().max(1000).optional().nullable(),
+        created_at: z.string(),
       }),
     )
     .optional(),

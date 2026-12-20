@@ -24,6 +24,11 @@ router.put(
   requireMinimumRole("Member"),
   projectController.updateProject,
 );
+router.post(
+  "/:id/resources/upload",
+  requireMinimumRole("Member"),
+  projectController.uploadProjectResource,
+);
 router.delete(
   "/:id",
   requireMinimumRole("Project Manager"),

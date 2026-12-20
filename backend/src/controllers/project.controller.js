@@ -10,6 +10,27 @@ const {
   getGuestProjectPredicate,
   canAccessProjectForRequest,
 } = require("../utils/permissions");
+const {
+  isStorageConfigured,
+  uploadBuffer,
+} = require("../services/storage.service");
+
+const ALLOWED_RESOURCE_EXTENSIONS = new Set([
+  ".pdf",
+  ".md",
+  ".markdown",
+  ".txt",
+  ".csv",
+  ".json",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+]);
 
 exports.getAllProjects = async (req, res) => {
   try {
@@ -398,6 +419,7 @@ exports.updateProject = async (req, res) => {
       members,
       labels,
       resources,
+      updates,
       progress,
       milestones,
       icon,
@@ -445,8 +467,9 @@ exports.updateProject = async (req, res) => {
              icon = CASE WHEN $25::boolean THEN $26 ELSE icon END,
              icon_color = CASE WHEN $27::boolean THEN $28 ELSE icon_color END,
              resources = CASE WHEN $29::boolean THEN $30 ELSE resources END,
+             updates = CASE WHEN $31::boolean THEN $32 ELSE updates END,
              updated_at = CURRENT_TIMESTAMP
-         WHERE id = $31 AND workspace_id = $32 RETURNING *`,
+         WHERE id = $33 AND workspace_id = $34 RETURNING *`,
         [
           name !== undefined,
           name || null,
@@ -478,6 +501,8 @@ exports.updateProject = async (req, res) => {
           icon_color !== undefined ? icon_color : null,
           resources !== undefined,
           resources !== undefined ? JSON.stringify(resources) : null,
+          updates !== undefined,
+          updates !== undefined ? JSON.stringify(updates) : null,
           id,
           req.workspace.id,
         ],
@@ -582,6 +607,101 @@ exports.updateProject = async (req, res) => {
     }
   } catch (error) {
     return handleError(res, error);
+  }
+};
+
+exports.uploadProjectResource = async (req, res) => {
+  const { id } = req.params;
+  if (!req.workspace) {
+    return res.status(404).json({ error: "No active workspace context" });
+  }
+
+  const { fileName, contentType, dataUrl } = req.body || {};
+  if (!fileName || typeof fileName !== "string" || !dataUrl || typeof dataUrl !== "string") {
+    return res.status(400).json({ error: "fileName and dataUrl are required" });
+  }
+
+  const rawName = fileName.trim();
+  const dotIdx = rawName.lastIndexOf(".");
+  const ext = dotIdx >= 0 ? rawName.slice(dotIdx).toLowerCase() : "";
+  if (!ALLOWED_RESOURCE_EXTENSIONS.has(ext)) {
+    return res.status(400).json({
+      error: "Unsupported file type. Allowed: PDF, MD, TXT, CSV, JSON, PNG, JPG, WebP, DOC/DOCX, XLS/XLSX.",
+    });
+  }
+
+  const match = dataUrl.match(/^data:([^;,]+);base64,(.+)$/i);
+  if (!match) {
+    return res.status(400).json({ error: "Invalid base64 file payload" });
+  }
+
+  const mime = (contentType || match[1] || "application/octet-stream").trim();
+  const base64Data = match[2];
+  const buffer = Buffer.from(base64Data, "base64");
+  const maxSize = 5 * 1024 * 1024; // 5MB
+  if (buffer.length > maxSize) {
+    return res.status(400).json({
+      error: "File size exceeds 5MB limit. Please choose a smaller file.",
+    });
+  }
+
+  try {
+    const projRes = await db.query(
+      "SELECT id, resources FROM projects WHERE id = $1 AND workspace_id = $2",
+      [id, req.workspace.id],
+    );
+    if (projRes.rows.length === 0) {
+      return res.status(404).json({ error: "Project not found" });
+    }
+
+    let resourceUrl = dataUrl;
+    if (isStorageConfigured()) {
+      const safeName = rawName
+        .replace(/[^a-zA-Z0-9._-]+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 80) || `file${ext}`;
+      const key = `workspaces/${req.workspace.id}/projects/${id}/resources/${Date.now()}-${safeName}`;
+      resourceUrl = await uploadBuffer({
+        key,
+        buffer,
+        contentType: mime,
+        cacheControl: "public, max-age=31536000, immutable",
+      });
+    } else {
+      console.warn(
+        "[Storage] R2 is not configured — storing uploaded project resource data URI in Postgres (local dev only).",
+      );
+    }
+
+    const newResource = {
+      id: `res-${Date.now()}`,
+      title: rawName,
+      url: resourceUrl,
+      kind: "file",
+      content_type: mime,
+      size_bytes: buffer.length,
+      added_at: new Date().toISOString(),
+    };
+
+    const existing = Array.isArray(projRes.rows[0].resources)
+      ? projRes.rows[0].resources
+      : [];
+    const nextResources = [...existing, newResource];
+
+    await db.query(
+      "UPDATE projects SET resources = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND workspace_id = $3",
+      [JSON.stringify(nextResources), id, req.workspace.id],
+    );
+
+    res.status(201).json({
+      success: true,
+      resource: newResource,
+      resources: nextResources,
+    });
+  } catch (err) {
+    console.error("uploadProjectResource error:", err);
+    res.status(500).json({ error: "Failed to upload project resource" });
   }
 };
 

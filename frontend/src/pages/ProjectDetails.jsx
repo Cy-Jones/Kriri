@@ -53,6 +53,7 @@ import {
   Link2,
   Bell,
   PanelRight,
+  Upload,
   MoreHorizontal,
   SquarePen,
   ChevronDown,
@@ -123,10 +124,103 @@ export default function ProjectDetails() {
   const [isSubscribed, setIsSubscribed] = useState(true);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(true);
   const [isAddingResource, setIsAddingResource] = useState(false);
+  const [resourceMode, setResourceMode] = useState("link");
   const [resourceTitle, setResourceTitle] = useState("");
   const [resourceUrl, setResourceUrl] = useState("");
+  const [isUploadingResource, setIsUploadingResource] = useState(false);
   const [isAddingLabel, setIsAddingLabel] = useState(false);
   const [labelDraft, setLabelDraft] = useState("");
+  const [updateMode, setUpdateMode] = useState("update");
+  const [updateHealth, setUpdateHealth] = useState("On Track");
+  const [updateBody, setUpdateBody] = useState("");
+  const [isPostingUpdate, setIsPostingUpdate] = useState(false);
+
+  const handlePostProjectUpdate = async (e) => {
+    e?.preventDefault();
+    if (!canManageProjects || isPostingUpdate) return;
+    const body = updateBody.trim();
+    if (!body) return;
+    setIsPostingUpdate(true);
+    try {
+      const existing = Array.isArray(project?.updates) ? project.updates : [];
+      const newEntry = {
+        id: `upd-${Date.now()}`,
+        kind: updateMode,
+        health: updateMode === "update" ? updateHealth : null,
+        body,
+        author_name: user?.fullName || user?.firstName || "Team member",
+        author_avatar: user?.imageUrl || null,
+        created_at: new Date().toISOString(),
+      };
+      const nextUpdates = [newEntry, ...existing];
+      const payload =
+        updateMode === "update"
+          ? { updates: nextUpdates, health: updateHealth }
+          : { updates: nextUpdates };
+      setProject((prev) => ({
+        ...prev,
+        ...payload,
+      }));
+      await api.put(`/projects/${id}`, payload);
+      setUpdateBody("");
+      playUiSound("success");
+      toast.info(updateMode === "update" ? "Project update posted" : "Comment posted");
+    } catch (err) {
+      playUiSound("error");
+      toast.error(err?.message || "Failed to post update");
+    } finally {
+      setIsPostingUpdate(false);
+    }
+  };
+
+  const handleDeleteProjectUpdate = async (updateId) => {
+    if (!canManageProjects) return;
+    const existing = Array.isArray(project?.updates) ? project.updates : [];
+    const next = existing.filter((u) => String(u.id) !== String(updateId));
+    await updateProjectProperty("updates", next);
+  };
+
+  const formatFileSize = (bytes) => {
+    const n = Number(bytes || 0);
+    if (!n) return "";
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const handleUploadResourceFile = async (file) => {
+    if (!canManageProjects || !file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("File size exceeds 5MB limit. Please choose a smaller file.");
+      return;
+    }
+    setIsUploadingResource(true);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Failed to read file"));
+        reader.readAsDataURL(file);
+      });
+      const res = await api.post(`/projects/${id}/resources/upload`, {
+        fileName: file.name,
+        contentType: file.type || "application/octet-stream",
+        dataUrl,
+      });
+      if (Array.isArray(res?.resources)) {
+        setProject((prev) => ({ ...prev, resources: res.resources }));
+      }
+      playUiSound("success");
+      toast.info(`Uploaded ${file.name}`);
+      setIsAddingResource(false);
+      setResourceMode("link");
+    } catch (err) {
+      playUiSound("error");
+      toast.error(err?.message || "Failed to upload file");
+    } finally {
+      setIsUploadingResource(false);
+    }
+  };
 
   const handleAddResource = async (e) => {
     e?.preventDefault();
@@ -305,14 +399,14 @@ export default function ProjectDetails() {
     if (tabParam) {
       const formatted =
         tabParam.charAt(0).toUpperCase() + tabParam.slice(1).toLowerCase();
-      if (["Overview", "Issues", "Milestones"].includes(formatted))
+      if (["Overview", "Activity", "Issues", "Milestones"].includes(formatted))
         return formatted;
     }
     return "Overview";
   });
   const [isTabPending, startTabTransition] = useTransition();
   const deferredTab = useDeferredValue(activeTab);
-  const tabs = ["Overview", "Issues", "Milestones"];
+  const tabs = ["Overview", "Activity", "Issues", "Milestones"];
   const [activePicker, setActivePicker] = useState(null);
 
   // Sync activeTab when URL searchParams (?tab=...) changes externally
@@ -1103,6 +1197,14 @@ export default function ProjectDetails() {
               <SegmentedControlItem id="Overview" className="text-caption-1-medium">
                 Overview
               </SegmentedControlItem>
+              <SegmentedControlItem id="Activity" className="gap-1.5 text-caption-1-medium">
+                <span>Activity</span>
+                {Array.isArray(project?.updates) && project.updates.length > 0 && (
+                  <Counter className="min-w-[18px] px-1 tabular-nums">
+                    {project.updates.length}
+                  </Counter>
+                )}
+              </SegmentedControlItem>
               <SegmentedControlItem id="Issues" className="gap-1.5 text-caption-1-medium">
                 <span>Issues</span>
                 <Counter className="min-w-[18px] px-1 tabular-nums">
@@ -1358,6 +1460,16 @@ export default function ProjectDetails() {
                   <div className="flex flex-col gap-1 mb-2">
                     {project.resources.map((resItem, idx) => {
                       const resKey = resItem.id || String(idx);
+                      const isFile = resItem.kind === "file" || String(resItem.url || "").startsWith("data:");
+                      const metaLabel = isFile
+                        ? formatFileSize(resItem.size_bytes)
+                        : (() => {
+                            try {
+                              return new URL(resItem.url).hostname.replace(/^www\./, "");
+                            } catch {
+                              return "";
+                            }
+                          })();
                       return (
                         <div
                           key={resKey}
@@ -1365,21 +1477,22 @@ export default function ProjectDetails() {
                         >
                           <a
                             href={resItem.url}
-                            target="_blank"
+                            target={isFile && String(resItem.url || "").startsWith("data:") ? undefined : "_blank"}
                             rel="noopener noreferrer"
+                            download={isFile ? resItem.title : undefined}
                             className="flex items-center gap-2 min-w-0 flex-1 text-body-2-medium text-text-primary hover:text-accent-500 transition-colors"
                           >
-                            <Link2 size={13} className="text-foreground-icon-tertiary shrink-0" />
+                            {isFile ? (
+                              <FileText size={13.5} className="text-foreground-icon-secondary shrink-0" />
+                            ) : (
+                              <Link2 size={13.5} className="text-foreground-icon-tertiary shrink-0" />
+                            )}
                             <span className="truncate">{resItem.title}</span>
-                            <span className="text-[11px] text-text-tertiary truncate hidden sm:inline">
-                              {(() => {
-                                try {
-                                  return new URL(resItem.url).hostname.replace(/^www\./, "");
-                                } catch {
-                                  return "";
-                                }
-                              })()}
-                            </span>
+                            {metaLabel && (
+                              <span className="text-[11px] text-text-tertiary truncate hidden sm:inline shrink-0 tabular-nums">
+                                {metaLabel}
+                              </span>
+                            )}
                           </a>
                           {canManageProjects && (
                             <button
@@ -1400,46 +1513,109 @@ export default function ProjectDetails() {
 
                 {canManageProjects && (
                   isAddingResource ? (
-                    <form
-                      onSubmit={handleAddResource}
-                      className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 py-1.5"
-                    >
-                      <input
-                        type="text"
-                        autoFocus
-                        value={resourceTitle}
-                        onChange={(e) => setResourceTitle(e.target.value)}
-                        placeholder="Title (e.g. Design spec)"
-                        className="h-8 flex-1 min-w-0 rounded-lg border border-border-button-default bg-background-secondary-default px-2.5 text-caption-1-medium text-text-primary outline-none focus:border-accent-500"
-                      />
-                      <input
-                        type="text"
-                        value={resourceUrl}
-                        onChange={(e) => setResourceUrl(e.target.value)}
-                        placeholder="https://..."
-                        className="h-8 flex-[1.4] min-w-0 rounded-lg border border-border-button-default bg-background-secondary-default px-2.5 text-caption-1-medium text-text-primary outline-none focus:border-accent-500"
-                      />
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsAddingResource(false);
-                            setResourceTitle("");
-                            setResourceUrl("");
-                          }}
-                          className="h-8 px-2.5 rounded-lg text-caption-1-medium text-text-secondary hover:bg-dropdown-item-hover-background cursor-pointer"
+                    <div className="flex flex-col gap-2.5 py-1.5">
+                      <SegmentedControl
+                        aria-label="Resource type"
+                        selectedKeys={[resourceMode]}
+                        onSelectionChange={(keys) => {
+                          const next = Array.from(keys)[0];
+                          if (next) setResourceMode(String(next));
+                        }}
+                        className="w-fit"
+                      >
+                        <SegmentedControlItem id="link" className="text-caption-1-medium gap-1.5">
+                          <Link2 size={12} />
+                          <span>Link</span>
+                        </SegmentedControlItem>
+                        <SegmentedControlItem id="file" className="text-caption-1-medium gap-1.5">
+                          <Upload size={12} />
+                          <span>Upload file</span>
+                        </SegmentedControlItem>
+                      </SegmentedControl>
+
+                      {resourceMode === "link" ? (
+                        <form
+                          onSubmit={handleAddResource}
+                          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
                         >
-                          Cancel
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={!resourceTitle.trim() || !resourceUrl.trim()}
-                          className="h-8 px-3 rounded-lg bg-accent-500 hover:bg-accent-600 text-white text-caption-1-semibold disabled:opacity-40 cursor-pointer"
-                        >
-                          Save
-                        </button>
-                      </div>
-                    </form>
+                          <input
+                            type="text"
+                            autoFocus
+                            value={resourceTitle}
+                            onChange={(e) => setResourceTitle(e.target.value)}
+                            placeholder="Title (e.g. Design spec)"
+                            className="h-8 flex-1 min-w-0 rounded-lg border border-border-button-default bg-background-secondary-default px-2.5 text-caption-1-medium text-text-primary outline-none focus:border-accent-500"
+                          />
+                          <input
+                            type="text"
+                            value={resourceUrl}
+                            onChange={(e) => setResourceUrl(e.target.value)}
+                            placeholder="https://..."
+                            className="h-8 flex-[1.4] min-w-0 rounded-lg border border-border-button-default bg-background-secondary-default px-2.5 text-caption-1-medium text-text-primary outline-none focus:border-accent-500"
+                          />
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsAddingResource(false);
+                                setResourceTitle("");
+                                setResourceUrl("");
+                              }}
+                              className="h-8 px-2.5 rounded-lg text-caption-1-medium text-text-secondary hover:bg-dropdown-item-hover-background cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={!resourceTitle.trim() || !resourceUrl.trim()}
+                              className="h-8 px-3 rounded-lg bg-accent-500 hover:bg-accent-600 text-white text-caption-1-semibold disabled:opacity-40 cursor-pointer"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                          <label
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              const file = e.dataTransfer.files?.[0];
+                              if (file) handleUploadResourceFile(file);
+                            }}
+                            className="flex-1 flex items-center gap-2.5 rounded-lg border border-dashed border-border-button-default bg-background-secondary-default/40 hover:bg-dropdown-item-hover-background px-3 py-2.5 cursor-pointer transition-colors"
+                          >
+                            <Upload size={14} className="text-foreground-icon-secondary shrink-0" />
+                            <span className="text-caption-1-medium text-text-secondary truncate">
+                              {isUploadingResource
+                                ? "Uploading file..."
+                                : "Choose or drop PDF, MD, TXT, CSV, JSON, image, DOCX, XLSX (max 5MB)"}
+                            </span>
+                            <input
+                              type="file"
+                              disabled={isUploadingResource}
+                              accept=".pdf,.md,.markdown,.txt,.csv,.json,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) handleUploadResourceFile(file);
+                                e.target.value = "";
+                              }}
+                              className="sr-only"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAddingResource(false);
+                              setResourceMode("link");
+                            }}
+                            className="h-8 px-2.5 rounded-lg text-caption-1-medium text-text-secondary hover:bg-dropdown-item-hover-background cursor-pointer shrink-0 self-end sm:self-center"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   ) : (
                     <button
                       type="button"
@@ -1457,11 +1633,15 @@ export default function ProjectDetails() {
                 )}
               </div>
 
-              {/* Project Update — flat on main background (no boxed container) */}
+              {/* Project Update — opens Activity tab in Update composer mode */}
               {canManageProjects && (
                 <button
                   type="button"
-                  onClick={() => handleTabChange("Issues")}
+                  onClick={() => {
+                    setUpdateMode("update");
+                    if (project?.health) setUpdateHealth(project.health);
+                    handleTabChange("Activity");
+                  }}
                   className="inline-flex items-center gap-2 py-1.5 mb-6 text-body-2-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer group"
                 >
                   <SquarePen
@@ -1551,6 +1731,237 @@ export default function ProjectDetails() {
                     ))}
                   </div>
                 )}
+              </div>
+            </div>
+          )}
+
+          {deferredTab === "Activity" && (
+            <div className="mx-auto w-full max-w-2xl flex flex-col gap-6 pb-8">
+              {/* Composer Card (Comment | Update + Health chip + Project snapshot) */}
+              {canManageProjects && (
+                <form
+                  onSubmit={handlePostProjectUpdate}
+                  className="flex flex-col gap-3 rounded-2xl border border-accent-500/35 bg-background-secondary-default/40 p-4 focus-within:border-accent-500/70 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <SegmentedControl
+                        aria-label="Activity entry type"
+                        selectedKeys={[updateMode]}
+                        onSelectionChange={(keys) => {
+                          const next = Array.from(keys)[0];
+                          if (next) setUpdateMode(String(next));
+                        }}
+                        className="w-fit"
+                      >
+                        <SegmentedControlItem id="comment" className="text-caption-1-medium">
+                          Comment
+                        </SegmentedControlItem>
+                        <SegmentedControlItem id="update" className="text-caption-1-medium">
+                          Update
+                        </SegmentedControlItem>
+                      </SegmentedControl>
+
+                      {updateMode === "update" && (
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {["On Track", "At Risk", "Off Track"].map((statusOpt) => {
+                            const selected = updateHealth === statusOpt;
+                            const dotColor =
+                              statusOpt === "On Track"
+                                ? "bg-emerald-500"
+                                : statusOpt === "At Risk"
+                                  ? "bg-amber-500"
+                                  : "bg-rose-500";
+                            const activeStyle =
+                              statusOpt === "On Track"
+                                ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+                                : statusOpt === "At Risk"
+                                  ? "border-amber-500/30 bg-amber-500/12 text-amber-600 dark:text-amber-400"
+                                  : "border-rose-500/30 bg-rose-500/12 text-rose-600 dark:text-rose-400";
+                            return (
+                              <button
+                                key={statusOpt}
+                                type="button"
+                                onClick={() => setUpdateHealth(statusOpt)}
+                                className={cx(
+                                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors cursor-pointer",
+                                  selected
+                                    ? activeStyle
+                                    : "border-border-button-default bg-background-inner-default text-text-secondary hover:text-text-primary",
+                                )}
+                              >
+                                <span className={cx("size-1.5 rounded-full", dotColor)} />
+                                <span>{statusOpt}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <textarea
+                    autoFocus
+                    rows={3}
+                    value={updateBody}
+                    onChange={(e) => setUpdateBody(e.target.value)}
+                    placeholder={
+                      updateMode === "update"
+                        ? "Write a project update..."
+                        : "Leave a comment on this project..."
+                    }
+                    className="w-full bg-transparent text-body-regular text-text-primary placeholder:text-text-placeholder outline-none resize-none leading-relaxed"
+                  />
+
+                  {updateMode === "update" && (
+                    <div className="grid grid-cols-[96px_1fr] gap-y-1.5 border-l-2 border-separator-border pl-3 py-0.5 text-caption-1-medium">
+                      <span className="text-text-tertiary">Priority</span>
+                      <span className="inline-flex items-center gap-1.5 text-text-primary">
+                        {getPriorityIcon(project.priority || "No priority")}
+                        <span>{project.priority || "No priority"}</span>
+                      </span>
+                      <span className="text-text-tertiary">Lead</span>
+                      <span className="text-text-primary">
+                        {project.lead?.name || "Unassigned"}
+                      </span>
+                      <span className="text-text-tertiary">Start date</span>
+                      <span className="text-text-primary tabular-nums">
+                        {project.start_date
+                          ? new Date(project.start_date).toLocaleDateString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })
+                          : "Not set"}
+                      </span>
+                      <span className="text-text-tertiary">Target date</span>
+                      <span className="text-text-primary tabular-nums">
+                        {project.due_date
+                          ? new Date(project.due_date).toLocaleDateString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })
+                          : "Not set"}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-separator-border">
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="small"
+                      isDisabled={!updateBody.trim() || isPostingUpdate}
+                      className="rounded-lg"
+                    >
+                      {isPostingUpdate
+                        ? "Posting..."
+                        : updateMode === "update"
+                          ? "Post update"
+                          : "Post comment"}
+                    </Button>
+                  </div>
+                </form>
+              )}
+
+              {/* Activity Timeline */}
+              <div className="flex flex-col gap-3">
+                {Array.isArray(project.updates) &&
+                  project.updates.map((entry) => {
+                    const isUpdate = entry.kind === "update";
+                    const healthStyle =
+                      entry.health === "On Track"
+                        ? "text-emerald-600 dark:text-emerald-400 bg-emerald-500/12 border-emerald-500/25"
+                        : entry.health === "At Risk"
+                          ? "text-amber-600 dark:text-amber-400 bg-amber-500/12 border-amber-500/25"
+                          : "text-rose-600 dark:text-rose-400 bg-rose-500/12 border-rose-500/25";
+                    return (
+                      <div
+                        key={entry.id}
+                        className="group flex flex-col gap-2 rounded-xl border border-separator-border bg-background-secondary-default/35 p-4"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {entry.author_avatar ? (
+                              <img
+                                src={entry.author_avatar}
+                                alt={entry.author_name || "Author"}
+                                className="size-5 rounded-full object-cover shrink-0"
+                              />
+                            ) : (
+                              <span
+                                className={cx(
+                                  "size-5 rounded-full flex items-center justify-center text-[9.5px] font-semibold text-white shrink-0",
+                                  getAvatarColor(entry.author_name || "U"),
+                                )}
+                              >
+                                {(entry.author_name || "U").charAt(0).toUpperCase()}
+                              </span>
+                            )}
+                            <span className="text-body-2-semibold text-text-primary truncate">
+                              {entry.author_name || "Team member"}
+                            </span>
+                            {isUpdate && entry.health && (
+                              <span
+                                className={cx(
+                                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium shrink-0",
+                                  healthStyle,
+                                )}
+                              >
+                                {entry.health}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[11px] text-text-tertiary tabular-nums">
+                              {entry.created_at
+                                ? new Date(entry.created_at).toLocaleDateString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                  })
+                                : ""}
+                            </span>
+                            {canManageProjects && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteProjectUpdate(entry.id)}
+                                className="opacity-0 group-hover:opacity-100 p-1 rounded text-foreground-icon-tertiary hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-opacity"
+                                title="Delete entry"
+                              >
+                                <X size={12} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-body-2-regular text-text-primary whitespace-pre-wrap leading-relaxed">
+                          {entry.body}
+                        </p>
+                      </div>
+                    );
+                  })}
+
+                {/* Creation Milestone */}
+                <div className="flex items-center gap-2.5 pt-2 text-caption-1-medium text-text-tertiary">
+                  <ProjectIconBadge
+                    icon={project.icon}
+                    color={project.icon_color}
+                    size="sm"
+                  />
+                  <span>
+                    <strong className="font-medium text-text-secondary">
+                      {project.creator?.name || project.lead?.name || "Owner"}
+                    </strong>{" "}
+                    created the project ·{" "}
+                    {project.created_at
+                      ? new Date(project.created_at).toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })
+                      : "Recently"}
+                  </span>
+                </div>
               </div>
             </div>
           )}
