@@ -109,16 +109,6 @@ export default function CommentTokenComposer({
           className="flex-1 min-h-[42px] max-h-[160px] text-[13px] leading-relaxed py-0.5 text-zinc-900 dark:text-[#e8e8e8]"
         />
         <div className="flex items-center gap-1.5 shrink-0 mb-0.5">
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => resolvedRef.current?.openTrigger("@")}
-            className="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 dark:text-[#8a8f98] dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center justify-center transition-colors disabled:opacity-30 cursor-pointer"
-            title="Mention teammate, issue, or project (@)"
-            aria-label="Mention teammate, issue, or project"
-          >
-            <AtSign size={14} />
-          </button>
           <Button
             variant="primary"
             size="small"

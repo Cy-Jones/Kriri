@@ -73,6 +73,10 @@ import ProgressPicker from "../../components/ProgressPicker";
 import LabelPicker from "../../components/LabelPicker";
 import MemberPicker from "../../components/MemberPicker";
 import PickerWrapper from "../../components/PickerWrapper";
+import {
+  ProjectIconBadge,
+  ProjectIconPicker,
+} from "./ProjectIconPicker";
 
 // ============================================================================
 // DND & ROW MEMOIZATION HELPERS
@@ -83,6 +87,8 @@ const areProjectListRowPropsEqual = (prevProps, nextProps) => {
     const n = nextProps.project;
     if (p.id !== n.id) return false;
     if (p.name !== n.name) return false;
+    if (p.icon !== n.icon) return false;
+    if (p.icon_color !== n.icon_color) return false;
     if (p.identifier !== n.identifier) return false;
     if (p.description !== n.description) return false;
     if (p.status !== n.status) return false;
@@ -161,28 +167,34 @@ const ProjectListRow = memo(function ProjectListRow({
       }}
     >
       <div className="flex items-center gap-2.5 min-w-0 pr-2">
-        <div className="w-3.5 h-3.5 flex items-center justify-center flex-shrink-0">
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 14 14"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="text-[#e95454]"
-          >
-            <path
-              d="M7 1L12.5 4.17742V10.5323L7 13.7097L1.5 10.5323V4.17742L7 1Z"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinejoin="round"
+        <div
+          className="w-5 h-5 flex items-center justify-center flex-shrink-0"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {canManageProjects ? (
+            <ProjectIconPicker
+              icon={project.icon}
+              color={project.icon_color}
+              onChange={({ icon: nextIcon, icon_color: nextColor }) => {
+                onUpdateProject?.(project.id, {
+                  icon: nextIcon,
+                  icon_color: nextColor,
+                });
+              }}
+            >
+              <ProjectIconBadge
+                icon={project.icon}
+                color={project.icon_color}
+                size="sm"
+              />
+            </ProjectIconPicker>
+          ) : (
+            <ProjectIconBadge
+              icon={project.icon}
+              color={project.icon_color}
+              size="sm"
             />
-            <circle
-              cx="7"
-              cy="7.35484"
-              r="2"
-              fill="currentColor"
-            />
-          </svg>
+          )}
         </div>
         <div className="flex flex-col min-w-0 max-w-[280px] sm:max-w-[350px] lg:max-w-[450px]">
           <div className="flex items-center gap-2">

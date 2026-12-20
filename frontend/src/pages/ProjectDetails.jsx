@@ -25,6 +25,10 @@ import HealthPicker, { getHealthIcon } from "../components/HealthPicker";
 import LeadPicker from "../components/LeadPicker";
 import DatePicker from "../components/DatePicker";
 import MembersAvatarStack from "../components/projects/MembersAvatarStack";
+import {
+  ProjectIconBadge,
+  ProjectIconPicker,
+} from "../components/projects/ProjectIconPicker";
 import { getInitial, getAvatarColor } from "../lib/avatarUtils";
 import { copyTextToClipboard } from "../lib/use-copy-feedback";
 import { toast } from "../lib/toast";
@@ -1046,20 +1050,50 @@ export default function ProjectDetails() {
                 />
               )}
 
-              {/* Project Icon Badge */}
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-b from-red-500/10 to-red-500/5 dark:from-[#2a1717] dark:to-[#1c1212] border border-[#e95454]/25 text-[#e95454] flex items-center justify-center mb-4 shadow-sm">
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                </svg>
+              {/* Project Icon Badge (clickable icon & color picker) */}
+              <div className="mb-4">
+                {canManageProjects ? (
+                  <ProjectIconPicker
+                    icon={project.icon}
+                    color={project.icon_color}
+                    onChange={async ({ icon: nextIcon, icon_color: nextColor }) => {
+                      const prevProject = { ...project };
+                      setProject((prev) => ({
+                        ...prev,
+                        icon: nextIcon,
+                        icon_color: nextColor,
+                      }));
+                      try {
+                        await api.put(`/projects/${id}`, {
+                          icon: nextIcon,
+                          icon_color: nextColor,
+                        });
+                        dataStore.upsertProject?.({
+                          ...prevProject,
+                          icon: nextIcon,
+                          icon_color: nextColor,
+                        });
+                      } catch (err) {
+                        toast.error(err?.message || "Failed to update project icon");
+                        setProject(prevProject);
+                      }
+                    }}
+                  >
+                    <ProjectIconBadge
+                      icon={project.icon}
+                      color={project.icon_color}
+                      size="lg"
+                      tile
+                    />
+                  </ProjectIconPicker>
+                ) : (
+                  <ProjectIconBadge
+                    icon={project.icon}
+                    color={project.icon_color}
+                    size="lg"
+                    tile
+                  />
+                )}
               </div>
 
               {/* Title & Subtitle */}

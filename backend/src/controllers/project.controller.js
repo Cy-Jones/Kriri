@@ -399,6 +399,8 @@ exports.updateProject = async (req, res) => {
       labels,
       progress,
       milestones,
+      icon,
+      icon_color,
     } = validatedData;
 
     const client = await db.pool.connect();
@@ -439,8 +441,10 @@ exports.updateProject = async (req, res) => {
              lead_id = CASE WHEN $19::boolean THEN $20 ELSE lead_id END,
              labels = CASE WHEN $21::boolean THEN $22 ELSE labels END,
              progress = CASE WHEN $23::boolean THEN $24 ELSE progress END,
+             icon = CASE WHEN $25::boolean THEN $26 ELSE icon END,
+             icon_color = CASE WHEN $27::boolean THEN $28 ELSE icon_color END,
              updated_at = CURRENT_TIMESTAMP
-         WHERE id = $25 AND workspace_id = $26 RETURNING *`,
+         WHERE id = $29 AND workspace_id = $30 RETURNING *`,
         [
           name !== undefined,
           name || null,
@@ -466,6 +470,10 @@ exports.updateProject = async (req, res) => {
           labels ? JSON.stringify(labels) : null,
           progress !== undefined,
           progress !== undefined ? progress : null,
+          icon !== undefined,
+          icon !== undefined ? icon : null,
+          icon_color !== undefined,
+          icon_color !== undefined ? icon_color : null,
           id,
           req.workspace.id,
         ],

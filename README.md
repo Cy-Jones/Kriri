@@ -56,13 +56,23 @@ Kriri's architecture is designed around **Workspaces**, **Projects**, and **Task
    ```
 
 2. **Database Setup:**
-   Ensure PostgreSQL is running, then execute the schema and migrations in your database:
+   Ensure PostgreSQL is running, then run the seed-free schema first, followed by all migrations in order:
    ```bash
-   psql -U your_user -d kriri -f backend/database/schema.sql
-   psql -U your_user -d kriri -f backend/migrations/001_align_projects_and_tasks.sql
-   psql -U your_user -d kriri -f backend/migrations/003_ai_intelligence_engine.sql
-   psql -U your_user -d kriri -f backend/migrations/004_add_user_username.sql
+   psql "$DATABASE_URL" -f backend/database/schema.sql
+   psql "$DATABASE_URL" -f backend/migrations/001_align_projects_and_tasks.sql
+   node backend/migrations/002_add_project_identifier.js
+   psql "$DATABASE_URL" -f backend/migrations/003_ai_intelligence_engine.sql
+   psql "$DATABASE_URL" -f backend/migrations/004_add_user_username.sql
+   psql "$DATABASE_URL" -f backend/migrations/005_add_custom_api_key_to_ai_model_configs.sql
+   psql "$DATABASE_URL" -f backend/migrations/006_workspace_general_settings.sql
+   psql "$DATABASE_URL" -f backend/migrations/007_task_dependencies_and_subtasks.sql
+   psql "$DATABASE_URL" -f backend/migrations/008_performance_indexes.sql
+   psql "$DATABASE_URL" -f backend/migrations/009_add_user_last_seen_at.sql
+   psql "$DATABASE_URL" -f backend/migrations/010_processed_webhooks.sql
+   psql "$DATABASE_URL" -f backend/migrations/011_add_project_icon_color.sql
+   psql "$DATABASE_URL" -f backend/migrations/012_widen_ai_custom_api_key.sql
    ```
+   > **Note on seed data:** `backend/database/seed.local.sql` and the seed scripts referenced by `db:seed*` / `db:cleanup` / `db:clear` in `package.json` are **local-only** (gitignored, not in the repository) and must **never** be run against production.
 
 3. **Backend Configuration:**
    Navigate to the `backend` directory, install dependencies, and configure environment variables.
@@ -99,6 +109,31 @@ Kriri's architecture is designed around **Workspaces**, **Projects**, and **Task
    To enable JIT provisioning, configure Clerk Webhooks to point to `http://<your-domain>/api/webhooks/clerk` and subscribe to:
    - `user.created`, `user.updated`, `user.deleted`
    - `organizationMembership.updated`
+
+## Production Deployment
+
+Kriri deploys with a subdomain split:
+
+- **Frontend (`https://app.kriri.app` & `https://kriri.app`)** — Cloudflare Pages
+- **Backend API & Socket.io (`https://api.kriri.app`)** — Render (persistent Node process)
+- **Database** — Neon Postgres (`DATABASE_URL` with `?sslmode=require`)
+- **File Storage (`https://assets.kriri.app`)** — Cloudflare R2 (S3-compatible, used for workspace logos)
+- **Auth** — Clerk production instance
+
+### Environment Variable Placement
+
+- **Cloudflare Pages (build-time `VITE_*` vars):**
+  - `VITE_API_URL=https://api.kriri.app/api`
+  - `VITE_CLERK_PUBLISHABLE_KEY`
+  - `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST`
+- **Render (backend runtime vars):**
+  - `NODE_ENV=production`, `PORT`
+  - `FRONTEND_URLS=https://app.kriri.app,https://kriri.app`
+  - `DATABASE_URL` (with `?sslmode=require`), `DB_POOL_MAX`, optional `PGSSL=true`
+  - `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SECRET`
+  - `AI_KEY_ENCRYPTION_KEY` (32-byte base64 or 64-char hex — **required** for BYOK encryption; do **not** set `OPENROUTER_API_KEY` in production)
+  - `OPENROUTER_BASE_URL`, `OPENROUTER_DAILY_LIMIT`, `AI_USER_MAX_PER_MINUTE`, `AI_MAX_CONCURRENCY`, `AI_EXEMPT_EMAILS`
+  - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL=https://assets.kriri.app`
 
 ## Documentation
 

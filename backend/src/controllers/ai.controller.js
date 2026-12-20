@@ -1232,6 +1232,8 @@ exports.uploadDocument = async (req, res) => {
   }
 };
 
+const { decryptSecret, encryptSecret, maskSecret } = require("../utils/cryptoKey");
+
 /**
  * 9. AI Usage Analytics, Daily Quota & Model Configuration (Role-Guarded)
  */
@@ -1244,7 +1246,10 @@ exports.getUsageStats = async (req, res) => {
       [workspaceId]
     );
     const configRow = configRes.rows[0];
-    const isCustomKey = Boolean(configRow?.custom_api_key && configRow.custom_api_key.trim().length > 5);
+    const decryptedCustomKey = configRow?.custom_api_key
+      ? decryptSecret(configRow.custom_api_key.trim())
+      : null;
+    const isCustomKey = Boolean(decryptedCustomKey && decryptedCustomKey.trim().length > 5);
 
     // Get daily quota tracking (50 requests/day free tier)
     const dailyQuota = await rateLimiter.checkMasterDailyQuota(isCustomKey);
@@ -1274,9 +1279,7 @@ exports.getUsageStats = async (req, res) => {
         is_enabled: configRow ? configRow.is_enabled : true,
         daily_token_budget: configRow ? configRow.daily_token_budget : 250000,
         hasCustomKey: isCustomKey,
-        maskedCustomKey: isCustomKey
-          ? `${configRow.custom_api_key.slice(0, 7)}••••••••${configRow.custom_api_key.slice(-4)}`
-          : null,
+        maskedCustomKey: isCustomKey ? maskSecret(decryptedCustomKey) : null,
       },
       capabilities,
       isOpenRouterConfigured: openRouterClient.isConfigured || isCustomKey,
@@ -1295,13 +1298,14 @@ exports.updateAIConfig = async (req, res) => {
     const workspaceId = req.workspace.id;
     const { custom_api_key, is_enabled, daily_token_budget } = req.body;
 
-    let cleanKey = null;
+    let storedKey = null;
+    let plainKey = null;
     if (typeof custom_api_key === "string" && custom_api_key.trim().length > 0) {
-      cleanKey = custom_api_key.trim();
+      plainKey = custom_api_key.trim();
       // Validate key against OpenRouter auth endpoint
       try {
         const testRes = await fetch("https://openrouter.ai/api/v1/auth/key", {
-          headers: { Authorization: `Bearer ${cleanKey}` },
+          headers: { Authorization: `Bearer ${plainKey}` },
         });
         if (!testRes.ok) {
           return res.status(400).json({
@@ -1311,6 +1315,14 @@ exports.updateAIConfig = async (req, res) => {
       } catch (verifyErr) {
         return res.status(400).json({
           error: "Failed to connect to OpenRouter to verify API key: " + verifyErr.message,
+        });
+      }
+
+      try {
+        storedKey = encryptSecret(plainKey);
+      } catch (encErr) {
+        return res.status(500).json({
+          error: encErr.message || "Encryption is not configured on the server. Cannot save API key.",
         });
       }
     }
@@ -1330,12 +1342,12 @@ exports.updateAIConfig = async (req, res) => {
         workspaceId,
         typeof is_enabled === "boolean" ? is_enabled : true,
         daily_token_budget ? parseInt(daily_token_budget, 10) : 250000,
-        cleanKey,
+        storedKey,
       ]
     );
 
     const saved = upsertRes.rows[0];
-    const isCustomKey = Boolean(saved.custom_api_key);
+    const isCustomKey = Boolean(plainKey);
 
     res.json({
       success: true,
@@ -1343,9 +1355,7 @@ exports.updateAIConfig = async (req, res) => {
         is_enabled: saved.is_enabled,
         daily_token_budget: saved.daily_token_budget,
         hasCustomKey: isCustomKey,
-        maskedCustomKey: isCustomKey
-          ? `${saved.custom_api_key.slice(0, 7)}••••••••${saved.custom_api_key.slice(-4)}`
-          : null,
+        maskedCustomKey: isCustomKey ? maskSecret(plainKey) : null,
       },
     });
   } catch (err) {

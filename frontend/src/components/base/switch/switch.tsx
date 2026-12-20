@@ -4,6 +4,7 @@ import type { ReactNode, Ref } from "react";
 import { Switch as AriaSwitch } from "react-aria-components";
 import type { SwitchProps as AriaSwitchProps } from "react-aria-components";
 import { cx, sortCx } from "@/utils/cx";
+import { playUiSound } from "@/lib/sound";
 
 /**
  * Figma source: Board UI → "Toogles" (node 3856:3807).
@@ -151,6 +152,10 @@ export function Switch({ className, children, size = "md", shape = "pill", ref, 
     <AriaSwitch
       ref={ref}
       {...props}
+      onChange={(next) => {
+        playUiSound(next ? "toggleOn" : "toggleOff");
+        props.onChange?.(next);
+      }}
       className={(state) =>
         cx(
           "group inline-flex items-center gap-2 select-none",

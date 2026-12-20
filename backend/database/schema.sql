@@ -133,43 +133,6 @@ CREATE TABLE IF NOT EXISTS comments (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Basic Seed Data
-INSERT INTO users (clerk_user_id, name, email, role) VALUES
-('user_seed_admin', 'Admin User', 'smartjones07@gmail.com', 'Admin'),
-('user_seed_alex', 'Alex', 'alex@kriri.app', 'Member'),
-('user_seed_sarah', 'Sarah', 'sarah@kriri.app', 'Member')
-ON CONFLICT (email) DO NOTHING;
-
-INSERT INTO workspaces (clerk_org_id, name, slug, owner_id) VALUES
-('org_seed_1', 'Kriri Corp', 'kriri-corp-01', 1)
-ON CONFLICT (slug) DO NOTHING;
-
-INSERT INTO workspace_members (workspace_id, user_id, role) VALUES
-(1, 1, 'Owner'),
-(1, 2, 'Member'),
-(1, 3, 'Member')
-ON CONFLICT (workspace_id, user_id) DO NOTHING;
-
-INSERT INTO projects (workspace_id, name, slug, description, owner_id, status) VALUES
-(1, 'Website Redesign', 'PRJ-1', 'Redesign main landing page', 1, 'In Progress'),
-(1, 'Mobile App V2', 'PRJ-2', 'Build mobile app version 2', 1, 'Planning')
-ON CONFLICT (workspace_id, slug) DO NOTHING;
-
-INSERT INTO project_members (project_id, user_id, role) VALUES
-(1, 1, 'Project Manager'),
-(1, 2, 'Member'),
-(1, 3, 'Member'),
-(2, 1, 'Project Manager'),
-(2, 3, 'Member')
-ON CONFLICT (project_id, user_id) DO NOTHING;
-
-INSERT INTO tasks (project_id, title, status, priority, assignee_id, position) VALUES
-(1, 'Implement JWT authentication', 'In Progress', 'High', 2, 0),
-(1, 'Design database schema', 'Done', 'Medium', 3, 1),
-(1, 'Set up Vite + Tailwind', 'Done', 'Medium', 2, 2),
-(2, 'Build interactive dashboard', 'Todo', 'High', NULL, 0),
-(2, 'Create minimal issue list', 'Todo', 'Low', 3, 1);
-
 CREATE TABLE IF NOT EXISTS notifications (
     id SERIAL PRIMARY KEY,
     workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,

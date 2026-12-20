@@ -19,6 +19,7 @@ import {
 } from "@/components/base/dropdown/menu-styles";
 import { cx } from "@/utils/cx";
 import { useDismissOnOutsidePress, useTriggerToggle } from "@/utils/use-dismiss-on-outside-press";
+import { playUiSound } from "@/lib/sound";
 
 /**
  * Dropdown — the BoardUI popover-menu recipe as composable primitives, built
@@ -96,6 +97,7 @@ export function Dropdown({ isOpen: controlledOpen, onOpenChange, children }: Dro
 
   const isOpen = controlledOpen ?? uncontrolledOpen;
   const setOpen = (next: boolean) => {
+    if (next && !isOpen) playUiSound("open");
     setUncontrolledOpen(next);
     onOpenChange?.(next);
   };
@@ -221,7 +223,10 @@ export function DropdownItem({ selected, onSelect, className, children }: Dropdo
     <button
       type="button"
       aria-pressed={selected}
-      onClick={onSelect}
+      onClick={() => {
+        playUiSound("select");
+        onSelect?.();
+      }}
       className={cx(
         MENU_ITEM,
         compact && MENU_ITEM_COMPACT,

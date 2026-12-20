@@ -1,15 +1,35 @@
 import * as DropdownPrimitive from "@radix-ui/react-dropdown-menu";
+import {
+  MENU_DIVIDER_COMPACT,
+  MENU_ITEM,
+  MENU_ITEM_COMPACT,
+  MENU_POPOVER_COMPACT,
+  MENU_POPOVER_SURFACE,
+} from "@/components/base/dropdown/menu-styles";
+import { cx } from "@/utils/cx";
+import { playUiSound } from "@/lib/sound";
 
-export function ActionMenu({ trigger, children, align = "end" }) {
+export function ActionMenu({ trigger, children, align = "end", className }) {
   return (
-    <DropdownPrimitive.Root>
+    <DropdownPrimitive.Root
+      onOpenChange={(open) => {
+        if (open) playUiSound("open");
+      }}
+    >
       <DropdownPrimitive.Trigger asChild>{trigger}</DropdownPrimitive.Trigger>
       <DropdownPrimitive.Portal>
         <DropdownPrimitive.Content
           align={align}
-          sideOffset={5}
+          sideOffset={6}
           style={{ transformOrigin: "var(--radix-dropdown-menu-content-transform-origin)" }}
-          className="z-50 min-w-[200px] overflow-hidden rounded-xl border border-black/10 dark:border-white/[0.05] bg-white dark:bg-[#1a1b1e] p-1.5 shadow-2xl origin-[var(--radix-dropdown-menu-content-transform-origin)] animate-in fade-in zoom-in-[0.97] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=closed]:zoom-out-[0.99] data-[state=closed]:duration-[150ms] outline-none"
+          className={cx(
+            MENU_POPOVER_SURFACE,
+            MENU_POPOVER_COMPACT,
+            "z-[120] min-w-[208px] overflow-hidden outline-none focus:outline-none focus-visible:outline-none flex flex-col gap-0.5",
+            "data-[state=open]:animate-in data-[state=open]:fade-in data-[state=open]:zoom-in-[0.97] data-[state=open]:duration-150",
+            "data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=closed]:zoom-out-[0.98] data-[state=closed]:duration-100",
+            className,
+          )}
         >
           {children}
         </DropdownPrimitive.Content>
@@ -18,23 +38,34 @@ export function ActionMenu({ trigger, children, align = "end" }) {
   );
 }
 
-export function ActionMenuItem({ children, onClick, destructive }) {
+export function ActionMenuItem({ children, onClick, destructive, disabled, className }) {
   return (
     <DropdownPrimitive.Item
-      onSelect={onClick}
-      className={`relative flex cursor-pointer select-none items-center rounded-lg px-2.5 py-1.5 text-[13px] font-medium outline-none transition-colors data-[highlighted]:bg-black/5 dark:data-[highlighted]:bg-white/[0.04] ${
+      onSelect={(e) => {
+        playUiSound(destructive ? "delete" : "tap");
+        onClick?.(e);
+      }}
+      disabled={disabled}
+      className={cx(
+        MENU_ITEM,
+        MENU_ITEM_COMPACT,
+        "text-body-2-medium select-none",
+        "data-[disabled]:opacity-45 data-[disabled]:pointer-events-none",
         destructive
-          ? "text-red-500 data-[highlighted]:text-red-500 data-[highlighted]:bg-red-500/10"
-          : "text-zinc-900 dark:text-[#e8e8e8]"
-      }`}
+          ? "text-rose-500 data-[highlighted]:text-rose-500 data-[highlighted]:bg-rose-500/10"
+          : "text-text-primary data-[highlighted]:bg-dropdown-item-hover-background",
+        className,
+      )}
     >
       {children}
     </DropdownPrimitive.Item>
   );
 }
 
-export function ActionMenuSeparator() {
+export function ActionMenuSeparator({ className }) {
   return (
-    <DropdownPrimitive.Separator className="my-1.5 h-px bg-black/10 dark:bg-white/[0.05]" />
+    <DropdownPrimitive.Separator
+      className={cx("my-1 h-px shrink-0 bg-separator-border", MENU_DIVIDER_COMPACT, className)}
+    />
   );
 }

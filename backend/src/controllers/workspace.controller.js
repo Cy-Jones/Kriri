@@ -175,6 +175,13 @@ exports.checkSlugAvailability = async (req, res) => {
   }
 };
 
+const {
+  isStorageConfigured,
+  uploadBuffer,
+  deleteObject,
+  extractKeyFromPublicUrl,
+} = require("../services/storage.service");
+
 exports.uploadWorkspaceLogo = async (req, res) => {
   if (!req.workspace)
     return res.status(404).json({ error: "No active workspace context" });
@@ -193,21 +200,55 @@ exports.uploadWorkspaceLogo = async (req, res) => {
   }
 
   // Calculate approximate file size in bytes
-  const base64Data = image.replace(/^data:image\/\w+;base64,/, "");
+  const rawExt = match[1].toLowerCase();
+  const ext = rawExt === "jpeg" ? "jpg" : rawExt;
+  const contentType = `image/${rawExt}`;
+  const base64Data = image.replace(/^data:image\/\w+;base64,/i, "");
   const sizeInBytes = Math.ceil((base64Data.length * 3) / 4);
-  const maxSize = 5 * 1024 * 1024; // 5MB
+  const maxSize = 2 * 1024 * 1024; // 2MB
 
   if (sizeInBytes > maxSize) {
     return res.status(400).json({
-      error: "Image size exceeds 5MB limit. Please choose a smaller file.",
+      error: "Image size exceeds 2MB limit. Please choose a smaller file.",
     });
   }
 
   try {
+    let nextLogoUrl = image;
+    let oldLogoUrl = null;
+
+    if (isStorageConfigured()) {
+      const prevRes = await db.query(
+        "SELECT logo_url FROM workspaces WHERE id = $1",
+        [req.workspace.id],
+      );
+      oldLogoUrl = prevRes.rows[0]?.logo_url || null;
+
+      const buffer = Buffer.from(base64Data, "base64");
+      const key = `workspaces/${req.workspace.id}/logo-${Date.now()}.${ext}`;
+      nextLogoUrl = await uploadBuffer({
+        key,
+        buffer,
+        contentType,
+        cacheControl: "public, max-age=31536000, immutable",
+      });
+    } else {
+      console.warn(
+        "[Storage] R2 is not configured — falling back to storing workspace logo data URI in Postgres.",
+      );
+    }
+
     const { rows } = await db.query(
       "UPDATE workspaces SET logo_url = $1, updated_at = NOW() WHERE id = $2 RETURNING logo_url, updated_at",
-      [image, req.workspace.id],
+      [nextLogoUrl, req.workspace.id],
     );
+
+    if (oldLogoUrl) {
+      const oldKey = extractKeyFromPublicUrl(oldLogoUrl);
+      if (oldKey) {
+        await deleteObject(oldKey);
+      }
+    }
 
     res.json({
       success: true,

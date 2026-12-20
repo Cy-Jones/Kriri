@@ -185,6 +185,10 @@ export const getActiveWorkspaceId = () => {
   return null;
 };
 
+const API_BASE_URL = (import.meta.env?.VITE_API_URL || "")
+  .trim()
+  .replace(/\/+$/, "");
+
 const request = async (endpoint, options = {}) => {
   if (options.signal?.aborted) {
     throw (
@@ -202,7 +206,8 @@ const request = async (endpoint, options = {}) => {
     ...options.headers,
   };
 
-  const res = await fetch(`/api${endpoint}`, {
+  const url = API_BASE_URL ? `${API_BASE_URL}${endpoint}` : `/api${endpoint}`;
+  const res = await fetch(url, {
     ...options,
     headers,
   });

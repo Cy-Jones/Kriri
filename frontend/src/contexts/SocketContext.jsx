@@ -5,6 +5,10 @@ import { getActiveWorkspaceId } from "../lib/api";
 import { dataStore } from "../lib/dataStore";
 
 const getSocketBaseUrl = () => {
+  const envUrl = (import.meta.env?.VITE_API_URL || "").trim();
+  if (envUrl) {
+    return envUrl.replace(/\/api\/?$/i, "").replace(/\/+$/, "");
+  }
   if (typeof window !== "undefined") {
     const isLocal =
       window.location.hostname === "localhost" ||
@@ -13,10 +17,6 @@ const getSocketBaseUrl = () => {
       // In remote, mobile, or network environments (e.g. 192.168.1.7), connect through current origin
       return window.location.origin;
     }
-  }
-  const envUrl = import.meta.env.VITE_API_URL;
-  if (envUrl) {
-    return envUrl.replace(/\/api\/?$/, "");
   }
   return "http://localhost:5001";
 };

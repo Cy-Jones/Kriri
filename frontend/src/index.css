@@ -1949,9 +1949,9 @@ html[data-theme-mode="custom"][data-theme="dark"] main [class*="bg-white/[0.015]
   color: inherit;
 }
 
-/* Enhanced High-Contrast Focus Indicators (controls only — never on textboxes) */
-.enhanced-focus :not(input, textarea, [contenteditable="true"], [contenteditable=""]):focus-visible {
-  outline: 2px solid var(--accent, #5e6ad2) !important;
+/* Enhanced High-Contrast Focus Indicators (controls only — never on textboxes or floating menu shells) */
+.enhanced-focus :not(input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="menu"], [role="dialog"], [role="listbox"], [data-radix-popper-content-wrapper], [data-radix-menu-content]):focus-visible {
+  outline: 2px solid var(--color-border-focus-ring, var(--accent, #5e6ad2)) !important;
   outline-offset: 2px !important;
-  box-shadow: 0 0 0 3px rgba(94, 106, 210, 0.35) !important;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-border-focus-ring, var(--accent, #5e6ad2)) 25%, transparent) !important;
 }

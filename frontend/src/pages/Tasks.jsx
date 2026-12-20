@@ -45,6 +45,19 @@ import { api } from "../lib/api";
 import { toast } from "../lib/toast";
 import { HatchProgressTrack } from "../components/ui/ChartPrimitives";
 import { Button } from "@/components/base/buttons/button";
+import { Switch } from "@/components/base/switch/switch";
+import { Kbd } from "@/components/base/kbd/kbd";
+import { Counter } from "@/components/base/badges/counter";
+import {
+  MENU_DIVIDER_COMPACT,
+  MENU_ITEM,
+  MENU_ITEM_ACTIVE,
+  MENU_ITEM_COMPACT,
+  MENU_ITEM_INTERACTIVE,
+  MENU_POPOVER_COMPACT,
+  MENU_POPOVER_SURFACE,
+} from "@/components/base/dropdown/menu-styles";
+import { cx } from "@/utils/cx";
 import TaskDetailsModal from "../components/TaskDetailsModal";
 import RoleAccessNotice from "../components/RoleAccessNotice";
 import { useWorkspaceRole } from "../hooks/useWorkspaceRole";
@@ -902,10 +915,6 @@ export default memo(function Tasks({ isActive = true }) {
     viewStateStore.setTasksView({ activeView: newView });
     try {
       localStorage.setItem("kriri-task-view", newView);
-    } catch {}
-
-    try {
-      playUiSound("pop");
     } catch {}
 
     // Update URL query parameter silently without triggering React Router page navigation / re-render lag
@@ -2453,14 +2462,18 @@ export default memo(function Tasks({ isActive = true }) {
               </button>
             </ActionTooltip>
 
-            {/* Filter Popover (Linear Image 2) */}
+            {/* Filter Popover (BoardUI) */}
             {isFilterOpen && (
               <div
                 ref={filterRef}
-                className="absolute top-[calc(100%+8px)] right-0 w-[230px] max-w-[calc(100vw-24px)] bg-white dark:bg-[#1a1b1e] border border-black/[0.08] dark:border-white/10 rounded-xl shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-0.5 text-[12.5px] text-zinc-900 dark:text-white"
+                className={cx(
+                  MENU_POPOVER_SURFACE,
+                  MENU_POPOVER_COMPACT,
+                  "absolute top-[calc(100%+8px)] right-0 w-[252px] max-w-[calc(100vw-24px)] z-50 flex flex-col gap-0.5 overflow-visible overflow-y-visible",
+                )}
               >
                 {/* Search Filter Header */}
-                <div className="relative flex items-center px-2 py-1.5 border-b border-black/[0.06] dark:border-white/[0.06] mb-1">
+                <div className="relative flex items-center gap-2 px-2.5 py-2 border-b border-separator-border mb-1">
                   <input
                     ref={filterSearchInputRef}
                     type="text"
@@ -2486,11 +2499,9 @@ export default memo(function Tasks({ isActive = true }) {
                         }
                       }
                     }}
-                    className="w-full bg-transparent text-[12px] text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-[#8a8f98] outline-none pr-6 font-medium"
+                    className="w-full bg-transparent text-body-2-regular text-text-primary placeholder:text-text-placeholder outline-none"
                   />
-                  <span className="absolute right-2 top-1/2 -translate-y-1/2 px-1 py-0.2 rounded border border-black/10 dark:border-white/10 text-[9px] font-mono text-zinc-400 dark:text-[#8a8f98] pointer-events-none">
-                    F
-                  </span>
+                  <Kbd className="px-1.5 py-0.5 rounded-md shrink-0 pointer-events-none">F</Kbd>
                 </div>
 
                 {/* Filter items: Flat search list when typing, otherwise Category rows */}
@@ -2614,13 +2625,13 @@ export default memo(function Tasks({ isActive = true }) {
                       }}
                       onClose={() => setActiveFilterCategory(null)}
                     />
-                    <div className="h-px bg-black/[0.06] dark:bg-white/[0.06] my-1 mx-1" />
+                    <div className={cx("h-px bg-separator-border my-1", MENU_DIVIDER_COMPACT)} />
 
-                    {/* Category Sections (with Dividers like Linear Image 2) */}
+                    {/* Category Sections */}
                     {FILTER_SECTIONS.map((section, sIdx) => (
-                      <div key={section.id}>
+                      <div key={section.id} className="flex flex-col gap-0.5">
                         {sIdx > 0 && (
-                          <div className="h-px bg-black/[0.06] dark:bg-white/[0.06] my-1 mx-1" />
+                          <div className={cx("h-px bg-separator-border my-1", MENU_DIVIDER_COMPACT)} />
                         )}
                         {section.categories.map((cat) => {
                           const CatIcon = cat.icon;
@@ -2651,26 +2662,36 @@ export default memo(function Tasks({ isActive = true }) {
                                   e.stopPropagation();
                                   setActiveFilterCategory(isOpen ? null : cat.id);
                                 }}
-                                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left text-[12.5px] font-medium transition-colors cursor-pointer group ${
-                                  isOpen || catActiveCount > 0
-                                    ? "bg-black/[0.05] dark:bg-white/[0.08] text-zinc-900 dark:text-white"
-                                    : "text-zinc-600 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
-                                }`}
+                                className={cx(
+                                  MENU_ITEM,
+                                  MENU_ITEM_COMPACT,
+                                  isOpen || catActiveCount > 0 ? MENU_ITEM_ACTIVE : MENU_ITEM_INTERACTIVE,
+                                  "justify-between text-body-2-medium group",
+                                )}
                               >
                                 <div className="flex items-center gap-2">
-                                  <CatIcon size={14} className="shrink-0 text-zinc-400 dark:text-[#8a8f98]" />
+                                  <CatIcon
+                                    size={14}
+                                    className={cx(
+                                      "shrink-0 transition-colors",
+                                      isOpen || catActiveCount > 0
+                                        ? "text-foreground-icon-primary"
+                                        : "text-foreground-icon-secondary group-hover:text-foreground-icon-primary",
+                                    )}
+                                  />
                                   <span>{cat.label}</span>
                                   {catActiveCount > 0 && (
-                                    <span className="w-4 h-4 rounded-full bg-accent/20 text-accent text-[10px] font-bold flex items-center justify-center">
+                                    <Counter color="primary" className="min-w-[18px] px-1.5 tabular-nums">
                                       {catActiveCount}
-                                    </span>
+                                    </Counter>
                                   )}
                                 </div>
                                 <ChevronRight
                                   size={13}
-                                  className={`text-zinc-400 dark:text-[#8a8f98] transition-transform ${
-                                    isOpen ? "rotate-90 md:rotate-0 opacity-100" : "opacity-60 group-hover:opacity-100"
-                                  }`}
+                                  className={cx(
+                                    "text-foreground-icon-tertiary transition-transform duration-150",
+                                    isOpen ? "rotate-90 md:rotate-0 text-foreground-icon-primary" : "opacity-70 group-hover:opacity-100",
+                                  )}
                                 />
                               </button>
 
@@ -2869,11 +2890,14 @@ export default memo(function Tasks({ isActive = true }) {
               </button>
             </ActionTooltip>
 
-            {/* Display Options Popover (Linear Image 3) */}
+            {/* Display Options Popover (BoardUI) */}
             {isDisplayOptionsOpen && (
               <div
                 ref={displayOptionsRef}
-                className="absolute top-[calc(100%+8px)] right-0 w-[270px] max-w-[calc(100vw-24px)] bg-white dark:bg-[#1a1b1e] border border-black/[0.08] dark:border-white/10 rounded-xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-3 text-zinc-900 dark:text-white overflow-x-hidden"
+                className={cx(
+                  MENU_POPOVER_SURFACE,
+                  "absolute top-[calc(100%+8px)] right-0 w-[288px] max-w-[calc(100vw-24px)] p-3 z-50 flex flex-col gap-3 overflow-visible overflow-y-visible",
+                )}
               >
                 {/* Centralized ViewSwitcher matching Project screen */}
                 <ViewSwitcher
@@ -2895,29 +2919,29 @@ export default memo(function Tasks({ isActive = true }) {
                 />
 
                 {/* Grouping Select */}
-                <div className="flex items-center justify-between text-[12px] pt-1 border-t border-black/[0.06] dark:border-white/[0.06]">
-                  <span className="text-zinc-500 dark:text-[#8a8f98] font-medium">Grouping</span>
+                <div className="flex items-center justify-between pt-2.5 border-t border-separator-border">
+                  <span className="text-body-2-medium text-text-secondary">Grouping</span>
                   <div className="relative">
                     <select
                       value={grouping}
                       onChange={(e) => handleGroupingChange(e.target.value)}
-                      className="bg-zinc-100 dark:bg-[#2c2d30] border border-black/[0.08] dark:border-white/10 rounded-md pl-2.5 pr-6 py-1 text-[12px] text-zinc-900 dark:text-white outline-none h-[26px] appearance-none cursor-pointer font-medium"
+                      className="rounded-lg border border-border-button-default bg-background-secondary-default pl-2.5 pr-7 py-1 text-caption-1-medium text-text-primary outline-none h-7 appearance-none cursor-pointer hover:bg-dropdown-item-hover-background transition-colors"
                     >
-                      <option value="status" className="dark:bg-[#1c1c1e]">Status</option>
-                      <option value="priority" className="dark:bg-[#1c1c1e]">Priority</option>
-                      <option value="project" className="dark:bg-[#1c1c1e]">Project</option>
-                      <option value="none" className="dark:bg-[#1c1c1e]">No grouping</option>
+                      <option value="status">Status</option>
+                      <option value="priority">Priority</option>
+                      <option value="project">Project</option>
+                      <option value="none">No grouping</option>
                     </select>
                     <ChevronDown
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-[#8a8f98] pointer-events-none"
-                      size={12}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-icon-secondary pointer-events-none"
+                      size={13}
                     />
                   </div>
                 </div>
 
                 {/* Ordering Select */}
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="text-zinc-500 dark:text-[#8a8f98] font-medium">Ordering</span>
+                <div className="flex items-center justify-between">
+                  <span className="text-body-2-medium text-text-secondary">Ordering</span>
                   <div className="relative">
                     <select
                       value={sortOrder}
@@ -2925,98 +2949,65 @@ export default memo(function Tasks({ isActive = true }) {
                         setSortOrder(e.target.value);
                         localStorage.setItem("kriri-default-sort-order", e.target.value);
                       }}
-                      className="bg-zinc-100 dark:bg-[#2c2d30] border border-black/[0.08] dark:border-white/10 rounded-md pl-2.5 pr-6 py-1 text-[12px] text-zinc-900 dark:text-white outline-none h-[26px] appearance-none cursor-pointer font-medium"
+                      className="rounded-lg border border-border-button-default bg-background-secondary-default pl-2.5 pr-7 py-1 text-caption-1-medium text-text-primary outline-none h-7 appearance-none cursor-pointer hover:bg-dropdown-item-hover-background transition-colors"
                     >
-                      <option value="priority_desc" className="dark:bg-[#1c1c1e]">Priority</option>
-                      <option value="due_date_asc" className="dark:bg-[#1c1c1e]">Due date</option>
-                      <option value="created_desc" className="dark:bg-[#1c1c1e]">Newest first</option>
-                      <option value="title_asc" className="dark:bg-[#1c1c1e]">Title</option>
+                      <option value="priority_desc">Priority</option>
+                      <option value="due_date_asc">Due date</option>
+                      <option value="created_desc">Newest first</option>
+                      <option value="title_asc">Title</option>
                     </select>
                     <ChevronDown
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-[#8a8f98] pointer-events-none"
-                      size={12}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-icon-secondary pointer-events-none"
+                      size={13}
                     />
                   </div>
                 </div>
 
                 {/* Show sub-issues Toggle Switch */}
-                <div className="flex items-center justify-between text-[12px] pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
-                  <span className="text-zinc-500 dark:text-[#8a8f98] font-medium">Show sub-issues</span>
-                  <button
-                    type="button"
-                    onClick={handleToggleSubIssues}
-                    className={`w-7 h-4 rounded-full transition-colors flex items-center px-[2px] cursor-pointer ${
-                      showSubIssues
-                        ? "bg-zinc-900 dark:bg-white"
-                        : "bg-zinc-200 dark:bg-white/10"
-                    }`}
-                  >
-                    <div
-                      className={`w-3 h-3 rounded-full transition-transform ${
-                        showSubIssues
-                          ? "translate-x-3 bg-white dark:bg-zinc-900"
-                          : "translate-x-0 bg-zinc-400 dark:bg-zinc-400"
-                      }`}
-                    />
-                  </button>
+                <div className="flex items-center justify-between pt-2.5 border-t border-separator-border">
+                  <span className="text-body-2-medium text-text-primary">Show sub-issues</span>
+                  <Switch
+                    size="sm"
+                    isSelected={Boolean(showSubIssues)}
+                    onChange={handleToggleSubIssues}
+                    aria-label="Show sub-issues"
+                  />
                 </div>
 
                 {/* Board options (visible when activeView === 'board') */}
                 {activeView === "board" && (
-                  <div className="flex flex-col gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
-                    <span className="text-[11.5px] font-medium text-zinc-500 dark:text-[#8a8f98]">
+                  <div className="flex flex-col gap-2.5 pt-2.5 border-t border-separator-border">
+                    <span className="text-caption-1-semibold text-text-tertiary">
                       Board options
                     </span>
-                    <div className="flex items-center justify-between text-[12px]">
-                      <span className="text-zinc-500 dark:text-[#8a8f98] font-medium">
+                    <div className="flex items-center justify-between">
+                      <span className="text-body-2-medium text-text-primary">
                         Show empty columns
                       </span>
-                      <button
-                        type="button"
-                        onClick={handleToggleEmptyColumns}
-                        className={`w-7 h-4 rounded-full transition-colors flex items-center px-[2px] cursor-pointer ${
-                          showEmptyColumns
-                            ? "bg-zinc-900 dark:bg-white"
-                            : "bg-zinc-200 dark:bg-white/10"
-                        }`}
-                      >
-                        <div
-                          className={`w-3 h-3 rounded-full transition-transform ${
-                            showEmptyColumns
-                              ? "translate-x-3 bg-white dark:bg-zinc-900"
-                              : "translate-x-0 bg-zinc-400 dark:bg-zinc-400"
-                          }`}
-                        />
-                      </button>
+                      <Switch
+                        size="sm"
+                        isSelected={Boolean(showEmptyColumns)}
+                        onChange={handleToggleEmptyColumns}
+                        aria-label="Show empty columns"
+                      />
                     </div>
-                    <div className="flex items-center justify-between text-[12px]">
-                      <span className="text-zinc-500 dark:text-[#8a8f98] font-medium">
+                    <div className="flex items-center justify-between">
+                      <span className="text-body-2-medium text-text-primary">
                         Show background
                       </span>
-                      <button
-                        type="button"
-                        onClick={handleToggleColumnBackgrounds}
-                        className={`w-7 h-4 rounded-full transition-colors flex items-center px-[2px] cursor-pointer ${
-                          showColumnBackgrounds
-                            ? "bg-zinc-900 dark:bg-white"
-                            : "bg-zinc-200 dark:bg-white/10"
-                        }`}
-                      >
-                        <div
-                          className={`w-3 h-3 rounded-full transition-transform ${
-                            showColumnBackgrounds
-                              ? "translate-x-3 bg-white dark:bg-zinc-900"
-                              : "translate-x-0 bg-zinc-400 dark:bg-zinc-400"
-                          }`}
-                        />
-                      </button>
+                      <Switch
+                        size="sm"
+                        isSelected={Boolean(showColumnBackgrounds)}
+                        onChange={handleToggleColumnBackgrounds}
+                        aria-label="Show background"
+                      />
                     </div>
                   </div>
                 )}
 
                 {/* Display Properties Pills */}
-                <div className="flex flex-col gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
-                  <span className="text-[11.5px] font-medium text-zinc-500 dark:text-[#8a8f98]">
+                <div className="flex flex-col gap-2 pt-2.5 border-t border-separator-border">
+                  <span className="text-caption-1-semibold text-text-tertiary">
                     Display properties
                   </span>
                   <div className="flex flex-wrap gap-1.5">
@@ -3037,12 +3028,16 @@ export default memo(function Tasks({ isActive = true }) {
                         <button
                           key={prop.key}
                           type="button"
-                          onClick={() => toggleVisibleProperty(prop.key)}
-                          className={`px-2.5 py-1 text-[11px] font-medium rounded-full transition-colors cursor-pointer border ${
+                          onClick={() => {
+                            playUiSound("select");
+                            toggleVisibleProperty(prop.key);
+                          }}
+                          className={cx(
+                            "rounded-lg border px-2.5 py-1 text-caption-1-medium transition-colors cursor-pointer",
                             isVisible
-                              ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 border-transparent shadow-xs"
-                              : "bg-transparent text-zinc-500 dark:text-[#8a8f98] border-black/10 dark:border-white/10 hover:border-black/20 dark:hover:border-white/20"
-                          }`}
+                              ? "border-accent-500/30 bg-accent-500/12 text-accent-500"
+                              : "border-border-button-default bg-background-secondary-default/50 text-text-secondary hover:bg-dropdown-item-hover-background hover:text-text-primary",
+                          )}
                         >
                           {prop.label}
                         </button>

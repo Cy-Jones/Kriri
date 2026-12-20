@@ -76,3 +76,12 @@ docs/architecture/
 docs/reports/
 *.pptx
 figma-plugin/
+
+# Local-only seed data and scripts (never commit/run in production)
+backend/database/seed.local.sql
+backend/scripts/seed.js
+backend/scripts/seed_test_data.js
+backend/scripts/seed-inbox.js
+backend/scripts/seed-ai-docs.js
+backend/scripts/cleanup-seeds.js
+backend/scripts/clear-db.js

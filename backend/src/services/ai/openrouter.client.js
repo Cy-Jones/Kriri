@@ -4,6 +4,10 @@ const usageService = require("./usage.service");
 const rateLimiter = require("./rateLimiter.service");
 const circuitBreaker = require("./circuitBreaker.service");
 const { DEMO_RESPONSES } = require("./demo.engine");
+const { decryptSecret } = require("../../utils/cryptoKey");
+
+const MISSING_BYOK_MESSAGE =
+  "AI is disabled because this workspace has not configured an OpenRouter API key. Add your own OpenRouter API key in workspace AI settings to enable AI features.";
 
 // Safeguard 1: In-memory cache for repeated AI responses (5-minute TTL)
 const RESPONSE_CACHE = new Map();
@@ -17,6 +21,9 @@ class OpenRouterClient {
   }
 
   get apiKey() {
+    if (process.env.NODE_ENV === "production") {
+      return null;
+    }
     return process.env.OPENROUTER_API_KEY || null;
   }
 
@@ -25,7 +32,7 @@ class OpenRouterClient {
   }
 
   /**
-   * Resolve effective API key for workspace (BYOK vs Developer Master Key)
+   * Resolve effective API key for workspace (BYOK vs local-dev env key)
    */
   async getEffectiveApiKey(workspaceId) {
     if (workspaceId) {
@@ -35,11 +42,17 @@ class OpenRouterClient {
           [workspaceId]
         );
         if (res.rows.length > 0 && res.rows[0].custom_api_key) {
-          return { apiKey: res.rows[0].custom_api_key.trim(), isCustom: true };
+          const decrypted = decryptSecret(res.rows[0].custom_api_key.trim());
+          if (decrypted && decrypted.trim().length > 5) {
+            return { apiKey: decrypted.trim(), isCustom: true };
+          }
         }
       } catch (err) {
         console.warn("[OpenRouter] Failed to query workspace custom API key:", err.message);
       }
+    }
+    if (process.env.NODE_ENV === "production") {
+      return { apiKey: null, isCustom: false };
     }
     return { apiKey: this.apiKey, isCustom: false };
   }
@@ -152,8 +165,20 @@ class OpenRouterClient {
     // Resolve API key (BYOK vs Developer Master Key)
     const { apiKey: effectiveKey, isCustom } = await this.getEffectiveApiKey(workspaceId);
 
-    // Safeguard 3: If no API key configured, use local demonstration engine
+    // Safeguard 3: If no API key configured:
+    // - In production (BYOK only), fail gracefully asking the workspace to add its own key.
+    // - In local dev, keep the demonstration fallback engine.
     if (!effectiveKey || effectiveKey.trim().length <= 5) {
+      if (process.env.NODE_ENV === "production") {
+        return {
+          content: MISSING_BYOK_MESSAGE,
+          model: "byok-required",
+          usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+          latencyMs: Date.now() - startTime,
+          is_demo: true,
+          missing_api_key: true,
+        };
+      }
       const latencyMs = Math.floor(Math.random() * 200) + 120;
       const demoContent = this._generateGroundedFallback(feature, messages, demoContext);
       const inputTokens = messages.reduce((acc, m) => acc + Math.ceil((m.content || "").length / 4), 0);
@@ -461,8 +486,13 @@ class OpenRouterClient {
 
     const { apiKey: effectiveKey, isCustom } = await this.getEffectiveApiKey(workspaceId);
 
-    // If not configured, stream grounded fallback
+    // If not configured: fail gracefully in production (BYOK only), stream grounded fallback in dev
     if (!effectiveKey || effectiveKey.trim().length <= 5) {
+      if (process.env.NODE_ENV === "production") {
+        res.write(`data: ${JSON.stringify({ text: MISSING_BYOK_MESSAGE, is_demo: true, missing_api_key: true })}\n\n`);
+        res.write(`data: [DONE]\n\n`);
+        return res.end();
+      }
       return streamFallback();
     }
 

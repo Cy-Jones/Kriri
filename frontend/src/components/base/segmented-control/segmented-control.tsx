@@ -12,6 +12,7 @@ import type {
   ToggleButtonProps as AriaToggleButtonProps,
 } from "react-aria-components";
 import { cx } from "@/utils/cx";
+import { playUiSound } from "@/lib/sound";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -90,6 +91,10 @@ export function SegmentedControl({ className, children, variant = "solid", ref, 
       selectionMode="single"
       disallowEmptySelection
       {...props}
+      onSelectionChange={(keys) => {
+        playUiSound("select");
+        props.onSelectionChange?.(keys);
+      }}
       className={(state) =>
         cx(
           "relative inline-flex items-start gap-0.5 rounded-2lg",

@@ -3,6 +3,15 @@ import { AnimatePresence, motion } from "motion/react";
 import { Sparkles, ListFilter, Search, X } from "lucide-react";
 import { useOrganization } from "@clerk/react";
 import { RiFilter3Line } from "@remixicon/react";
+import {
+  MENU_ITEM,
+  MENU_ITEM_ACTIVE,
+  MENU_ITEM_COMPACT,
+  MENU_ITEM_INTERACTIVE,
+  MENU_POPOVER_COMPACT,
+  MENU_POPOVER_SURFACE,
+} from "@/components/base/dropdown/menu-styles";
+import { cx } from "@/utils/cx";
 import TokenField, {
   attachTriggerIcons,
   useWorkspaceTokenSources,
@@ -22,14 +31,22 @@ export function AiFilterMenuButton({ onClick }) {
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center justify-between px-2.5 py-1.5 text-[12.5px] font-medium text-zinc-700 hover:text-zinc-900 dark:text-[#e8e8e8] dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] rounded-lg w-full transition-colors cursor-pointer group"
+      className={cx(
+        MENU_ITEM,
+        MENU_ITEM_COMPACT,
+        MENU_ITEM_INTERACTIVE,
+        "justify-between text-body-2-medium group",
+      )}
     >
       <span className="flex items-center gap-2">
         <Sparkles
           size={14}
-          className="shrink-0 text-zinc-500 dark:text-[#8a8f98] group-hover:text-zinc-900 dark:group-hover:text-white transition-colors"
+          className="shrink-0 text-accent-500 transition-transform group-hover:scale-105"
         />
         <span>AI filter</span>
+      </span>
+      <span className="rounded-md bg-accent-500/10 px-1.5 py-0.5 text-[10px] font-medium text-accent-500">
+        AI
       </span>
     </button>
   );
@@ -66,10 +83,14 @@ function AdvancedFilterPanel({
       exit={{ opacity: 0, scale: 0.99, y: -4, transition: { duration: 0.15, ease: [0.22, 1, 0.36, 1] } }}
       transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
       style={{ transformOrigin: flyoutSide === "right" ? "top left" : "top right" }}
-      className={`md:absolute ${flyoutPosition} ${originClass} mt-1 md:mt-0 w-full md:w-[280px] max-w-[calc(100vw-32px)] bg-white dark:bg-[#1c1c1e] border border-black/[0.08] dark:border-white/10 rounded-xl shadow-2xl p-3 z-[60] flex flex-col gap-2.5`}
+      className={cx(
+        MENU_POPOVER_SURFACE,
+        MENU_POPOVER_COMPACT,
+        `md:absolute ${flyoutPosition} ${originClass} mt-1 md:mt-0 w-full md:w-[290px] max-w-[calc(100vw-32px)] p-3 z-[60] flex flex-col gap-2.5`,
+      )}
     >
       <div className="flex items-center justify-between">
-        <span className="text-[12.5px] text-zinc-900 dark:text-white font-medium">
+        <span className="text-body-2-medium text-text-primary">
           Advanced filter
         </span>
         {value?.trim() && onClear && (
@@ -80,7 +101,7 @@ function AdvancedFilterPanel({
               onClear();
               onClose?.();
             }}
-            className="text-[11px] text-rose-500 hover:text-rose-600 font-medium cursor-pointer"
+            className="text-caption-1-medium text-rose-500 hover:opacity-80 cursor-pointer"
           >
             Clear
           </button>
@@ -101,7 +122,7 @@ function AdvancedFilterPanel({
             onClose?.();
           }
         }}
-        className="w-full bg-zinc-50 dark:bg-[#18191c] border border-[#3b82f6] rounded-md px-2.5 py-1.5 text-[12.5px] text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-[#8a8f98] outline-none focus:ring-1 focus:ring-[#3b82f6] shadow-sm transition-shadow"
+        className="w-full rounded-lg border border-border-button-default bg-background-secondary-default px-2.5 py-1.5 text-body-2-regular text-text-primary placeholder:text-text-placeholder outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 transition-all"
       />
       {examples.length > 0 && (
         <div className="flex flex-wrap gap-1">
@@ -112,25 +133,25 @@ function AdvancedFilterPanel({
               onClick={() =>
                 setDraft((prev) => (prev.trim() ? `${prev.trim()} ${ex}` : ex))
               }
-              className="px-1.5 py-0.5 rounded bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.08] dark:hover:bg-white/[0.1] text-[10.5px] font-mono text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
+              className="rounded-md border border-border-button-default bg-background-secondary-default px-1.5 py-0.5 text-[10.5px] font-mono text-text-secondary hover:bg-dropdown-item-hover-background hover:text-text-primary transition-colors cursor-pointer"
             >
               {ex}
             </button>
           ))}
         </div>
       )}
-      <div className="flex justify-end gap-2 pt-0.5">
+      <div className="flex justify-end gap-1.5 pt-0.5">
         <button
           type="button"
           onClick={onClose}
-          className="px-3 py-1 text-[12px] text-zinc-600 dark:text-[#e8e8e8] hover:bg-black/5 dark:hover:bg-white/5 rounded-md transition-colors cursor-pointer"
+          className="rounded-lg px-2.5 py-1 text-caption-1-medium text-text-secondary hover:bg-dropdown-item-hover-background hover:text-text-primary transition-colors cursor-pointer"
         >
           Cancel
         </button>
         <button
           type="button"
           onClick={handleSubmit}
-          className="px-3 py-1 text-[12px] font-medium text-white bg-[#3b82f6] hover:bg-[#3b82f6]/90 rounded-md transition-colors cursor-pointer"
+          className="rounded-lg bg-accent-500 px-3 py-1 text-caption-1-semibold text-white hover:bg-accent-600 transition-colors cursor-pointer"
         >
           Apply
         </button>
@@ -171,21 +192,22 @@ export function AdvancedFilterMenuItem({
           e.stopPropagation();
           onToggleOpen?.();
         }}
-        className={`flex items-center justify-between px-2.5 py-1.5 text-[12.5px] font-medium rounded-lg w-full transition-colors cursor-pointer group ${
-          isOpen || value?.trim()
-            ? "bg-black/[0.05] dark:bg-white/[0.08] text-zinc-900 dark:text-white"
-            : "text-zinc-700 hover:text-zinc-900 dark:text-[#e8e8e8] dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-        }`}
+        className={cx(
+          MENU_ITEM,
+          MENU_ITEM_COMPACT,
+          isOpen || value?.trim() ? MENU_ITEM_ACTIVE : MENU_ITEM_INTERACTIVE,
+          "justify-between text-body-2-medium group",
+        )}
       >
         <span className="flex items-center gap-2">
           <ListFilter
             size={14}
-            className="shrink-0 text-zinc-500 dark:text-[#8a8f98] group-hover:text-zinc-900 dark:group-hover:text-white transition-colors"
+            className="shrink-0 text-foreground-icon-secondary group-hover:text-text-primary transition-colors"
           />
           <span>Advanced filter</span>
         </span>
         {value?.trim() && (
-          <span className="w-1.5 h-1.5 rounded-full bg-[#3b82f6] shrink-0" />
+          <span className="size-1.5 rounded-full bg-accent-500 shrink-0" />
         )}
       </button>
 

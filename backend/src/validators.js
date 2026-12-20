@@ -16,6 +16,8 @@ exports.normalizeProjectStatus = (status) => {
 exports.projectSchema = z.object({
   name: z.string().min(1, "Name is required"),
   identifier: z.string().optional(),
+  icon: z.string().max(64).optional().nullable(),
+  icon_color: z.string().max(32).optional().nullable(),
   description: z.string().optional().nullable(),
   short_summary: z.string().optional().nullable(),
   status: z

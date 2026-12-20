@@ -59,8 +59,23 @@ import RichTokenText from "../components/ui/RichTokenText";
 import { useTheme } from "../contexts/ThemeContext";
 import { Lockers, Riffle } from "@lucasmarkes/hairline/react";
 import { Avatar } from "@/registry/components/avatar/avatar";
+import { ProjectIconBadge } from "../components/projects/ProjectIconPicker";
+import { getAvatarColor, getInitial } from "../lib/avatarUtils";
 import { Badge } from "@/registry/components/badge/badge";
 import { Button } from "@/components/base/buttons/button";
+import { Switch } from "@/components/base/switch/switch";
+import { Kbd } from "@/components/base/kbd/kbd";
+import { Counter } from "@/components/base/badges/counter";
+import {
+  MENU_DIVIDER_COMPACT,
+  MENU_ITEM,
+  MENU_ITEM_ACTIVE,
+  MENU_ITEM_COMPACT,
+  MENU_ITEM_INTERACTIVE,
+  MENU_POPOVER_COMPACT,
+  MENU_POPOVER_SURFACE,
+} from "@/components/base/dropdown/menu-styles";
+import { cx } from "@/utils/cx";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -237,19 +252,13 @@ const NotificationTypeIcon = ({ size = 14 }) => (
   </svg>
 );
 
-const Toggle = ({ active, onChange }) => (
-  <button
-    type="button"
-    onClick={(e) => {
-      e.stopPropagation();
-      if (onChange) onChange(!active);
-    }}
-    className={`w-[28px] h-[16px] rounded-full relative transition-colors cursor-pointer outline-none ${active ? "bg-zinc-900 dark:bg-white" : "bg-black/[0.12] dark:bg-white/[0.15]"}`}
-  >
-    <div
-      className={`absolute top-[2px] w-[12px] h-[12px] rounded-full transition-transform shadow-sm ${active ? "translate-x-[14px] bg-white dark:bg-black" : "translate-x-[2px] bg-white"}`}
-    />
-  </button>
+const Toggle = ({ active, onChange, "aria-label": ariaLabel }) => (
+  <Switch
+    size="sm"
+    isSelected={Boolean(active)}
+    onChange={(val) => onChange?.(val)}
+    aria-label={ariaLabel || "Toggle option"}
+  />
 );
 
 const SelectDropdown = ({ value, options = [], onChange }) => {
@@ -260,12 +269,21 @@ const SelectDropdown = ({ value, options = [], onChange }) => {
         type="button"
         onClick={(e) => {
           e.stopPropagation();
+          playUiSound("tap");
           setIsOpen(!isOpen);
         }}
-        className="flex items-center justify-between gap-2 pl-2.5 pr-1.5 py-[3px] rounded-md bg-black/[0.04] dark:bg-white/[0.04] hover:bg-black/[0.08] dark:hover:bg-white/[0.08] text-zinc-800 dark:text-[#e8e8e8] text-[12px] font-medium transition-colors outline-none min-w-[60px]"
+        style={{ outline: "none", boxShadow: "none" }}
+        className="flex items-center justify-between gap-2 rounded-lg border border-border-button-default bg-background-secondary-default px-2.5 py-1 text-caption-1-medium text-text-primary hover:bg-dropdown-item-hover-background transition-colors outline-none min-w-[104px] cursor-pointer"
       >
-        {value}
-        <ChevronDown size={14} className="text-zinc-500 dark:text-[#8a8f98]" strokeWidth={2.5} />
+        <span className="truncate">{value}</span>
+        <ChevronDown
+          size={13}
+          className={cx(
+            "text-foreground-icon-secondary shrink-0 transition-transform duration-150",
+            isOpen && "rotate-180",
+          )}
+          strokeWidth={2}
+        />
       </button>
       {isOpen && (
         <>
@@ -276,27 +294,39 @@ const SelectDropdown = ({ value, options = [], onChange }) => {
               setIsOpen(false);
             }}
           />
-          <div className="absolute top-full right-0 mt-1 z-[70] min-w-[140px] bg-white dark:bg-[var(--surface-floating,#232429)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl shadow-lg dark:shadow-[0_8px_30px_rgb(0,0,0,0.5)] py-1 flex flex-col text-[13px]">
-            {options.map((opt, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsOpen(false);
-                  if (onChange) onChange(opt);
-                }}
-                className="w-full text-left px-3 py-1.5 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-zinc-700 dark:text-[#e8e8e8] hover:text-zinc-900 dark:hover:text-white transition-colors flex items-center justify-between group/opt"
-              >
-                {opt}
-                {opt === value && (
-                  <Check
-                    size={14}
-                    className="text-zinc-500 dark:text-[#8a8f98] group-hover/opt:text-zinc-900 dark:group-hover/opt:text-white"
-                  />
-                )}
-              </button>
-            ))}
+          <div
+            className={cx(
+              MENU_POPOVER_SURFACE,
+              MENU_POPOVER_COMPACT,
+              "absolute top-full right-0 mt-1.5 z-[70] min-w-[152px] flex flex-col gap-0.5 overflow-visible overflow-y-visible",
+            )}
+          >
+            {options.map((opt, idx) => {
+              const selected = opt === value;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    playUiSound("select");
+                    setIsOpen(false);
+                    if (onChange) onChange(opt);
+                  }}
+                  className={cx(
+                    MENU_ITEM,
+                    MENU_ITEM_COMPACT,
+                    selected ? MENU_ITEM_ACTIVE : MENU_ITEM_INTERACTIVE,
+                    "justify-between text-body-2-medium",
+                  )}
+                >
+                  <span className="truncate">{opt}</span>
+                  {selected && (
+                    <Check size={13} className="text-accent-500 shrink-0" strokeWidth={2.5} />
+                  )}
+                </button>
+              );
+            })}
           </div>
         </>
       )}
@@ -349,60 +379,74 @@ const NotificationRow = memo(function NotificationRow({
           onSelect(notif, idx);
         }
       }}
-      className={`w-full flex items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors relative group outline-none cursor-pointer border-b border-black/[0.045] dark:border-white/[0.035] select-none ${
+      className={cx(
+        "w-full flex items-start gap-3 px-3 py-2.5 text-left transition-colors relative group outline-none cursor-pointer select-none",
         isSelected || isActive
-          ? "bg-black/[0.045] dark:bg-white/[0.07]"
-          : "hover:bg-black/[0.025] dark:hover:bg-white/[0.035] active:bg-black/[0.045] dark:active:bg-white/[0.05]"
-      } ${isActive ? "ring-1 ring-inset ring-black/10 dark:ring-white/10" : ""}`}
+          ? "bg-dropdown-item-hover-background"
+          : "hover:bg-dropdown-item-hover-background/60 active:bg-dropdown-item-hover-background",
+        isActive && "ring-1 ring-inset ring-border-button-default",
+      )}
       style={{ contentVisibility: "auto", containIntrinsicSize: "0 64px" }}
     >
       {isSelected && (
-        <div className="absolute left-0 top-1 bottom-1 w-[2.5px] rounded-r bg-[#5e6ad2]" />
+        <div className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent-500" />
       )}
-      <div className="mt-0.5 w-5 h-5 rounded-md bg-black/[0.04] dark:bg-white/[0.05] flex items-center justify-center flex-shrink-0 text-zinc-500 dark:text-[#8a8f98] group-hover:text-zinc-900 dark:group-hover:text-[#e8e8e8] transition-colors">
-        <NotificationIcon notif={notif} size={13} />
+      <div
+        className={cx(
+          "mt-0.5 size-7 rounded-lg border flex items-center justify-center shrink-0 transition-colors",
+          notif.is_read
+            ? "border-separator-border bg-background-secondary-default/70 text-foreground-icon-tertiary group-hover:text-foreground-icon-primary"
+            : "border-border-button-default bg-background-secondary-default text-foreground-icon-primary shadow-2xs",
+        )}
+      >
+        <NotificationIcon notif={notif} size={13.5} />
       </div>
-      <div className="flex-1 min-w-0 pr-1">
-        <div className="flex justify-between items-baseline gap-2 transition-[padding] duration-150 group-hover:pr-20">
+      <div className="flex-1 min-w-0">
+        <div className="flex justify-between items-center gap-2 transition-[padding] duration-150 group-hover:pr-[78px]">
           <span
-            className={`truncate text-[12.5px] tracking-tight ${
+            className={cx(
+              "truncate text-[12.5px] leading-snug",
               notif.is_read
-                ? "text-zinc-500 dark:text-[#8a8f98] font-normal"
-                : "text-zinc-900 dark:text-[#f0f1f4] font-semibold"
-            }`}
+                ? "text-text-secondary font-medium"
+                : "text-text-primary font-semibold",
+            )}
           >
             {notif.title}
           </span>
-          <span
-            className={`text-[11px] flex-shrink-0 tabular-nums transition-opacity duration-150 ${
-              notif.is_read ? "text-zinc-400 dark:text-[#6f7480]" : "text-zinc-500 dark:text-[#8a8f98]"
-            } group-hover:opacity-0`}
-          >
-            {isSnoozed ? (
-              <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
-                <Clock size={10} />
-                {formatSnoozeLabel(notif.snoozed_until)}
-              </span>
-            ) : (
-              formatInboxTimestamp(notif.created_at)
+          <div className="flex items-center gap-1.5 shrink-0 transition-opacity duration-150 group-hover:opacity-0">
+            <span
+              className={cx(
+                "text-[11px] tabular-nums whitespace-nowrap",
+                notif.is_read ? "text-text-tertiary" : "text-text-secondary",
+              )}
+            >
+              {isSnoozed ? (
+                <span className="inline-flex items-center gap-1 text-amber-500 font-medium">
+                  <Clock size={10} />
+                  {formatSnoozeLabel(notif.snoozed_until)}
+                </span>
+              ) : (
+                formatInboxTimestamp(notif.created_at)
+              )}
+            </span>
+            {!notif.is_read && (
+              <span className="size-1.5 shrink-0 rounded-full bg-accent-500" aria-hidden />
             )}
-          </span>
+          </div>
         </div>
         <span
-          className={`text-[12px] truncate block mt-0.5 leading-snug ${
-            notif.is_read ? "text-zinc-400 dark:text-[#6f7480]" : "text-zinc-600 dark:text-[#9ea4b0]"
-          }`}
+          className={cx(
+            "text-[12px] truncate block mt-0.5 leading-snug",
+            notif.is_read ? "text-text-tertiary" : "text-text-secondary",
+          )}
         >
           {notif.message}
         </span>
       </div>
-      {!notif.is_read && (
-        <div className="w-1.5 h-1.5 flex-shrink-0 rounded-full bg-[#5e6ad2] mt-2 transition-opacity group-hover:opacity-0" />
-      )}
 
-      {/* Hover Actions Pill */}
+      {/* BoardUI Hover Quick-Actions Pill */}
       <div
-        className="absolute right-2.5 top-2 opacity-0 group-hover:opacity-100 flex items-center gap-0.5 bg-white dark:bg-[#1a1b1f] border border-black/10 dark:border-white/10 shadow-[0_4px_12px_rgba(0,0,0,0.08)] dark:shadow-[0_4px_12px_rgba(0,0,0,0.5)] rounded-md p-0.5 transition-opacity duration-150 z-20 pointer-events-none group-hover:pointer-events-auto"
+        className="absolute right-2.5 top-2 opacity-0 group-hover:opacity-100 flex items-center gap-0.5 rounded-lg border border-border-button-default bg-background-primary-default p-0.5 shadow-dropdown transition-opacity duration-150 z-20 pointer-events-none group-hover:pointer-events-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -412,10 +456,10 @@ const NotificationRow = memo(function NotificationRow({
             onMarkAsRead(notif.id, !notif.is_read);
           }}
           title={notif.is_read ? "Mark as unread" : "Mark as read"}
-          className="h-6 w-6 flex items-center justify-center rounded-[4px] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] transition-colors cursor-pointer"
+          className="size-6 flex items-center justify-center rounded-md hover:bg-dropdown-item-hover-background text-foreground-icon-secondary hover:text-text-primary transition-colors cursor-pointer"
         >
           {notif.is_read ? (
-            <CheckCheck size={13} className="text-emerald-500 dark:text-emerald-400" />
+            <CheckCheck size={13} className="text-emerald-500" />
           ) : (
             <Check size={13} />
           )}
@@ -427,11 +471,12 @@ const NotificationRow = memo(function NotificationRow({
             onOpenSnooze?.(notif, e.currentTarget.getBoundingClientRect());
           }}
           title={isSnoozed ? "Manage snooze" : "Snooze notification"}
-          className={`h-6 w-6 flex items-center justify-center rounded-[4px] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer ${
+          className={cx(
+            "size-6 flex items-center justify-center rounded-md hover:bg-dropdown-item-hover-background transition-colors cursor-pointer",
             isSnoozed
-              ? "text-amber-500 dark:text-amber-400"
-              : "text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8]"
-          }`}
+              ? "text-amber-500"
+              : "text-foreground-icon-secondary hover:text-text-primary",
+          )}
         >
           <Clock size={13} />
         </button>
@@ -442,7 +487,7 @@ const NotificationRow = memo(function NotificationRow({
             onRequestDelete?.(notif);
           }}
           title="Delete notification"
-          className="h-6 w-6 flex items-center justify-center rounded-[4px] hover:bg-rose-500/10 text-zinc-500 hover:text-rose-500 dark:text-[#8a8f98] dark:hover:text-rose-400 transition-colors cursor-pointer"
+          className="size-6 flex items-center justify-center rounded-md hover:bg-rose-500/10 text-foreground-icon-secondary hover:text-rose-500 transition-colors cursor-pointer"
         >
           <Trash2 size={13} />
         </button>
@@ -490,6 +535,8 @@ export default function Inbox() {
 
   const [allTeammates, setAllTeammates] = useState([]);
   const [allProjects, setAllProjects] = useState([]);
+  const [teammateMetaMap, setTeammateMetaMap] = useState({});
+  const [projectMetaMap, setProjectMetaMap] = useState({});
 
 
   const [displayOptions, setDisplayOptions] = useState({
@@ -530,18 +577,44 @@ export default function Inbox() {
       const members = Array.isArray(membersRes)
         ? membersRes
         : membersRes.data?.members || [];
+      const nextTeammateMap = {};
       const teammates = members
         .map((m) => {
-          if (m.user?.name) return m.user.name;
-          if (m.user?.firstName)
-            return `${m.user.firstName} ${m.user.lastName || ""}`.trim();
-          return m.email;
+          const email = m.email || m.user?.email || "";
+          const fullName =
+            m.user?.name ||
+            (m.user?.firstName
+              ? `${m.user.firstName} ${m.user.lastName || ""}`.trim()
+              : "") ||
+            m.name ||
+            email;
+          if (!fullName) return null;
+          nextTeammateMap[fullName] = {
+            name: fullName,
+            email: email && email !== fullName ? email : email || "",
+            avatar_url: m.user?.avatar_url || m.avatar_url || m.image_url || "",
+          };
+          return fullName;
         })
         .filter(Boolean);
+      setTeammateMetaMap(nextTeammateMap);
       setAllTeammates([...new Set(teammates)].sort());
-      setAllProjects(
-        [...new Set(Array.isArray(projectsRes) ? projectsRes.map((p) => p.name).filter(Boolean) : [])].sort(),
-      );
+
+      const nextProjectMap = {};
+      const projectNames = (Array.isArray(projectsRes) ? projectsRes : [])
+        .map((p) => {
+          if (!p?.name) return null;
+          nextProjectMap[p.name] = {
+            id: p.id,
+            name: p.name,
+            icon: p.icon || null,
+            icon_color: p.icon_color || null,
+          };
+          return p.name;
+        })
+        .filter(Boolean);
+      setProjectMetaMap(nextProjectMap);
+      setAllProjects([...new Set(projectNames)].sort());
     } catch (err) {
       console.error("Failed to fetch filter data", err);
     }
@@ -1310,21 +1383,30 @@ export default function Inbox() {
                     className="fixed inset-0 z-40"
                     onClick={() => setInboxActionsOpen(false)}
                   />
-                  <div className="absolute right-0 md:left-0 md:right-auto top-full mt-1.5 w-52 py-1.5 px-1.5 bg-white dark:bg-[var(--surface-floating,#1a1b1f)] border border-black/10 dark:border-white/[0.1] rounded-xl shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-0.5 text-[12.5px]">
+                  <div
+                    className={cx(
+                      MENU_POPOVER_SURFACE,
+                      MENU_POPOVER_COMPACT,
+                      "absolute right-0 md:left-0 md:right-auto top-full mt-1.5 w-[224px] z-50 flex flex-col gap-0.5",
+                    )}
+                  >
                     <button
                       type="button"
                       disabled={unreadCount === 0 || isMarkingAllRead}
                       onClick={markAllRead}
-                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-zinc-700 dark:text-[#e2e4e9] hover:bg-black/[0.05] dark:hover:bg-white/[0.07] disabled:opacity-45 disabled:pointer-events-none flex items-center justify-between transition-colors cursor-pointer"
+                      className={cx(
+                        MENU_ITEM,
+                        MENU_ITEM_COMPACT,
+                        MENU_ITEM_INTERACTIVE,
+                        "justify-between text-body-2-medium disabled:opacity-45 disabled:pointer-events-none",
+                      )}
                     >
                       <span className="flex items-center gap-2">
-                        <CheckCheck size={13} className="text-zinc-400 dark:text-[#8a8f98]" />
+                        <CheckCheck size={14} className="text-foreground-icon-secondary shrink-0" />
                         <span>Mark all as read</span>
                       </span>
                       {unreadCount > 0 && (
-                        <span className="text-[11px] font-mono text-zinc-400 dark:text-[#8a8f98]">
-                          {unreadCount}
-                        </span>
+                        <Counter className="min-w-[18px] px-1.5 tabular-nums">{unreadCount}</Counter>
                       )}
                     </button>
 
@@ -1334,14 +1416,19 @@ export default function Inbox() {
                         setFilter((prev) => (prev === "unread" ? "all" : "unread"));
                         setInboxActionsOpen(false);
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-zinc-700 dark:text-[#e2e4e9] hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center justify-between transition-colors cursor-pointer"
+                      className={cx(
+                        MENU_ITEM,
+                        MENU_ITEM_COMPACT,
+                        filter === "unread" ? MENU_ITEM_ACTIVE : MENU_ITEM_INTERACTIVE,
+                        "justify-between text-body-2-medium",
+                      )}
                     >
                       <span className="flex items-center gap-2">
-                        <InboxIconLucide size={13} className="text-zinc-400 dark:text-[#8a8f98]" />
+                        <InboxIconLucide size={14} className="text-foreground-icon-secondary shrink-0" />
                         <span>Show unreads only</span>
                       </span>
                       {filter === "unread" && (
-                        <Check size={13} className="text-[#5e6ad2]" />
+                        <Check size={13} className="text-accent-500 shrink-0" strokeWidth={2.5} />
                       )}
                     </button>
 
@@ -1352,18 +1439,26 @@ export default function Inbox() {
                         setInboxActionsOpen(false);
                         await handleRefreshInbox();
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-zinc-700 dark:text-[#e2e4e9] hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                      className={cx(
+                        MENU_ITEM,
+                        MENU_ITEM_COMPACT,
+                        MENU_ITEM_INTERACTIVE,
+                        "text-body-2-medium disabled:opacity-60",
+                      )}
                     >
                       <RotateCw
-                        size={13}
-                        className={`text-zinc-400 dark:text-[#8a8f98] ${isRefreshing ? "animate-spin text-[#5e6ad2]" : ""}`}
+                        size={14}
+                        className={cx(
+                          "text-foreground-icon-secondary shrink-0",
+                          isRefreshing && "animate-spin text-accent-500",
+                        )}
                       />
                       <span>Refresh inbox</span>
                     </button>
 
                     {(activeInboxFiltersCount > 0 || filter === "unread") && (
                       <>
-                        <div className="h-px bg-black/[0.06] dark:bg-white/[0.08] my-1" />
+                        <div className={cx("h-px bg-separator-border my-1", MENU_DIVIDER_COMPACT)} />
                         <button
                           type="button"
                           onClick={() => {
@@ -1371,9 +1466,13 @@ export default function Inbox() {
                             setFilter("all");
                             setInboxActionsOpen(false);
                           }}
-                          className="w-full px-2.5 py-1.5 rounded-lg text-left text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 transition-colors cursor-pointer"
+                          className={cx(
+                            MENU_ITEM,
+                            MENU_ITEM_COMPACT,
+                            "text-body-2-medium text-rose-500 hover:bg-rose-500/10",
+                          )}
                         >
-                          <RotateCcw size={13} />
+                          <RotateCcw size={14} className="shrink-0" />
                           <span>Clear active filters</span>
                         </button>
                       </>
@@ -1430,8 +1529,14 @@ export default function Inbox() {
                       setSubFilterSearchTerm("");
                     }}
                   />
-                  <div className="absolute top-full right-0 md:right-auto md:left-0 mt-1.5 z-50 w-[240px] max-w-[calc(100vw-24px)] bg-white dark:bg-[var(--surface-floating,#232429)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl shadow-lg dark:shadow-[0_8px_30px_rgb(0,0,0,0.5)] flex flex-col text-[13px]">
-                    <div className="flex items-center justify-between px-3 py-2 border-b border-black/[0.06] dark:border-white/[0.08]">
+                  <div
+                    className={cx(
+                      MENU_POPOVER_SURFACE,
+                      MENU_POPOVER_COMPACT,
+                      "absolute top-full right-0 md:right-auto md:left-0 mt-1.5 z-50 w-[256px] max-w-[calc(100vw-24px)] flex flex-col gap-0.5 overflow-visible overflow-y-visible",
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-2 border-b border-separator-border mb-1">
                       <input
                         type="text"
                         placeholder="Add Filter..."
@@ -1458,17 +1563,15 @@ export default function Inbox() {
                             setFilterSearchTerm("");
                           }
                         }}
-                        className="bg-transparent text-zinc-900 dark:text-[#e8e8e8] placeholder:text-zinc-400 dark:placeholder:text-[#8a8f98] outline-none text-[13px] w-full font-medium"
+                        className="bg-transparent text-body-2-regular text-text-primary placeholder:text-text-placeholder outline-none w-full"
                         autoFocus
                       />
-                      <kbd className="h-[18px] px-1.5 rounded-[3px] flex items-center justify-center bg-black/[0.06] dark:bg-white/[0.08] text-[10px] text-zinc-600 dark:text-[#8a8f98] font-sans font-medium border border-black/[0.06] dark:border-white/[0.04]">
-                        F
-                      </kbd>
+                      <Kbd className="px-1.5 py-0.5 rounded-md">F</Kbd>
                     </div>
-                    <div className="py-1 relative">
+                    <div className="relative flex flex-col gap-0.5">
                       {!filterSearchTerm.trim() ? (
                         <>
-                          <div className="px-1.5 pb-1 border-b border-black/[0.06] dark:border-white/[0.06] mb-1 flex flex-col gap-0.5">
+                          <div className="pb-1 border-b border-separator-border mb-1 flex flex-col gap-0.5">
                             <AiFilterMenuButton
                               onClick={() => {
                                 setFilterOpen(false);
@@ -1549,19 +1652,34 @@ export default function Inbox() {
                                       setActiveFilterSubmenu(item.label);
                                     }
                                   }}
-                                  className={`w-full flex items-center justify-between px-3 py-1.5 transition-colors text-left group/item cursor-pointer ${isSubOpen ? "bg-black/[0.04] dark:bg-white/[0.06]" : "hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"}`}
+                                  className={cx(
+                                    MENU_ITEM,
+                                    MENU_ITEM_COMPACT,
+                                    isSubOpen ? MENU_ITEM_ACTIVE : MENU_ITEM_INTERACTIVE,
+                                    "justify-between text-body-2-medium group/item",
+                                  )}
                                 >
-                                  <div className="flex items-center gap-2.5">
+                                  <div className="flex items-center gap-2">
                                     <div
-                                      className={`transition-colors ${isSubOpen ? "text-zinc-900 dark:text-[#e8e8e8]" : "text-zinc-500 dark:text-[#8a8f98] group-hover/item:text-zinc-900 dark:group-hover/item:text-[#e8e8e8]"}`}
+                                      className={cx(
+                                        "transition-colors",
+                                        isSubOpen
+                                          ? "text-foreground-icon-primary"
+                                          : "text-foreground-icon-secondary group-hover/item:text-foreground-icon-primary",
+                                      )}
                                     >
                                       {item.icon}
                                     </div>
-                                    <span className="text-zinc-800 dark:text-[#e8e8e8]">{item.label}</span>
+                                    <span>{item.label}</span>
                                   </div>
                                   <ChevronRight
                                     size={14}
-                                    className={`transition-transform duration-200 ${isSubOpen ? "rotate-90 lg:rotate-0 text-zinc-900 dark:text-[#e8e8e8]" : "text-zinc-400 dark:text-[#8a8f98] group-hover/item:opacity-100"}`}
+                                    className={cx(
+                                      "transition-transform duration-150",
+                                      isSubOpen
+                                        ? "rotate-90 lg:rotate-0 text-foreground-icon-primary"
+                                        : "text-foreground-icon-tertiary",
+                                    )}
                                   />
                                 </div>
 
@@ -1581,12 +1699,17 @@ export default function Inbox() {
                                           className="w-full text-left flex items-center gap-2.5 px-3 py-1.5 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer outline-none"
                                         >
                                           <div
-                                            className={`w-3.5 h-3.5 rounded-[3px] border flex items-center justify-center transition-colors ${isChecked ? "bg-zinc-900 border-zinc-900 dark:bg-white dark:border-white" : "border-black/20 dark:border-white/[0.2]"}`}
+                                            className={cx(
+                                              "size-3.5 shrink-0 rounded-[4px] border flex items-center justify-center transition-colors",
+                                              isChecked
+                                                ? "bg-accent-500 border-accent-500 text-white"
+                                                : "border-border-button-default bg-background-secondary-default/40",
+                                            )}
                                           >
                                             {isChecked && (
                                               <Check
                                                 size={10}
-                                                className="text-white dark:text-black stroke-[3]"
+                                                strokeWidth={3}
                                               />
                                             )}
                                           </div>
@@ -1605,17 +1728,23 @@ export default function Inbox() {
                           {/* Desktop flyout */}
                           {activeFilterSubmenu &&
                             activeFilterSubmenu !== "Advanced filter" && (
-                              <div className="hidden lg:flex absolute top-0 left-[calc(100%+6px)] w-[220px] bg-white dark:bg-[var(--surface-floating,#232429)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl shadow-lg dark:shadow-[0_8px_30px_rgb(0,0,0,0.5)] flex-col text-[13px] overflow-hidden z-50">
-                                <div className="flex items-center px-3 py-2 border-b border-black/[0.06] dark:border-white/[0.08]">
+                              <div
+                                className={cx(
+                                  MENU_POPOVER_SURFACE,
+                                  MENU_POPOVER_COMPACT,
+                                  "hidden lg:flex absolute top-0 left-[calc(100%+8px)] w-[276px] flex-col z-50",
+                                )}
+                              >
+                                <div className="flex items-center px-2.5 py-2 border-b border-separator-border mb-1">
                                   <input
                                     type="text"
                                     placeholder="Filter..."
                                     value={subFilterSearchTerm}
                                     onChange={(e) => setSubFilterSearchTerm(e.target.value)}
-                                    className="bg-transparent text-zinc-900 dark:text-[#e8e8e8] placeholder:text-zinc-400 dark:placeholder:text-[#8a8f98] outline-none text-[13px] w-full font-medium"
+                                    className="bg-transparent text-body-2-regular text-text-primary placeholder:text-text-placeholder outline-none w-full"
                                   />
                                 </div>
-                                <div className="py-1 max-h-56 overflow-y-auto">
+                                <div className="flex flex-col gap-0.5 max-h-64 overflow-y-auto custom-scrollbar">
                                   {(activeFilterSubmenu === "Notification type"
                                     ? ["Assignments", "Comments", "Status changes"]
                                     : activeFilterSubmenu === "Teammate"
@@ -1624,11 +1753,15 @@ export default function Inbox() {
                                         ? allProjects
                                         : []
                                   )
-                                    .filter((sub) =>
-                                      sub
-                                        .toLowerCase()
-                                        .includes(subFilterSearchTerm.trim().toLowerCase()),
-                                    )
+                                    .filter((sub) => {
+                                      const q = subFilterSearchTerm.trim().toLowerCase();
+                                      if (!q) return true;
+                                      const tm = teammateMetaMap[sub];
+                                      return (
+                                        sub.toLowerCase().includes(q) ||
+                                        Boolean(tm?.email?.toLowerCase().includes(q))
+                                      );
+                                    })
                                     .map((sub) => {
                                       const category =
                                         activeFilterSubmenu === "Notification type"
@@ -1638,29 +1771,84 @@ export default function Inbox() {
                                             : "projects";
                                       const isChecked =
                                         filterState[category].includes(sub);
+                                      const teammate =
+                                        category === "teammates" ? teammateMetaMap[sub] : null;
+                                      const projectMeta =
+                                        category === "projects" ? projectMetaMap[sub] : null;
                                       return (
                                         <button
                                           key={sub}
+                                          type="button"
                                           onClick={(e) => {
                                             e.preventDefault();
                                             e.stopPropagation();
+                                            playUiSound("select");
                                             toggleFilter(category, sub);
                                           }}
-                                          className="w-full text-left flex items-center gap-2.5 px-3 py-1.5 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer outline-none"
+                                          className={cx(
+                                            MENU_ITEM,
+                                            MENU_ITEM_COMPACT,
+                                            MENU_ITEM_INTERACTIVE,
+                                            "text-body-2-medium",
+                                          )}
                                         >
                                           <div
-                                            className={`w-3.5 h-3.5 rounded-[3px] border flex items-center justify-center transition-colors ${isChecked ? "bg-zinc-900 border-zinc-900 dark:bg-white dark:border-white" : "border-black/20 dark:border-white/[0.2]"}`}
+                                            className={cx(
+                                              "size-3.5 shrink-0 rounded-[4px] border flex items-center justify-center transition-colors",
+                                              isChecked
+                                                ? "bg-accent-500 border-accent-500 text-white"
+                                                : "border-border-button-default bg-background-secondary-default/40",
+                                            )}
                                           >
                                             {isChecked && (
-                                              <Check
-                                                size={10}
-                                                className="text-white dark:text-black stroke-[3]"
-                                              />
+                                              <Check size={10} strokeWidth={3} />
                                             )}
                                           </div>
-                                          <span className="text-zinc-800 dark:text-[#e8e8e8] text-[13px] select-none truncate">
-                                            {sub}
-                                          </span>
+                                          {teammate ? (
+                                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                                              {teammate.avatar_url ? (
+                                                <img
+                                                  src={teammate.avatar_url}
+                                                  alt={teammate.name}
+                                                  className="size-5 shrink-0 rounded-full object-cover"
+                                                />
+                                              ) : (
+                                                <span
+                                                  className={cx(
+                                                    "size-5 shrink-0 rounded-full flex items-center justify-center text-[9.5px] font-semibold text-white uppercase",
+                                                    getAvatarColor(teammate.name),
+                                                  )}
+                                                >
+                                                  {getInitial(teammate.name)}
+                                                </span>
+                                              )}
+                                              <div className="min-w-0 flex flex-col">
+                                                <span className="truncate text-[12.5px] font-medium text-text-primary leading-tight">
+                                                  {teammate.name}
+                                                </span>
+                                                {teammate.email && (
+                                                  <span className="truncate text-[11px] text-text-tertiary leading-tight">
+                                                    {teammate.email}
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </div>
+                                          ) : projectMeta ? (
+                                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                                              <ProjectIconBadge
+                                                icon={projectMeta.icon}
+                                                color={projectMeta.icon_color}
+                                                size="sm"
+                                              />
+                                              <span className="truncate text-[12.5px] text-text-primary select-none">
+                                                {sub}
+                                              </span>
+                                            </div>
+                                          ) : (
+                                            <span className="truncate text-[12.5px] text-text-primary select-none">
+                                              {sub}
+                                            </span>
+                                          )}
                                         </button>
                                       );
                                     })}
@@ -1818,9 +2006,14 @@ export default function Inbox() {
                     className="fixed inset-0 z-40"
                     onClick={() => setDisplayOpen(false)}
                   />
-                  <div className="absolute top-full right-0 mt-1.5 z-50 w-[250px] bg-white dark:bg-[var(--surface-floating,#232429)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl shadow-lg dark:shadow-[0_8px_30px_rgb(0,0,0,0.5)] py-1.5 flex flex-col text-[13px]">
-                    <div className="flex items-center justify-between px-3.5 py-1.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
-                      <span className="text-zinc-500 dark:text-[#8a8f98]">Group by</span>
+                  <div
+                    className={cx(
+                      MENU_POPOVER_SURFACE,
+                      "absolute top-full right-0 mt-1.5 z-50 w-[264px] flex flex-col gap-2.5 p-3 overflow-visible overflow-y-visible",
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-body-2-medium text-text-secondary">Group by</span>
                       <SelectDropdown
                         value={displayOptions.groupBy}
                         options={[
@@ -1837,8 +2030,8 @@ export default function Inbox() {
                         }
                       />
                     </div>
-                    <div className="flex items-center justify-between px-3.5 py-1.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
-                      <span className="text-zinc-500 dark:text-[#8a8f98]">Ordering</span>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-body-2-medium text-text-secondary">Ordering</span>
                       <SelectDropdown
                         value={displayOptions.ordering}
                         options={["Newest", "Oldest", "Priority"]}
@@ -1851,13 +2044,14 @@ export default function Inbox() {
                       />
                     </div>
 
-                    <div className="my-1.5 h-[1px] bg-black/[0.06] dark:bg-white/[0.04]" />
+                    <div className="-mx-3 h-px bg-separator-border" />
 
-                    <div className="flex items-center justify-between px-3.5 py-1.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
-                      <span className="text-zinc-800 dark:text-[#e8e8e8] font-medium">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-body-2-medium text-text-primary">
                         Show unread first
                       </span>
                       <Toggle
+                        aria-label="Show unread first"
                         active={displayOptions.showUnreadFirst}
                         onChange={(val) =>
                           setDisplayOptions((prev) => ({
@@ -1867,11 +2061,12 @@ export default function Inbox() {
                         }
                       />
                     </div>
-                    <div className="flex items-center justify-between px-3.5 py-1.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
-                      <span className="text-zinc-800 dark:text-[#e8e8e8] font-medium">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-body-2-medium text-text-primary">
                         Show snoozed
                       </span>
                       <Toggle
+                        aria-label="Show snoozed"
                         active={displayOptions.showSnoozed}
                         onChange={(val) =>
                           setDisplayOptions((prev) => ({
@@ -1979,9 +2174,7 @@ export default function Inbox() {
                       )}
                       <span className="truncate">{group.label}</span>
                     </span>
-                    <span className="rounded-md bg-background-secondary-default px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-text-secondary tabular-nums">
-                      {group.items.length}
-                    </span>
+                    <Counter className="min-w-[20px] px-1.5 tabular-nums">{group.items.length}</Counter>
                   </div>
                   <div className="flex flex-col divide-y divide-separator-border">
                     {group.items.map(({ notif, flatIndex }) => (
@@ -2221,22 +2414,28 @@ export default function Inbox() {
                           setOptionsSnoozeOpen(false);
                         }}
                       />
-                      <div className="absolute right-0 top-full mt-1.5 w-56 py-1.5 px-1.5 bg-white dark:bg-[#1a1b1f] border border-black/10 dark:border-white/[0.1] rounded-xl shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-0.5">
+                      <div
+                        className={cx(
+                          MENU_POPOVER_SURFACE,
+                          MENU_POPOVER_COMPACT,
+                          "absolute right-0 top-full mt-1.5 w-[236px] z-50 flex flex-col gap-0.5",
+                        )}
+                      >
                         <button
                           type="button"
                           onClick={handleCopyLink}
-                          className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-zinc-700 dark:text-[#d0d3d9] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 transition-colors cursor-pointer"
+                          className={cx(MENU_ITEM, MENU_ITEM_COMPACT, MENU_ITEM_INTERACTIVE, "text-body-2-medium")}
                         >
-                          <Link size={13} className="text-zinc-400 dark:text-[#8a8f98]" />
+                          <Link size={14} className="text-foreground-icon-secondary shrink-0" />
                           <span>{isProjectNotif ? "Copy project link" : "Copy issue link"}</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={handleCopyKey}
-                          className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-zinc-700 dark:text-[#d0d3d9] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 transition-colors cursor-pointer"
+                          className={cx(MENU_ITEM, MENU_ITEM_COMPACT, MENU_ITEM_INTERACTIVE, "text-body-2-medium")}
                         >
-                          <Copy size={13} className="text-zinc-400 dark:text-[#8a8f98]" />
+                          <Copy size={14} className="text-foreground-icon-secondary shrink-0" />
                           <span>{isProjectNotif ? "Copy project ID" : "Copy issue ID"}</span>
                         </button>
 
@@ -2249,9 +2448,9 @@ export default function Inbox() {
                                 state: { taskId: issueId },
                               });
                             }}
-                            className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-zinc-700 dark:text-[#d0d3d9] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 transition-colors cursor-pointer"
+                            className={cx(MENU_ITEM, MENU_ITEM_COMPACT, MENU_ITEM_INTERACTIVE, "text-body-2-medium")}
                           >
-                            <ExternalLink size={13} className="text-zinc-400 dark:text-[#8a8f98]" />
+                            <ExternalLink size={14} className="text-foreground-icon-secondary shrink-0" />
                             <span>Open on Board</span>
                           </button>
                         )}
@@ -2263,9 +2462,9 @@ export default function Inbox() {
                               setOptionsMenuOpen(false);
                               navigate(`/tasks/${issueId}`);
                             }}
-                            className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-zinc-700 dark:text-[#d0d3d9] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 transition-colors cursor-pointer"
+                            className={cx(MENU_ITEM, MENU_ITEM_COMPACT, MENU_ITEM_INTERACTIVE, "text-body-2-medium")}
                           >
-                            <Box size={13} className="text-zinc-400 dark:text-[#8a8f98]" />
+                            <Box size={14} className="text-foreground-icon-secondary shrink-0" />
                             <span>Open in Issues</span>
                           </button>
                         )}
@@ -2277,14 +2476,14 @@ export default function Inbox() {
                               setOptionsMenuOpen(false);
                               navigate(`/projects/${projectId}`);
                             }}
-                            className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-zinc-700 dark:text-[#d0d3d9] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 transition-colors cursor-pointer"
+                            className={cx(MENU_ITEM, MENU_ITEM_COMPACT, MENU_ITEM_INTERACTIVE, "text-body-2-medium")}
                           >
-                            <FolderKanban size={13} className="text-zinc-400 dark:text-[#8a8f98]" />
+                            <FolderKanban size={14} className="text-foreground-icon-secondary shrink-0" />
                             <span>{isProjectNotif ? "Open project" : "View Project"}</span>
                           </button>
                         )}
 
-                        <div className="h-px bg-black/[0.06] dark:bg-white/[0.08] my-1" />
+                        <div className={cx("h-px bg-separator-border my-1", MENU_DIVIDER_COMPACT)} />
 
                         <button
                           type="button"
@@ -2294,16 +2493,16 @@ export default function Inbox() {
                             setOptionsMenuOpen(false);
                             toast.info(nextRead ? "Marked as read" : "Marked as unread");
                           }}
-                          className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-zinc-700 dark:text-[#d0d3d9] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 transition-colors cursor-pointer"
+                          className={cx(MENU_ITEM, MENU_ITEM_COMPACT, MENU_ITEM_INTERACTIVE, "text-body-2-medium")}
                         >
                           {selectedNotif.is_read ? (
                             <>
-                              <CheckCheck size={13} className="text-emerald-500 dark:text-emerald-400" />
+                              <CheckCheck size={14} className="text-emerald-500 shrink-0" />
                               <span>Mark as unread</span>
                             </>
                           ) : (
                             <>
-                              <Check size={13} className="text-zinc-400 dark:text-[#8a8f98]" />
+                              <Check size={14} className="text-foreground-icon-secondary shrink-0" />
                               <span>Mark as read</span>
                             </>
                           )}
@@ -2313,16 +2512,22 @@ export default function Inbox() {
                           <button
                             type="button"
                             onClick={() => setOptionsSnoozeOpen((prev) => !prev)}
-                            className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-zinc-700 dark:text-[#d0d3d9] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-between transition-colors cursor-pointer"
+                            className={cx(
+                              MENU_ITEM,
+                              MENU_ITEM_COMPACT,
+                              optionsSnoozeOpen ? MENU_ITEM_ACTIVE : MENU_ITEM_INTERACTIVE,
+                              "justify-between text-body-2-medium",
+                            )}
                           >
                             <span className="flex items-center gap-2">
                               <Clock
-                                size={13}
-                                className={
+                                size={14}
+                                className={cx(
+                                  "shrink-0",
                                   isNotificationSnoozed(selectedNotif)
-                                    ? "text-amber-500 dark:text-amber-400"
-                                    : "text-zinc-400 dark:text-[#8a8f98]"
-                                }
+                                    ? "text-amber-500"
+                                    : "text-foreground-icon-secondary",
+                                )}
                               />
                               <span>
                                 {isNotificationSnoozed(selectedNotif)
@@ -2331,22 +2536,30 @@ export default function Inbox() {
                               </span>
                             </span>
                             <ChevronRight
-                              size={12}
-                              className={`text-zinc-400 transition-transform ${optionsSnoozeOpen ? "rotate-90" : ""}`}
+                              size={13}
+                              className={cx(
+                                "text-foreground-icon-tertiary transition-transform duration-150",
+                                optionsSnoozeOpen && "rotate-90",
+                              )}
                             />
                           </button>
 
                           {optionsSnoozeOpen && (
-                            <div className="mt-0.5 ml-4 pl-2 border-l border-black/[0.08] dark:border-white/[0.08] flex flex-col gap-0.5 py-0.5">
+                            <div className="mt-1 ml-3 pl-2 border-l border-separator-border flex flex-col gap-0.5 py-0.5">
                               {SNOOZE_PRESETS.map((preset) => (
                                 <button
                                   key={preset.id}
                                   type="button"
                                   onClick={() => applySnooze(selectedNotif.id, preset.id)}
-                                  className="w-full px-2 py-1 rounded-md text-left text-[12px] text-zinc-700 dark:text-[#d0d3d9] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-between cursor-pointer"
+                                  className={cx(
+                                    MENU_ITEM,
+                                    MENU_ITEM_COMPACT,
+                                    MENU_ITEM_INTERACTIVE,
+                                    "justify-between text-caption-1-medium",
+                                  )}
                                 >
                                   <span>{preset.label}</span>
-                                  <span className="text-[10.5px] text-zinc-400 dark:text-[#6f7480]">
+                                  <span className="text-[11px] text-text-tertiary tabular-nums">
                                     {preset.hint}
                                   </span>
                                 </button>
@@ -2355,7 +2568,11 @@ export default function Inbox() {
                                 <button
                                   type="button"
                                   onClick={() => applySnooze(selectedNotif.id, "unsnooze")}
-                                  className="w-full px-2 py-1 rounded-md text-left text-[12px] text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 cursor-pointer font-medium"
+                                  className={cx(
+                                    MENU_ITEM,
+                                    MENU_ITEM_COMPACT,
+                                    "text-caption-1-medium text-amber-500 hover:bg-amber-500/10",
+                                  )}
                                 >
                                   Unsnooze
                                 </button>
@@ -2364,14 +2581,18 @@ export default function Inbox() {
                           )}
                         </div>
 
-                        <div className="h-px bg-black/[0.06] dark:bg-white/[0.08] my-1" />
+                        <div className={cx("h-px bg-separator-border my-1", MENU_DIVIDER_COMPACT)} />
 
                         <button
                           type="button"
                           onClick={() => handleRequestDeleteNotif(selectedNotif)}
-                          className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 transition-colors cursor-pointer"
+                          className={cx(
+                            MENU_ITEM,
+                            MENU_ITEM_COMPACT,
+                            "text-body-2-medium text-rose-500 hover:bg-rose-500/10",
+                          )}
                         >
-                          <Trash2 size={13} className="text-rose-500 dark:text-rose-400" />
+                          <Trash2 size={14} className="shrink-0" />
                           <span>Delete notification</span>
                         </button>
                       </div>

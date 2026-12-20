@@ -23,6 +23,7 @@ import {
   resolveAccentHex,
   syncStandardAccentFromHex,
 } from "@/lib/userPreferences";
+import { ColorWell } from "@/components/base/color-picker/color-picker";
 import { cx } from "@/utils/cx";
 import { useSettingsModal } from "./settings-modal-context";
 import {
@@ -59,26 +60,21 @@ function ColorSwatchInput({
   onChange: (hex: string) => void;
 }) {
   return (
-    <label
+    <div
       className={cx(
-        "relative flex h-8 min-w-[116px] cursor-pointer items-center gap-2 rounded-lg border border-border-button-default",
-        "bg-background-primary-default px-2.5 text-body-2-medium text-text-primary shadow-xs transition-colors",
-        "hover:bg-background-primary-hover focus-within:ring-2 focus-within:ring-border-focus-ring",
+        "flex h-8 min-w-[116px] items-center gap-2 rounded-lg border border-border-button-default",
+        "bg-background-primary-default px-2 text-body-2-medium text-text-primary shadow-xs transition-colors",
       )}
     >
-      <span
-        className="size-3.5 shrink-0 rounded-full ring-1 ring-border-button-default"
-        style={{ backgroundColor: value }}
-      />
-      <span className="font-mono text-caption-1-medium uppercase">{value}</span>
-      <input
-        type="color"
+      <ColorWell
         aria-label={label}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="absolute inset-0 size-full cursor-pointer opacity-0"
+        onChange={(c) => onChange(c.toString("hex"))}
+        placement="bottom end"
+        wellClassName="size-4"
       />
-    </label>
+      <span className="font-mono text-caption-1-medium uppercase">{value}</span>
+    </div>
   );
 }
 
@@ -414,29 +410,17 @@ export function KririPreferencesAppearance() {
                     </button>
                   );
                 })}
-                <label
-                  title="Pick custom accent color"
-                  className={cx(
-                    "relative flex size-6 cursor-pointer items-center justify-center rounded-full border border-border-button-default bg-background-primary-default text-text-secondary transition-colors",
-                    "hover:bg-background-primary-hover focus-within:ring-2 focus-within:ring-border-focus-ring",
+                <ColorWell
+                  aria-label="Custom accent color"
+                  value={customAccentHex}
+                  onChange={(c) => handleSelectCustomAccent(c.toString("hex"))}
+                  placement="bottom end"
+                  wellClassName={cx(
+                    "size-6",
                     accentColor === "custom" &&
                       "ring-2 ring-text-primary ring-offset-2 ring-offset-background-secondary-default",
                   )}
-                  style={accentColor === "custom" ? { backgroundColor: customAccentHex } : undefined}
-                >
-                  {accentColor !== "custom" ? (
-                    <RiPaletteLine className="size-3.5" aria-hidden />
-                  ) : (
-                    <RiCheckLine className="size-3.5 text-white drop-shadow-xs" aria-hidden />
-                  )}
-                  <input
-                    type="color"
-                    aria-label="Custom accent color"
-                    value={customAccentHex}
-                    onChange={(e) => handleSelectCustomAccent(e.target.value)}
-                    className="absolute inset-0 size-full cursor-pointer opacity-0"
-                  />
-                </label>
+                />
               </div>
             </SettingsRow>
           </SettingsCard>

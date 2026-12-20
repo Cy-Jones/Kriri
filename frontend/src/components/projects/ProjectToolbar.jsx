@@ -31,6 +31,17 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@/components/base/segmented-control/segmented-control";
+import { Switch } from "@/components/base/switch/switch";
+import {
+  MENU_ITEM,
+  MENU_ITEM_ACTIVE,
+  MENU_ITEM_COMPACT,
+  MENU_ITEM_INTERACTIVE,
+  MENU_POPOVER_COMPACT,
+  MENU_POPOVER_SURFACE,
+} from "@/components/base/dropdown/menu-styles";
+import { cx } from "@/utils/cx";
+import { playUiSound } from "@/lib/sound";
 import ActionTooltip from "../ActionTooltip";
 import { AnimatePresence, motion } from "motion/react";
 import { getPriorityIcon } from "../PriorityPicker";
@@ -185,25 +196,25 @@ export default function ProjectToolbar({
         "#06b6d4",
       ];
       const leads = Array.from(uniqueLeadsMap.values()).map((u, i) => {
-        const sub = u.username ? `@${u.username.replace(/^@/, "")}` : u.email;
+        const sub = u.email || (u.username ? `@${u.username.replace(/^@/, "")}` : "");
         return {
-          label: u.name ? (sub ? `${u.name} (${sub})` : u.name) : (u.username || u.email || "Lead"),
+          label: u.name ? (sub && sub !== u.name ? `${u.name} (${sub})` : u.name) : (u.email || u.username || "Lead"),
           actualValue: String(u.id),
           user: { ...u, color: u.color || userColors[i % userColors.length] },
         };
       });
       const members = Array.from(uniqueMembersMap.values()).map((u, i) => {
-        const sub = u.username ? `@${u.username.replace(/^@/, "")}` : u.email;
+        const sub = u.email || (u.username ? `@${u.username.replace(/^@/, "")}` : "");
         return {
-          label: u.name ? (sub ? `${u.name} (${sub})` : u.name) : (u.username || u.email || "Member"),
+          label: u.name ? (sub && sub !== u.name ? `${u.name} (${sub})` : u.name) : (u.email || u.username || "Member"),
           actualValue: String(u.id),
           user: { ...u, color: u.color || userColors[i % userColors.length] },
         };
       });
       const creators = Array.from(uniqueCreatorsMap.values()).map((u, i) => {
-        const sub = u.username ? `@${u.username.replace(/^@/, "")}` : u.email;
+        const sub = u.email || (u.username ? `@${u.username.replace(/^@/, "")}` : "");
         return {
-          label: u.name ? (sub ? `${u.name} (${sub})` : u.name) : (u.username || u.email || "Creator"),
+          label: u.name ? (sub && sub !== u.name ? `${u.name} (${sub})` : u.name) : (u.email || u.username || "Creator"),
           actualValue: String(u.id),
           user: { ...u, color: u.color || userColors[i % userColors.length] },
         };
@@ -462,13 +473,17 @@ export default function ProjectToolbar({
               </Button>
             </ActionTooltip>
 
-            {/* Filter Menu Dropdown */}
+            {/* Filter Menu Dropdown (BoardUI) */}
             {isFilterOpen && (
               <div
                 ref={filterRef}
-                className="absolute top-[calc(100%+16px)] right-0 w-[240px] max-w-[calc(100vw-32px)] bg-white dark:bg-[#1c1c1e] border border-black/[0.08] dark:border-white/5 rounded-xl shadow-2xl py-2 z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col text-zinc-900 dark:text-white"
+                className={cx(
+                  MENU_POPOVER_SURFACE,
+                  MENU_POPOVER_COMPACT,
+                  "absolute top-[calc(100%+10px)] right-0 w-[252px] max-w-[calc(100vw-32px)] z-50 flex flex-col gap-0.5 overflow-visible overflow-y-visible",
+                )}
               >
-                <div className="px-2 pb-2 border-b border-black/[0.06] dark:border-white/5 mb-1.5">
+                <div className="px-2 pb-1.5 border-b border-separator-border mb-1">
                   <div className="relative flex items-center">
                     <input
                       type="text"
@@ -496,13 +511,13 @@ export default function ProjectToolbar({
                           }
                         }
                       }}
-                      className="w-full bg-transparent text-[13px] text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-[#8a8f98] pl-2 pr-2 py-1.5 outline-none"
+                      className="w-full bg-transparent text-body-2-regular text-text-primary placeholder:text-text-placeholder px-1 py-1.5 outline-none"
                       autoFocus
                     />
                   </div>
                 </div>
 
-                <div className="flex flex-col px-1 pb-1.5 border-b border-black/[0.06] dark:border-white/5 mb-1.5 gap-0.5 relative">
+                <div className="flex flex-col pb-1.5 border-b border-separator-border mb-1 gap-0.5 relative">
                   <AiFilterMenuButton
                     onClick={() => {
                       setIsFilterOpen(false);
@@ -909,19 +924,32 @@ export default function ProjectToolbar({
                               e.stopPropagation();
                               setActiveFilterMenu(isOpen ? null : item.label);
                             }}
-                            className="flex items-center justify-between px-2.5 py-1.5 text-[13px] text-zinc-800 dark:text-[#e8e8e8] hover:bg-black/5 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-white rounded-md w-full transition-colors group cursor-pointer"
+                            className={cx(
+                              MENU_ITEM,
+                              MENU_ITEM_COMPACT,
+                              isOpen ? MENU_ITEM_ACTIVE : MENU_ITEM_INTERACTIVE,
+                              "justify-between text-body-2-medium group",
+                            )}
                           >
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex items-center gap-2">
                               <item.icon
                                 size={14}
-                                className="text-zinc-500 dark:text-[#8a8f98] group-hover:text-zinc-900 dark:group-hover:text-[#e8e8e8]"
+                                className={cx(
+                                  "shrink-0 transition-colors",
+                                  isOpen
+                                    ? "text-foreground-icon-primary"
+                                    : "text-foreground-icon-secondary group-hover:text-foreground-icon-primary",
+                                )}
                               />
-                              {item.label}
+                              <span>{item.label}</span>
                             </div>
                             {item.subItems && (
                               <ChevronRight
-                                size={12}
-                                className={`text-zinc-500 dark:text-[#8a8f98] transition-transform ${isOpen ? "rotate-90 lg:rotate-0 opacity-100" : "opacity-50 group-hover:opacity-100"}`}
+                                size={13}
+                                className={cx(
+                                  "text-foreground-icon-tertiary transition-transform duration-150",
+                                  isOpen ? "rotate-90 lg:rotate-0 text-foreground-icon-primary" : "opacity-70 group-hover:opacity-100",
+                                )}
                               />
                             )}
                           </button>
@@ -1413,11 +1441,14 @@ export default function ProjectToolbar({
               )}
             </AnimatePresence>
 
-            {/* Display Options Panel Popover */}
+            {/* Display Options Panel Popover (BoardUI) */}
             {isDisplayOptionsOpen && (
               <div
                 ref={displayOptionsRef}
-                className="absolute top-[calc(100%+16px)] right-0 w-[310px] max-w-[calc(100vw-32px)] bg-white dark:bg-[#1c1c1e] border border-black/[0.08] dark:border-white/5 rounded-xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-3"
+                className={cx(
+                  MENU_POPOVER_SURFACE,
+                  "absolute top-[calc(100%+10px)] right-0 w-[316px] max-w-[calc(100vw-32px)] p-3 z-50 flex flex-col gap-3 overflow-visible overflow-y-visible",
+                )}
               >
                 <SegmentedControl
                   aria-label="Project layout view"
@@ -1446,9 +1477,9 @@ export default function ProjectToolbar({
                   )}
                 </SegmentedControl>
 
-                <div className="px-1 flex flex-col gap-3 pb-3 border-b border-black/[0.06] dark:border-white/5">
+                <div className="px-0.5 flex flex-col gap-2.5 pb-3 border-b border-separator-border">
                   <div className="flex items-center justify-between">
-                    <label className="text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98]">
+                    <label className="text-body-2-medium text-text-secondary">
                       {activeView === "board"
                         ? "Columns Grouping"
                         : activeView === "timeline"
@@ -1471,7 +1502,7 @@ export default function ProjectToolbar({
                             e.target.value,
                           )
                         }
-                        className="bg-zinc-100 dark:bg-[#2c2d30] border border-black/[0.08] dark:border-transparent dark:hover:border-white/10 rounded-md pl-2.5 pr-6 py-1 text-[12px] text-zinc-900 dark:text-white outline-none h-[26px] w-[130px] appearance-none cursor-pointer"
+                        className="rounded-lg border border-border-button-default bg-background-secondary-default pl-2.5 pr-7 py-1 text-caption-1-medium text-text-primary outline-none h-7 w-[132px] appearance-none cursor-pointer hover:bg-dropdown-item-hover-background transition-colors"
                       >
                         <option value="none">No grouping</option>
                         <option value="status">Status</option>
@@ -1480,7 +1511,7 @@ export default function ProjectToolbar({
                         <option value="health">Health</option>
                       </select>
                       <ChevronDown
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-[#8a8f98] pointer-events-none"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-icon-secondary pointer-events-none"
                         size={13}
                       />
                     </div>
@@ -1488,7 +1519,7 @@ export default function ProjectToolbar({
 
                   {activeView === "list" && (
                     <div className="flex items-center justify-between">
-                      <label className="text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98]">
+                      <label className="text-body-2-medium text-text-secondary">
                         Ordering
                       </label>
                       <div className="relative">
@@ -1501,14 +1532,14 @@ export default function ProjectToolbar({
                               e.target.value,
                             )
                           }
-                          className="bg-zinc-100 dark:bg-[#2c2d30] border border-black/[0.08] dark:border-transparent dark:hover:border-white/10 rounded-md pl-2.5 pr-6 py-1 text-[12px] text-zinc-900 dark:text-white outline-none h-[26px] w-[130px] appearance-none cursor-pointer"
+                          className="rounded-lg border border-border-button-default bg-background-secondary-default pl-2.5 pr-7 py-1 text-caption-1-medium text-text-primary outline-none h-7 w-[132px] appearance-none cursor-pointer hover:bg-dropdown-item-hover-background transition-colors"
                         >
                           <option value="manual">Manual</option>
                           <option value="status">Status</option>
                           <option value="priority">Priority</option>
                         </select>
                         <ChevronDown
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-[#8a8f98] pointer-events-none"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-icon-secondary pointer-events-none"
                           size={13}
                         />
                       </div>
@@ -1517,7 +1548,7 @@ export default function ProjectToolbar({
 
                   {activeView === "board" && (
                     <div className="flex items-center justify-between">
-                      <label className="text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98]">
+                      <label className="text-body-2-medium text-text-secondary">
                         Swimlanes
                       </label>
                       <div className="relative">
@@ -1530,14 +1561,14 @@ export default function ProjectToolbar({
                               e.target.value,
                             )
                           }
-                          className="bg-zinc-100 dark:bg-[#2c2d30] border border-black/[0.08] dark:border-transparent dark:hover:border-white/10 rounded-md pl-2.5 pr-6 py-1 text-[12px] text-zinc-900 dark:text-white outline-none h-[26px] w-[130px] appearance-none cursor-pointer"
+                          className="rounded-lg border border-border-button-default bg-background-secondary-default pl-2.5 pr-7 py-1 text-caption-1-medium text-text-primary outline-none h-7 w-[132px] appearance-none cursor-pointer hover:bg-dropdown-item-hover-background transition-colors"
                         >
                           <option value="none">None</option>
                           <option value="lead">Lead</option>
                           <option value="priority">Priority</option>
                         </select>
                         <ChevronDown
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-[#8a8f98] pointer-events-none"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-icon-secondary pointer-events-none"
                           size={13}
                         />
                       </div>
@@ -1546,7 +1577,7 @@ export default function ProjectToolbar({
 
                   {activeView === "timeline" && (
                     <div className="flex items-center justify-between">
-                      <label className="text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98]">
+                      <label className="text-body-2-medium text-text-secondary">
                         Zoom Level
                       </label>
                       <div className="relative">
@@ -1559,7 +1590,7 @@ export default function ProjectToolbar({
                               e.target.value,
                             )
                           }
-                          className="bg-zinc-100 dark:bg-[#2c2d30] border border-black/[0.08] dark:border-transparent dark:hover:border-white/10 rounded-md pl-2.5 pr-6 py-1 text-[12px] text-zinc-900 dark:text-white outline-none h-[26px] w-[130px] appearance-none cursor-pointer"
+                          className="rounded-lg border border-border-button-default bg-background-secondary-default pl-2.5 pr-7 py-1 text-caption-1-medium text-text-primary outline-none h-7 w-[132px] appearance-none cursor-pointer hover:bg-dropdown-item-hover-background transition-colors"
                         >
                           <option value="Year">Year</option>
                           <option value="Quarter">Quarter</option>
@@ -1567,7 +1598,7 @@ export default function ProjectToolbar({
                           <option value="Week">Week</option>
                         </select>
                         <ChevronDown
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-[#8a8f98] pointer-events-none"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-icon-secondary pointer-events-none"
                           size={13}
                         />
                       </div>
@@ -1575,10 +1606,10 @@ export default function ProjectToolbar({
                   )}
                 </div>
 
-                <div className="px-1 flex flex-col gap-3 pb-3 border-b border-black/[0.06] dark:border-white/5">
+                <div className="px-0.5 flex flex-col gap-2.5 pb-3 border-b border-separator-border">
                   {activeView !== "timeline" && (
                     <div className="flex items-center justify-between">
-                      <label className="text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98]">
+                      <label className="text-body-2-medium text-text-secondary">
                         Show closed projects
                       </label>
                       <div className="relative">
@@ -1591,13 +1622,13 @@ export default function ProjectToolbar({
                               e.target.value,
                             )
                           }
-                          className="bg-zinc-100 dark:bg-[#2c2d30] border border-black/[0.08] dark:border-transparent dark:hover:border-white/10 rounded-md pl-2.5 pr-6 py-1 text-[12px] text-zinc-900 dark:text-white outline-none h-[26px] w-[130px] appearance-none cursor-pointer"
+                          className="rounded-lg border border-border-button-default bg-background-secondary-default pl-2.5 pr-7 py-1 text-caption-1-medium text-text-primary outline-none h-7 w-[132px] appearance-none cursor-pointer hover:bg-dropdown-item-hover-background transition-colors"
                         >
                           <option value="all">All</option>
                           <option value="none">None</option>
                         </select>
                         <ChevronDown
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-[#8a8f98] pointer-events-none"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-icon-secondary pointer-events-none"
                           size={13}
                         />
                       </div>
@@ -1607,124 +1638,84 @@ export default function ProjectToolbar({
                   {activeView === "timeline" && (
                     <>
                       <div className="flex items-center justify-between">
-                        <span className="text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98]">
+                        <span className="text-body-2-medium text-text-primary">
                           Show project list
                         </span>
-                        <input
-                          type="checkbox"
-                          checked={!!currentViewConfig.showProjectList}
-                          onChange={(e) =>
-                            updateViewSetting(
-                              "timeline",
-                              "showProjectList",
-                              e.target.checked,
-                            )
+                        <Switch
+                          size="sm"
+                          isSelected={Boolean(currentViewConfig.showProjectList)}
+                          onChange={(val) =>
+                            updateViewSetting("timeline", "showProjectList", val)
                           }
-                          className="rounded border-zinc-300 dark:border-white/20 bg-zinc-100 dark:bg-white/5 text-[#6e8eeb] checked:bg-[#6e8eeb] focus:ring-0 w-3.5 h-3.5 cursor-pointer transition-colors"
+                          aria-label="Show project list"
                         />
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98]">
+                        <span className="text-body-2-medium text-text-primary">
                           Show milestones
                         </span>
-                        <input
-                          type="checkbox"
-                          checked={!!currentViewConfig.showMilestones}
-                          onChange={(e) =>
-                            updateViewSetting(
-                              "timeline",
-                              "showMilestones",
-                              e.target.checked,
-                            )
+                        <Switch
+                          size="sm"
+                          isSelected={Boolean(currentViewConfig.showMilestones)}
+                          onChange={(val) =>
+                            updateViewSetting("timeline", "showMilestones", val)
                           }
-                          className="rounded border-zinc-300 dark:border-white/20 bg-zinc-100 dark:bg-white/5 text-[#6e8eeb] checked:bg-[#6e8eeb] focus:ring-0 w-3.5 h-3.5 cursor-pointer transition-colors"
+                          aria-label="Show milestones"
                         />
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98]">
+                        <span className="text-body-2-medium text-text-primary">
                           Show dependencies
                         </span>
-                        <input
-                          type="checkbox"
-                          checked={!!currentViewConfig.showDependencies}
-                          onChange={(e) =>
-                            updateViewSetting(
-                              "timeline",
-                              "showDependencies",
-                              e.target.checked,
-                            )
+                        <Switch
+                          size="sm"
+                          isSelected={Boolean(currentViewConfig.showDependencies)}
+                          onChange={(val) =>
+                            updateViewSetting("timeline", "showDependencies", val)
                           }
-                          className="rounded border-zinc-300 dark:border-white/20 bg-zinc-100 dark:bg-white/5 text-[#6e8eeb] checked:bg-[#6e8eeb] focus:ring-0 w-3.5 h-3.5 cursor-pointer transition-colors"
+                          aria-label="Show dependencies"
                         />
                       </div>
                     </>
                   )}
                 </div>
 
-                <div className="px-1 flex flex-col gap-2">
-                  <div className="text-[13px] font-medium text-zinc-900 dark:text-[#e8e8e8] mb-0.5">
+                <div className="px-0.5 flex flex-col gap-2">
+                  <div className="text-body-2-semibold text-text-primary">
                     {activeView.charAt(0).toUpperCase() + activeView.slice(1)}{" "}
                     options
                   </div>
                   {activeView === "board" && (
                     <>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-body-2-medium text-text-secondary">
                           Show empty columns
                         </span>
-                        <button
-                          onClick={() =>
-                            updateViewSetting(
-                              "board",
-                              "showEmptyColumns",
-                              !currentViewConfig.showEmptyColumns,
-                            )
+                        <Switch
+                          size="sm"
+                          isSelected={Boolean(currentViewConfig.showEmptyColumns)}
+                          onChange={(val) =>
+                            updateViewSetting("board", "showEmptyColumns", val)
                           }
-                          className={`w-7 h-4 rounded-full transition-colors flex items-center px-[2px] ${
-                            currentViewConfig.showEmptyColumns
-                              ? "bg-zinc-900 dark:bg-white/40"
-                              : "bg-zinc-200 dark:bg-white/10"
-                          }`}
-                        >
-                          <div
-                            className={`w-3 h-3 rounded-full transition-transform ${
-                              currentViewConfig.showEmptyColumns
-                                ? "translate-x-3 bg-white"
-                                : "translate-x-0 bg-zinc-400 dark:bg-white"
-                            }`}
-                          />
-                        </button>
+                          aria-label="Show empty columns"
+                        />
                       </div>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-body-2-medium text-text-secondary">
                           Column backgrounds
                         </span>
-                        <button
-                          onClick={() =>
-                            updateViewSetting(
-                              "board",
-                              "showColumnBackgrounds",
-                              !currentViewConfig.showColumnBackgrounds,
-                            )
+                        <Switch
+                          size="sm"
+                          isSelected={Boolean(currentViewConfig.showColumnBackgrounds)}
+                          onChange={(val) =>
+                            updateViewSetting("board", "showColumnBackgrounds", val)
                           }
-                          className={`w-7 h-4 rounded-full transition-colors flex items-center px-[2px] ${
-                            currentViewConfig.showColumnBackgrounds
-                              ? "bg-zinc-900 dark:bg-white/40"
-                              : "bg-zinc-200 dark:bg-white/10"
-                          }`}
-                        >
-                          <div
-                            className={`w-3 h-3 rounded-full transition-transform ${
-                              currentViewConfig.showColumnBackgrounds
-                                ? "translate-x-3 bg-white"
-                                : "translate-x-0 bg-zinc-400 dark:bg-white"
-                            }`}
-                          />
-                        </button>
+                          aria-label="Column backgrounds"
+                        />
                       </div>
                     </>
                   )}
-                  <div className="text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98] mb-1.5">
+                  <div className="text-caption-1-semibold text-text-tertiary mt-0.5">
                     Display properties
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -1732,12 +1723,17 @@ export default function ProjectToolbar({
                       ([propKey, isChecked]) => (
                         <button
                           key={propKey}
-                          onClick={() => toggleProperty(activeView, propKey)}
-                          className={`px-3 py-1 text-[11px] rounded-full transition-colors font-medium border ${
+                          type="button"
+                          onClick={() => {
+                            playUiSound("select");
+                            toggleProperty(activeView, propKey);
+                          }}
+                          className={cx(
+                            "rounded-lg border px-2.5 py-1 text-caption-1-medium transition-colors cursor-pointer",
                             isChecked
-                              ? "bg-zinc-900 text-white dark:bg-white dark:text-black border-transparent shadow-sm"
-                              : "bg-transparent text-zinc-600 dark:text-[#8a8f98] border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-[#e8e8e8]"
-                          }`}
+                              ? "border-accent-500/30 bg-accent-500/12 text-accent-500"
+                              : "border-border-button-default bg-background-secondary-default/50 text-text-secondary hover:bg-dropdown-item-hover-background hover:text-text-primary",
+                          )}
                         >
                           {propKey
                             .replace(/([A-Z])/g, " $1")
