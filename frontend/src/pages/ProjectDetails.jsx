@@ -33,6 +33,12 @@ import { getInitial, getAvatarColor } from "../lib/avatarUtils";
 import { copyTextToClipboard } from "../lib/use-copy-feedback";
 import { toast } from "../lib/toast";
 import { Button } from "@/components/base/buttons/button";
+import { Counter } from "@/components/base/badges/counter";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@/components/base/segmented-control/segmented-control";
+import { cx } from "@/utils/cx";
 import RoleAccessNotice from "../components/RoleAccessNotice";
 import { useWorkspaceRole } from "../hooks/useWorkspaceRole";
 import {
@@ -830,19 +836,19 @@ export default function ProjectDetails() {
   );
 
   return (
-    <div className="w-full flex flex-col min-h-full md:h-full bg-[var(--card-bg)] md:overflow-hidden select-none text-foreground">
-      {/* 1. Top Breadcrumb & Action Header */}
-      <div className="h-12 shrink-0 flex items-center justify-between px-3 sm:px-6 border-b border-border bg-[var(--card-bg)] z-20">
+    <div className="w-full h-full flex flex-col gap-3 bg-background-full p-2 sm:p-3 text-text-primary overflow-hidden min-h-0">
+      {/* 1. Top Breadcrumb & Action Bar (BoardUI) */}
+      <div className="h-12 shrink-0 flex items-center justify-between px-3 sm:px-4 rounded-2xl bg-background-secondary-default border border-border-button-default/60 z-20">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent("open-mobile-nav"))}
-            className="md:hidden p-1 -ml-1 text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white rounded-md hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors shrink-0"
+            className="md:hidden p-1.5 -ml-1 text-foreground-icon-secondary hover:text-text-primary rounded-lg hover:bg-dropdown-item-hover-background transition-colors shrink-0"
             aria-label="Open menu"
           >
             <Menu size={17} strokeWidth={1.75} />
           </button>
-          <Breadcrumb className="-ml-2">
+          <Breadcrumb className="-ml-1">
             <BreadcrumbList maxItems={4} className="flex-nowrap">
               <BreadcrumbItem key="projects">
                 <BreadcrumbLink
@@ -857,22 +863,13 @@ export default function ProjectDetails() {
               <BreadcrumbItem key={`project-${project.id}`}>
                 <BreadcrumbSeparator />
                 {activeTab === "Overview" ? (
-                  <BreadcrumbPage className="font-semibold">
-                    <span className="w-4 h-4 rounded-[4px] bg-[#e95454]/10 text-[#e95454] flex items-center justify-center shrink-0">
-                      <svg
-                        width="10"
-                        height="10"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                      </svg>
-                    </span>
-                    <span className="truncate max-w-[140px] sm:max-w-[260px] md:max-w-md">
+                  <BreadcrumbPage className="font-semibold inline-flex items-center gap-1.5">
+                    <ProjectIconBadge
+                      icon={project.icon}
+                      color={project.icon_color}
+                      size="sm"
+                    />
+                    <span className="truncate max-w-[140px] sm:max-w-[260px] md:max-w-md text-text-primary">
                       {project.name}
                     </span>
                   </BreadcrumbPage>
@@ -883,21 +880,13 @@ export default function ProjectDetails() {
                         type="button"
                         onClick={() => handleTabChange("Overview")}
                         {...props}
+                        className={cx(props.className, "inline-flex items-center gap-1.5")}
                       >
-                        <span className="w-4 h-4 rounded-[4px] bg-[#e95454]/10 text-[#e95454] flex items-center justify-center shrink-0">
-                          <svg
-                            width="10"
-                            height="10"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                          </svg>
-                        </span>
+                        <ProjectIconBadge
+                          icon={project.icon}
+                          color={project.icon_color}
+                          size="sm"
+                        />
                         <span className="truncate max-w-[120px] sm:max-w-[220px] md:max-w-xs">
                           {project.name}
                         </span>
@@ -910,7 +899,7 @@ export default function ProjectDetails() {
               {activeTab !== "Overview" && (
                 <BreadcrumbItem key={`project-tab-${activeTab}`}>
                   <BreadcrumbSeparator />
-                  <BreadcrumbPage className="shrink-0 font-semibold">
+                  <BreadcrumbPage className="shrink-0 font-semibold text-text-primary">
                     {activeTab}
                   </BreadcrumbPage>
                 </BreadcrumbItem>
@@ -919,27 +908,18 @@ export default function ProjectDetails() {
           </Breadcrumb>
         </div>
 
-        {/* Right Action Icons (Star, More, Link, Bell) */}
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 text-text-muted">
+        {/* Right Action Icons */}
+        <div className="flex items-center gap-1 shrink-0 text-foreground-icon-secondary">
           <button
             type="button"
             onClick={() => setIsStarred(!isStarred)}
-            className="w-7 h-7 rounded-md hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-colors"
+            className="size-8 rounded-lg hover:text-amber-500 hover:bg-dropdown-item-hover-background flex items-center justify-center transition-colors cursor-pointer"
             title={isStarred ? "Remove from favorites" : "Add to favorites"}
           >
             <Star
               size={14}
-              className={isStarred ? "fill-[#e9ba35] text-[#e9ba35]" : ""}
+              className={isStarred ? "fill-amber-500 text-amber-500" : ""}
             />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsMobileSidebarOpen(true)}
-            className="w-7 h-7 rounded-md hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-colors"
-            title="More options"
-          >
-            <MoreHorizontal size={14} />
           </button>
 
           <button
@@ -951,11 +931,11 @@ export default function ProjectDetails() {
                 setTimeout(() => setIsCopied(false), 2000);
               }
             }}
-            className="w-7 h-7 rounded-md hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-colors relative"
+            className="size-8 rounded-lg hover:text-text-primary hover:bg-dropdown-item-hover-background flex items-center justify-center transition-colors cursor-pointer"
             title={isCopied ? "Link copied!" : "Copy link"}
           >
             {isCopied ? (
-              <Check size={14} className="text-emerald-500 dark:text-emerald-400" />
+              <Check size={14} className="text-emerald-500" />
             ) : (
               <Link2 size={14} />
             )}
@@ -964,51 +944,15 @@ export default function ProjectDetails() {
           <button
             type="button"
             onClick={() => setIsSubscribed(!isSubscribed)}
-            className="w-7 h-7 rounded-md hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-colors"
+            className="size-8 rounded-lg hover:text-text-primary hover:bg-dropdown-item-hover-background flex items-center justify-center transition-colors cursor-pointer"
             title={isSubscribed ? "Subscribed to updates" : "Subscribe"}
           >
             <Bell
               size={14}
-              className={isSubscribed ? "text-[#5e6ad2]" : ""}
+              className={isSubscribed ? "text-accent-500" : ""}
             />
           </button>
-        </div>
-      </div>
 
-      {/* 2. Navigation Tab Row */}
-      <div className="relative h-[42px] shrink-0 flex items-center justify-between px-3 sm:px-6 border-b border-border bg-[var(--card-bg)] z-10">
-        <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab;
-            return (
-              <button
-                key={tab}
-                onClick={() => handleTabChange(tab)}
-                className={`relative transition-colors text-xs font-medium rounded-full px-3 py-1 flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                  isActive
-                    ? "text-foreground"
-                    : "text-zinc-600 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white"
-                }`}
-              >
-                {isActive && (
-                  <motion.div
-                    layoutId="projectDetailsActiveTab"
-                    className="absolute inset-0 bg-white dark:bg-white/[0.12] border border-black/10 dark:border-white/10 rounded-full shadow-xs pointer-events-none"
-                    transition={{
-                      type: "spring",
-                      stiffness: 450,
-                      damping: 35,
-                    }}
-                  />
-                )}
-                <span className="relative z-10">{tab}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Right side Properties panel toggle button */}
-        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1018,28 +962,61 @@ export default function ProjectDetails() {
                 setIsMobileSidebarOpen((prev) => !prev);
               }
             }}
-            className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
+            className={cx(
+              "size-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer",
               (typeof window !== "undefined" && window.innerWidth >= 1024 ? isSidebarOpen : isMobileSidebarOpen)
-                ? "bg-black/[0.08] dark:bg-white/[0.08] border-black/15 dark:border-white/15 text-foreground"
-                : "bg-black/[0.04] hover:bg-black/[0.08] dark:bg-white/[0.04] dark:hover:bg-white/[0.08] border-black/[0.08] dark:border-white/[0.06] text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white"
-            }`}
+                ? "bg-dropdown-item-hover-background text-text-primary"
+                : "text-foreground-icon-secondary hover:text-text-primary hover:bg-dropdown-item-hover-background",
+            )}
             title="Toggle properties panel"
           >
-            <PanelRight size={14} />
+            <PanelRight size={15} />
           </button>
         </div>
       </div>
 
-      {/* 3. Main Workspace Area */}
-      <div className="flex-1 flex overflow-hidden min-h-0">
-        {/* Left Content */}
-        <div
-          className={`flex-1 min-w-0 min-h-0 flex flex-col ${
-            deferredTab === "Issues"
-              ? `overflow-hidden p-4 sm:p-5 ${isSidebarOpen ? "lg:px-6 lg:py-5" : "lg:p-8"}`
-              : "overflow-y-auto custom-scrollbar p-4 sm:p-6 lg:p-10"
-          }`}
-        >
+      {/* 2. Framed BoardUI Split-Cards */}
+      <div className="flex-1 flex gap-3 overflow-hidden min-h-0">
+        {/* Left Main Card */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 rounded-2xl bg-background-secondary-default p-2 gap-2">
+          {/* BoardUI SegmentedControl Tab Bar */}
+          <div className="flex items-center justify-between gap-2 px-1 shrink-0">
+            <SegmentedControl
+              aria-label="Project sections"
+              selectedKeys={[activeTab]}
+              onSelectionChange={(keys) => {
+                const next = Array.from(keys)[0];
+                if (next) handleTabChange(String(next));
+              }}
+              className="w-fit"
+            >
+              <SegmentedControlItem id="Overview" className="text-caption-1-medium">
+                Overview
+              </SegmentedControlItem>
+              <SegmentedControlItem id="Issues" className="gap-1.5 text-caption-1-medium">
+                <span>Issues</span>
+                <Counter className="min-w-[18px] px-1 tabular-nums">
+                  {tasks.length}
+                </Counter>
+              </SegmentedControlItem>
+              <SegmentedControlItem id="Milestones" className="gap-1.5 text-caption-1-medium">
+                <span>Milestones</span>
+                <Counter className="min-w-[18px] px-1 tabular-nums">
+                  {project?.milestones?.length || 0}
+                </Counter>
+              </SegmentedControlItem>
+            </SegmentedControl>
+          </div>
+
+          {/* Inner Content Card */}
+          <div
+            className={cx(
+              "flex-1 min-w-0 min-h-0 flex flex-col rounded-2lg bg-background-inner-default shadow-card",
+              deferredTab === "Issues"
+                ? "overflow-hidden p-4 sm:p-5"
+                : "overflow-y-auto custom-scrollbar p-5 sm:p-7",
+            )}
+          >
           {deferredTab === "Overview" && (
             <div className="w-full max-w-5xl">
               {organization && !canManageProjects && (
@@ -1655,11 +1632,14 @@ export default function ProjectDetails() {
             </div>
           )}
         </div>
+        </div>
 
-        {/* Desktop Right Sidebar */}
+        {/* Desktop Right Sidebar (BoardUI Inspector Card) */}
         {isSidebarOpen && (
-          <div className="hidden lg:block w-[300px] xl:w-[320px] shrink-0 border-l border-border overflow-y-auto custom-scrollbar bg-[var(--card-bg)]">
-            {renderPropertiesSidebar(false)}
+          <div className="hidden lg:flex flex-col w-[310px] xl:w-[336px] shrink-0 rounded-2xl bg-background-secondary-default p-2 min-h-0">
+            <div className="flex-1 overflow-y-auto custom-scrollbar rounded-2lg bg-background-inner-default shadow-card">
+              {renderPropertiesSidebar(false)}
+            </div>
           </div>
         )}
       </div>

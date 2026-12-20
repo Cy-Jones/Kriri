@@ -177,6 +177,9 @@ export default function Settings() {
   const destroyEmailAddressWithReverification = useReverification((emailObj) =>
     emailObj?.destroy()
   );
+  const destroyOrganizationWithReverification = useReverification((org) =>
+    org?.destroy()
+  );
 
   const primaryEmail = useMemo(() => {
     return (
@@ -486,14 +489,10 @@ export default function Settings() {
     setIsDeletingWorkspace(true);
     const workspaceTitle = workspaceName || organization?.name || "Workspace";
     try {
-      await api.delete("/workspaces/current");
       if (organization?.destroy) {
-        try {
-          await organization.destroy();
-        } catch (clerkErr) {
-          console.warn("Clerk organization destroy note:", clerkErr);
-        }
+        await destroyOrganizationWithReverification(organization);
       }
+      await api.delete("/workspaces/current");
       setActiveWorkspaceId(null);
       if (setActive) {
         try {
@@ -510,6 +509,9 @@ export default function Settings() {
       navigate("/dashboard");
       window.location.reload();
     } catch (err) {
+      if (isReverificationCancelledError(err) || err?.code === "reverification_cancelled") {
+        return;
+      }
       console.error("Failed to delete workspace:", err);
       sileo.error({
         title: "Deletion failed",

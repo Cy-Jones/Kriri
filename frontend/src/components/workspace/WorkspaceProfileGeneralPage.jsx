@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
-import { useOrganization, useUser, useClerk } from "@clerk/react";
+import { useOrganization, useUser, useClerk, useReverification } from "@clerk/react";
+import { isReverificationCancelledError } from "@clerk/react/errors";
 import { useNavigate } from "react-router-dom";
 import { Building, ChevronDown, X, Pencil, Check } from "lucide-react";
 import { Button } from "@/components/base/buttons/button";
@@ -14,6 +15,10 @@ export default function WorkspaceProfileGeneralPage() {
   const { user } = useUser();
   const { setActive } = useClerk();
   const navigate = useNavigate();
+
+  const destroyOrganizationWithReverification = useReverification((org) =>
+    org?.destroy()
+  );
 
   const [currentWorkspace, setCurrentWorkspace] = useState(null);
   const [workspaceMembers, setWorkspaceMembers] = useState([]);
@@ -250,12 +255,10 @@ export default function WorkspaceProfileGeneralPage() {
     setIsDeletingWorkspace(true);
     const wsTitle = organization?.name || currentWorkspace?.name || "Workspace";
     try {
-      await api.delete("/workspaces/current");
       if (organization?.destroy) {
-        try {
-          await organization.destroy();
-        } catch (e) {}
+        await destroyOrganizationWithReverification(organization);
       }
+      await api.delete("/workspaces/current");
       if (setActive) {
         try {
           await setActive({ organization: null });
@@ -269,6 +272,9 @@ export default function WorkspaceProfileGeneralPage() {
       navigate("/dashboard");
       window.location.reload();
     } catch (err) {
+      if (isReverificationCancelledError(err) || err?.code === "reverification_cancelled") {
+        return;
+      }
       sileo.error({ title: "Deletion failed", description: err.message });
     } finally {
       setIsDeletingWorkspace(false);
