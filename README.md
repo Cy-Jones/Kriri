@@ -71,6 +71,7 @@ Kriri's architecture is designed around **Workspaces**, **Projects**, and **Task
    psql "$DATABASE_URL" -f backend/migrations/010_processed_webhooks.sql
    psql "$DATABASE_URL" -f backend/migrations/011_add_project_icon_color.sql
    psql "$DATABASE_URL" -f backend/migrations/012_widen_ai_custom_api_key.sql
+   psql "$DATABASE_URL" -f backend/migrations/013_add_project_resources.sql
    ```
    > **Note on seed data:** `backend/database/seed.local.sql` and the seed scripts referenced by `db:seed*` / `db:cleanup` / `db:clear` in `package.json` are **local-only** (gitignored, not in the repository) and must **never** be run against production.
 

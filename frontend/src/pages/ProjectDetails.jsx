@@ -122,6 +122,74 @@ export default function ProjectDetails() {
   const [isCopied, setIsCopied] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(true);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(true);
+  const [isAddingResource, setIsAddingResource] = useState(false);
+  const [resourceTitle, setResourceTitle] = useState("");
+  const [resourceUrl, setResourceUrl] = useState("");
+  const [isAddingLabel, setIsAddingLabel] = useState(false);
+  const [labelDraft, setLabelDraft] = useState("");
+
+  const handleAddResource = async (e) => {
+    e?.preventDefault();
+    if (!canManageProjects) return;
+    const cleanTitle = resourceTitle.trim();
+    let cleanUrl = resourceUrl.trim();
+    if (!cleanTitle || !cleanUrl) return;
+    if (!/^https?:\/\//i.test(cleanUrl)) {
+      cleanUrl = `https://${cleanUrl}`;
+    }
+    try {
+      new URL(cleanUrl);
+    } catch {
+      toast.error("Please enter a valid URL");
+      return;
+    }
+    const existing = Array.isArray(project?.resources) ? project.resources : [];
+    const next = [
+      ...existing,
+      {
+        id: `res-${Date.now()}`,
+        title: cleanTitle,
+        url: cleanUrl,
+        added_at: new Date().toISOString(),
+      },
+    ];
+    await updateProjectProperty("resources", next);
+    setResourceTitle("");
+    setResourceUrl("");
+    setIsAddingResource(false);
+  };
+
+  const handleRemoveResource = async (resourceId) => {
+    if (!canManageProjects) return;
+    const existing = Array.isArray(project?.resources) ? project.resources : [];
+    const next = existing.filter((r, i) => (r.id || String(i)) !== String(resourceId));
+    await updateProjectProperty("resources", next);
+  };
+
+  const handleAddLabel = async (e) => {
+    e?.preventDefault();
+    if (!canManageProjects) return;
+    const clean = labelDraft.trim();
+    if (!clean) return;
+    const existing = Array.isArray(project?.labels) ? project.labels : [];
+    if (existing.some((l) => l.toLowerCase() === clean.toLowerCase())) {
+      setLabelDraft("");
+      setIsAddingLabel(false);
+      return;
+    }
+    await updateProjectProperty("labels", [...existing, clean]);
+    setLabelDraft("");
+    setIsAddingLabel(false);
+  };
+
+  const handleRemoveLabel = async (labelToRemove) => {
+    if (!canManageProjects) return;
+    const existing = Array.isArray(project?.labels) ? project.labels : [];
+    await updateProjectProperty(
+      "labels",
+      existing.filter((l) => l !== labelToRemove),
+    );
+  };
 
   // Dynamic layout metrics for mobile drawer (handles iOS Safari dynamic bottom bar)
   const [mobileDrawerMetrics, setMobileDrawerMetrics] = useState(() => {
@@ -721,32 +789,74 @@ export default function ProjectDetails() {
             </div>
           )}
 
-          {/* Slack */}
-          <div className="grid grid-cols-[90px_1fr] items-center text-text-muted">
-            <span>Slack</span>
-            <div
-              className={`flex items-center gap-2 transition-colors rounded -ml-1 p-1 ${canManageProjects ? "text-zinc-600 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "text-zinc-400 dark:text-[#85868a] cursor-default"}`}
-              onClick={canManageProjects ? () => {} : undefined}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z" />
-              </svg>
-              <span>Slack channel</span>
-            </div>
-          </div>
-
-          {/* Labels */}
-          <div className="grid grid-cols-[90px_1fr] items-center text-text-muted">
-            <span>Labels</span>
-            <div
-              className={`flex items-center gap-2 transition-colors rounded -ml-1 p-1 ${canManageProjects ? "text-zinc-600 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "text-zinc-400 dark:text-[#85868a] cursor-default"}`}
-              onClick={canManageProjects ? () => {} : undefined}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
-                <line x1="7" y1="7" x2="7.01" y2="7" />
-              </svg>
-              <span>Add label</span>
+          {/* Labels (working inline editor — Slack removed) */}
+          <div className="grid grid-cols-[90px_1fr] items-start text-text-muted">
+            <span className="pt-1">Labels</span>
+            <div className="flex flex-col gap-1.5 min-w-0">
+              {Array.isArray(project.labels) && project.labels.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {project.labels.map((lbl) => (
+                    <span
+                      key={lbl}
+                      className="inline-flex items-center gap-1 rounded-md border border-border-button-default bg-background-secondary-default px-2 py-0.5 text-[11.5px] font-medium text-text-primary max-w-full"
+                    >
+                      <span className="truncate">{lbl}</span>
+                      {canManageProjects && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveLabel(lbl)}
+                          className="text-foreground-icon-tertiary hover:text-rose-500 cursor-pointer shrink-0"
+                          aria-label={`Remove label ${lbl}`}
+                        >
+                          <X size={11} />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {canManageProjects ? (
+                isAddingLabel ? (
+                  <form onSubmit={handleAddLabel} className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={labelDraft}
+                      onChange={(e) => setLabelDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          setIsAddingLabel(false);
+                          setLabelDraft("");
+                        }
+                      }}
+                      placeholder="Label name..."
+                      className="h-7 min-w-0 flex-1 rounded-lg border border-border-button-default bg-background-secondary-default px-2 text-caption-1-medium text-text-primary outline-none focus:border-accent-500"
+                    />
+                    <button
+                      type="submit"
+                      className="h-7 px-2 rounded-lg bg-accent-500 hover:bg-accent-600 text-white text-caption-1-semibold cursor-pointer shrink-0"
+                    >
+                      Add
+                    </button>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingLabel(true)}
+                    className="flex items-center gap-2 transition-colors rounded-md -ml-1 px-1 py-1 text-text-secondary hover:text-text-primary hover:bg-dropdown-item-hover-background cursor-pointer w-fit"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+                      <line x1="7" y1="7" x2="7.01" y2="7" />
+                    </svg>
+                    <span>Add label</span>
+                  </button>
+                )
+              ) : (
+                (!Array.isArray(project.labels) || project.labels.length === 0) && (
+                  <span className="text-text-tertiary py-1">None</span>
+                )
+              )}
             </div>
           </div>
         </div>
@@ -1239,43 +1349,134 @@ export default function ProjectDetails() {
                 </div>
               </div>
 
-              {/* Resources Section */}
-              {canManageProjects && (
-                <>
-                  <div className="mb-6">
-                    <div className="text-[12px] font-medium text-text-muted mb-2">
-                      Resources
-                    </div>
+              {/* Resources Section (working links/docs persisted to Postgres) */}
+              <div className="mb-6">
+                <div className="text-caption-1-semibold text-text-tertiary mb-2">
+                  Resources
+                </div>
+                {Array.isArray(project.resources) && project.resources.length > 0 && (
+                  <div className="flex flex-col gap-1 mb-2">
+                    {project.resources.map((resItem, idx) => {
+                      const resKey = resItem.id || String(idx);
+                      return (
+                        <div
+                          key={resKey}
+                          className="group flex items-center justify-between gap-2 py-1.5 px-2 -mx-2 rounded-lg hover:bg-dropdown-item-hover-background transition-colors"
+                        >
+                          <a
+                            href={resItem.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-2 min-w-0 flex-1 text-body-2-medium text-text-primary hover:text-accent-500 transition-colors"
+                          >
+                            <Link2 size={13} className="text-foreground-icon-tertiary shrink-0" />
+                            <span className="truncate">{resItem.title}</span>
+                            <span className="text-[11px] text-text-tertiary truncate hidden sm:inline">
+                              {(() => {
+                                try {
+                                  return new URL(resItem.url).hostname.replace(/^www\./, "");
+                                } catch {
+                                  return "";
+                                }
+                              })()}
+                            </span>
+                          </a>
+                          {canManageProjects && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveResource(resKey)}
+                              className="opacity-0 group-hover:opacity-100 p-1 rounded text-foreground-icon-tertiary hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-opacity shrink-0"
+                              title="Remove resource"
+                              aria-label={`Remove ${resItem.title}`}
+                            >
+                              <X size={12} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {canManageProjects && (
+                  isAddingResource ? (
+                    <form
+                      onSubmit={handleAddResource}
+                      className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 py-1.5"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={resourceTitle}
+                        onChange={(e) => setResourceTitle(e.target.value)}
+                        placeholder="Title (e.g. Design spec)"
+                        className="h-8 flex-1 min-w-0 rounded-lg border border-border-button-default bg-background-secondary-default px-2.5 text-caption-1-medium text-text-primary outline-none focus:border-accent-500"
+                      />
+                      <input
+                        type="text"
+                        value={resourceUrl}
+                        onChange={(e) => setResourceUrl(e.target.value)}
+                        placeholder="https://..."
+                        className="h-8 flex-[1.4] min-w-0 rounded-lg border border-border-button-default bg-background-secondary-default px-2.5 text-caption-1-medium text-text-primary outline-none focus:border-accent-500"
+                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAddingResource(false);
+                            setResourceTitle("");
+                            setResourceUrl("");
+                          }}
+                          className="h-8 px-2.5 rounded-lg text-caption-1-medium text-text-secondary hover:bg-dropdown-item-hover-background cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={!resourceTitle.trim() || !resourceUrl.trim()}
+                          className="h-8 px-3 rounded-lg bg-accent-500 hover:bg-accent-600 text-white text-caption-1-semibold disabled:opacity-40 cursor-pointer"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
                     <button
                       type="button"
-                      className="text-[13px] text-zinc-500 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white flex items-center gap-1.5 py-1 transition-colors"
+                      onClick={() => setIsAddingResource(true)}
+                      className="text-body-2-medium text-text-secondary hover:text-text-primary flex items-center gap-1.5 py-1 transition-colors cursor-pointer"
                     >
                       <Plus size={14} />
                       <span>Add document or link...</span>
                     </button>
-                  </div>
+                  )
+                )}
 
-                  {/* Write first project update card */}
-                  <div
-                    onClick={() => {
-                      // Prompt or focus
-                    }}
-                    className="border border-black/[0.08] hover:border-black/[0.15] bg-black/[0.01] hover:bg-black/[0.03] dark:border-white/[0.08] dark:hover:border-white/[0.15] dark:bg-white/[0.02] dark:hover:bg-white/[0.04] rounded-xl p-4 flex items-center justify-center gap-2 text-[13.5px] font-medium text-zinc-700 hover:text-zinc-900 dark:text-[#d1d2d5] dark:hover:text-white cursor-pointer transition-colors my-6 group"
-                  >
-                    <SquarePen
-                      size={15}
-                      className="text-zinc-400 group-hover:text-zinc-900 dark:text-[#8a8f98] dark:group-hover:text-white transition-colors"
-                    />
-                    <span>Write first project update</span>
-                  </div>
-                </>
+                {!canManageProjects && (!Array.isArray(project.resources) || project.resources.length === 0) && (
+                  <p className="text-caption-1-medium text-text-tertiary">No resources linked yet.</p>
+                )}
+              </div>
+
+              {/* Project Update — flat on main background (no boxed container) */}
+              {canManageProjects && (
+                <button
+                  type="button"
+                  onClick={() => handleTabChange("Issues")}
+                  className="inline-flex items-center gap-2 py-1.5 mb-6 text-body-2-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer group"
+                >
+                  <SquarePen
+                    size={14}
+                    className="text-foreground-icon-tertiary group-hover:text-text-primary transition-colors"
+                  />
+                  <span>Write first project update</span>
+                </button>
               )}
 
-              {/* Description Section */}
+              {/* Description Section — seamless directly on main background (no box) */}
               <div className="mb-8">
                 <div
                   onClick={() => setIsDescriptionExpanded(!isDescriptionExpanded)}
-                  className="flex items-center gap-1.5 text-[13px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white cursor-pointer mb-3 select-none transition-colors"
+                  className="flex items-center gap-1.5 text-caption-1-semibold text-text-tertiary hover:text-text-primary cursor-pointer mb-2 select-none transition-colors w-fit"
                 >
                   <span>Description</span>
                   <ChevronDown
@@ -1296,10 +1497,10 @@ export default function ProjectDetails() {
                           updateProjectProperty("description", e.target.value);
                         }
                       }}
-                      className="w-full min-h-[140px] text-[13.5px] leading-relaxed text-zinc-800 dark:text-[#d1d2d5] whitespace-pre-wrap bg-black/[0.02] border border-black/[0.08] hover:border-black/[0.15] focus:border-black/30 dark:bg-white/[0.02] dark:border-white/[0.06] dark:hover:border-white/10 dark:focus:border-white/20 focus:outline-none rounded-lg p-3 resize-none transition-colors"
+                      className="w-full min-h-[120px] text-body-regular leading-relaxed text-text-primary placeholder:text-text-placeholder whitespace-pre-wrap bg-transparent border-none focus:outline-none p-0 resize-none"
                     />
                   ) : (
-                    <div className="text-[13.5px] leading-relaxed text-zinc-800 dark:text-[#d1d2d5] whitespace-pre-wrap">
+                    <div className="text-body-regular leading-relaxed text-text-secondary whitespace-pre-wrap">
                       {project.description || "No description provided."}
                     </div>
                   )

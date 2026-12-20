@@ -48,6 +48,16 @@ exports.projectSchema = z.object({
     .array(z.object({ id: z.number(), role: z.string().optional() }))
     .optional(),
   labels: z.array(z.string()).optional(),
+  resources: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        title: z.string().min(1).max(200),
+        url: z.string().min(1).max(2000),
+        added_at: z.string().optional(),
+      }),
+    )
+    .optional(),
   progress: z.number().min(0).max(100).optional(),
   milestones: z
     .array(

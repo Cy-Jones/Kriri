@@ -397,6 +397,7 @@ exports.updateProject = async (req, res) => {
       lead,
       members,
       labels,
+      resources,
       progress,
       milestones,
       icon,
@@ -443,8 +444,9 @@ exports.updateProject = async (req, res) => {
              progress = CASE WHEN $23::boolean THEN $24 ELSE progress END,
              icon = CASE WHEN $25::boolean THEN $26 ELSE icon END,
              icon_color = CASE WHEN $27::boolean THEN $28 ELSE icon_color END,
+             resources = CASE WHEN $29::boolean THEN $30 ELSE resources END,
              updated_at = CURRENT_TIMESTAMP
-         WHERE id = $29 AND workspace_id = $30 RETURNING *`,
+         WHERE id = $31 AND workspace_id = $32 RETURNING *`,
         [
           name !== undefined,
           name || null,
@@ -474,6 +476,8 @@ exports.updateProject = async (req, res) => {
           icon !== undefined ? icon : null,
           icon_color !== undefined,
           icon_color !== undefined ? icon_color : null,
+          resources !== undefined,
+          resources !== undefined ? JSON.stringify(resources) : null,
           id,
           req.workspace.id,
         ],
