@@ -1,12 +1,33 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { api } from "../lib/api";
 import { useSocket } from "../contexts/useSocket";
 import { useProjectsStore, dataStore } from "../lib/dataStore";
+import { normalizeProjectStatus } from "../lib/projectStatuses";
+import { toast } from "../lib/toast";
+import {
+  getCachedWorkspaceMembers,
+  getCachedWorkspaceRole,
+  setCachedWorkspaceRole,
+  resolveWorkspaceUserRole,
+  canUserManageProjects,
+  canUserDeleteProjects,
+  canUserViewTeam,
+} from "../lib/workspacePermissions";
 
-export function useProjectData(user, organization) {
+export function useProjectData(user, organization, membership = null) {
   const userName = user?.fullName || "User";
-  const [currentUserRole, setCurrentUserRole] = useState(null);
-  const [availableMembers, setAvailableMembers] = useState([]);
+  const initialMembersList = getCachedWorkspaceMembers(organization?.id);
+  const [currentUserRole, setCurrentUserRole] = useState(() => {
+    const cachedRole = getCachedWorkspaceRole(organization?.id, user?.id);
+    if (cachedRole) return cachedRole;
+    return resolveWorkspaceUserRole({
+      members: initialMembersList,
+      user,
+      organization,
+      membership,
+    });
+  });
+  const [availableMembers, setAvailableMembers] = useState(initialMembersList);
   const isAuditMock = typeof window !== "undefined" && import.meta.env.DEV && (window.__AUDIT_MOCK_AUTH__ || window.localStorage?.getItem("audit_mock_auth") === "true");
   const scopeKey = user?.id ? `${user.id}:${organization?.id || "personal"}` : (isAuditMock ? "mock_user:personal" : null);
 
@@ -18,10 +39,8 @@ export function useProjectData(user, organization) {
     projectId: null,
   });
 
-  const canManageProjects =
-    ["Owner", "Admin", "Project Manager", "Member", "Team Lead"].includes(
-      currentUserRole,
-    ) || !organization;
+  const canManageProjects = canUserManageProjects(currentUserRole);
+  const canDeleteProjects = organization?.id ? canUserDeleteProjects(currentUserRole) : true;
 
   // Custom DOM event listener for project creation
   useEffect(() => {
@@ -52,23 +71,51 @@ export function useProjectData(user, organization) {
         return;
       }
       try {
-        const cachedMembers = api.getCached(`/workspaces/${organization.id}/members`);
-        let members = Array.isArray(cachedMembers) ? cachedMembers : null;
-        if (!members) {
-          const response = await api.get(
-            `/workspaces/${organization.id}/members`,
-            { ttl: 300000 }
-          );
-          members = Array.isArray(response)
-            ? response
-            : response.data?.members || [];
+        let workspaceData = api.getCached("/workspaces/current");
+        if (!workspaceData?.role) {
+          workspaceData = await api.get("/workspaces/current", { ttl: 30000 }).catch(() => null);
         }
-        if (Array.isArray(members)) {
-          setAvailableMembers(members);
-          const currentMember = members.find(
-            (m) => m.email === user?.primaryEmailAddress?.emailAddress,
-          );
-          if (currentMember) setCurrentUserRole(currentMember.role);
+        const serverRole = resolveWorkspaceUserRole({
+          workspace: workspaceData,
+          user,
+          organization,
+          membership,
+        });
+        if (serverRole) {
+          setCachedWorkspaceRole(organization.id, user?.id, serverRole);
+          setCurrentUserRole((prev) => (prev === serverRole ? prev : serverRole));
+        }
+
+        if (canUserViewTeam(serverRole || currentUserRole)) {
+          let members = getCachedWorkspaceMembers(organization.id);
+          if (!members || members.length === 0) {
+            const response = await api.get(
+              `/workspaces/${organization.id}/members`,
+              { ttl: 300000 }
+            );
+            members = Array.isArray(response)
+              ? response
+              : response.data?.members || [];
+          }
+          if (Array.isArray(members)) {
+            api.setCached(`/workspaces/${organization.id}/members`, members);
+            setAvailableMembers((prev) => (prev === members ? prev : members));
+            const resolvedRole = resolveWorkspaceUserRole({
+              workspace: workspaceData,
+              members,
+              user,
+              organization,
+              membership,
+            });
+            if (resolvedRole) {
+              setCachedWorkspaceRole(organization.id, user?.id, resolvedRole);
+              setCurrentUserRole((prev) =>
+                prev === resolvedRole ? prev : resolvedRole
+              );
+            }
+          }
+        } else {
+          setAvailableMembers([]);
         }
       } catch (err) {
         console.error("Failed to fetch role and members", err);
@@ -77,7 +124,7 @@ export function useProjectData(user, organization) {
     if (user || organization?.id) {
       fetchRoleAndMembers();
     }
-  }, [organization?.id, user]);
+  }, [organization?.id, user, membership]);
 
   // Fetch projects once user context is loaded or workspace changes
   useEffect(() => {
@@ -91,45 +138,69 @@ export function useProjectData(user, organization) {
       });
   }, [user?.id, organization?.id, scopeKey, fetchProjects, isAuditMock]);
 
-  const handleUpdateProject = async (projectId, updatedFields) => {
-    if (!canManageProjects) return;
+  const handleUpdateProject = useCallback(async (projectId, updatedFields) => {
+    if (!canManageProjects) {
+      toast.error("Read-only access: Viewers and Guests cannot edit projects");
+      return;
+    }
+    const previousProject = projects.find((p) => String(p.id) === String(projectId));
     const patch = { ...updatedFields, updated_at: new Date().toISOString() };
     dataStore.handleProjectUpdated({ id: projectId, ...patch });
     try {
       await api.put(`/projects/${projectId}`, updatedFields);
     } catch (err) {
-      console.warn("API update failed, state preserved locally:", err);
+      if (previousProject) {
+        dataStore.handleProjectUpdated(previousProject);
+      } else {
+        fetchProjects(scopeKey);
+      }
+      toast.error(err?.message || "Failed to update project");
     }
-  };
+  }, [canManageProjects, projects, fetchProjects, scopeKey]);
 
-  const handleDeleteProject = async (projectId, e) => {
-    if (!canManageProjects) return;
+  const handleDeleteProject = useCallback(async (projectId, e) => {
+    if (!canDeleteProjects) {
+      toast.error("Project Manager role or higher is required to delete projects");
+      return;
+    }
     if (e) e.stopPropagation();
     setConfirmModal({ isOpen: true, projectId });
-  };
+  }, [canDeleteProjects]);
 
-  const confirmDeleteProject = async () => {
+  const confirmDeleteProject = useCallback(async () => {
+    if (!canDeleteProjects) return;
     const projectId = confirmModal.projectId;
     setConfirmModal({ isOpen: false, projectId: null });
     if (!projectId) return;
 
+    const deletedSnapshot = projects.find((p) => String(p.id) === String(projectId));
     dataStore.handleProjectDeleted(projectId);
     try {
       await api.delete(`/projects/${projectId}`);
     } catch (err) {
-      console.warn("API delete failed, removed locally:", err);
+      if (deletedSnapshot) {
+        dataStore.handleProjectCreated(deletedSnapshot);
+      } else {
+        fetchProjects(scopeKey);
+      }
+      toast.error(err?.message || "Failed to delete project");
     }
-  };
+  }, [canDeleteProjects, confirmModal.projectId, projects, fetchProjects, scopeKey]);
 
-  const handleCreateProject = (newProject) => {
+  const handleCreateProject = useCallback((newProject) => {
     const enriched = {
       ...newProject,
       name: newProject.name,
       description: newProject.description || "",
-      status: newProject.status || "Planned",
+      status: normalizeProjectStatus(newProject.status),
       priority: newProject.priority || "Medium",
       health: newProject.health || "On Track",
       lead: newProject.lead || {
+        id: "usr-1",
+        name: userName,
+        avatar: userName[0]?.toUpperCase() || "C",
+      },
+      creator: newProject.creator || {
         id: "usr-1",
         name: userName,
         avatar: userName[0]?.toUpperCase() || "C",
@@ -157,7 +228,7 @@ export function useProjectData(user, organization) {
       updated_at: newProject.updated_at || new Date().toISOString(),
     };
     dataStore.handleProjectCreated(enriched);
-  };
+  }, [userName, projects.length]);
 
   return {
     projects,
@@ -165,6 +236,7 @@ export function useProjectData(user, organization) {
     loading,
     currentUserRole,
     canManageProjects,
+    canDeleteProjects,
     availableMembers,
     confirmModal,
     setConfirmModal,

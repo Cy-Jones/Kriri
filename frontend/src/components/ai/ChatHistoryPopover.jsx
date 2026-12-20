@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import { api } from "../../lib/api";
 import { KririAgentIcon } from "./KririAgentIcon";
+import { Skeleton } from "@/components/base/skeleton/skeleton";
+import { AlertDialog } from "@/components/base/modal/modal";
 
 function formatRelativeTime(dateStr) {
   if (!dateStr) return "";
@@ -31,6 +33,7 @@ export default function ChatHistoryPopover({
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [pendingDeleteChat, setPendingDeleteChat] = useState(null);
   const popoverRef = useRef(null);
 
   useEffect(() => {
@@ -40,7 +43,7 @@ export default function ChatHistoryPopover({
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || pendingDeleteChat) return;
 
     const handleClickOutside = (e) => {
       if (popoverRef.current && !popoverRef.current.contains(e.target)) {
@@ -50,6 +53,7 @@ export default function ChatHistoryPopover({
 
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         onClose?.();
       }
     };
@@ -60,7 +64,7 @@ export default function ChatHistoryPopover({
       window.removeEventListener("mousedown", handleClickOutside);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, pendingDeleteChat]);
 
   const loadHistory = async () => {
     try {
@@ -74,13 +78,25 @@ export default function ChatHistoryPopover({
     }
   };
 
-  const handleDelete = async (e, id) => {
+  const requestDelete = (e, conv) => {
     e.stopPropagation();
+    if (!conv?.id) return;
+    setPendingDeleteChat({
+      id: conv.id,
+      title: conv.title || "Untitled Conversation",
+    });
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDeleteChat?.id) return;
+    const id = pendingDeleteChat.id;
     try {
       await api.delete(`/ai/conversations/${id}`);
-      setConversations((prev) => prev.filter((c) => c.id !== id));
+      setConversations((prev) => prev.filter((c) => String(c.id) !== String(id)));
+      window.dispatchEvent(new CustomEvent("kriri-agent-conversations-changed"));
     } catch (err) {
       console.error("Failed to delete conversation:", err);
+      throw err;
     }
   };
 
@@ -93,11 +109,13 @@ export default function ChatHistoryPopover({
       {isOpen && (
         <motion.div
           ref={popoverRef}
-          initial={{ opacity: 0, scale: 0.94, y: 8 }}
+          data-kriri-panel={isOpen ? "true" : undefined}
+          initial={{ opacity: 0, scale: 0.97, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: 8 }}
-          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-          className="fixed bottom-11 right-3 sm:right-4 z-50 w-[280px] bg-white dark:bg-[#1a1b1e] border border-black/10 dark:border-white/10 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.12)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.85)] p-1.5 select-none text-zinc-900 dark:text-[#f4f4f5]"
+          exit={{ opacity: 0, scale: 0.99, y: 8, transition: { duration: 0.15, ease: [0.22, 1, 0.36, 1] } }}
+          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+          style={{ transformOrigin: "bottom right" }}
+          className="fixed bottom-11 right-3 sm:right-4 z-50 w-[280px] origin-bottom-right bg-white dark:bg-[#1a1b1e] border border-black/10 dark:border-white/10 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.12)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.85)] p-1.5 select-none text-zinc-900 dark:text-[#f4f4f5]"
         >
           {/* Header */}
           <div className="flex items-center justify-between px-2 pt-1.5 pb-1">
@@ -140,11 +158,9 @@ export default function ChatHistoryPopover({
           {/* Conversation List */}
           <div className="max-h-[260px] overflow-y-auto space-y-[2px] custom-scrollbar my-1">
             {loading ? (
-              <div className="flex flex-col gap-1 p-1 animate-pulse">
+              <div aria-busy className="flex flex-col gap-1.5 p-1">
                 {Array.from({ length: 3 }).map((_, i) => (
-                  <div key={i} className="h-7 rounded-md bg-black/[0.04] dark:bg-white/[0.06] flex items-center px-2">
-                    <div className="w-3/4 h-3 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
-                  </div>
+                  <Skeleton key={i} className="h-7 w-full rounded-md" />
                 ))}
               </div>
             ) : filteredConversations.length === 0 ? (
@@ -172,9 +188,10 @@ export default function ChatHistoryPopover({
                     </span>
                     <button
                       type="button"
-                      onClick={(e) => handleDelete(e, conv.id)}
-                      className="opacity-0 group-hover:opacity-100 p-0.5 text-zinc-400 hover:text-rose-500 rounded transition-opacity cursor-pointer"
+                      onClick={(e) => requestDelete(e, conv)}
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 text-zinc-400 hover:text-rose-500 rounded transition-opacity cursor-pointer"
                       title="Delete"
+                      aria-label={`Delete ${conv.title || "conversation"}`}
                     >
                       <Trash2 size={11} />
                     </button>
@@ -205,6 +222,20 @@ export default function ChatHistoryPopover({
           </button>
         </motion.div>
       )}
+
+      <AlertDialog
+        isOpen={Boolean(pendingDeleteChat)}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeleteChat(null);
+        }}
+        variant="danger"
+        title="Delete chat?"
+        description={`This will permanently delete "${pendingDeleteChat?.title || "Untitled Conversation"}" and all messages in it. This action cannot be undone.`}
+        confirmLabel="Delete"
+        pendingLabel="Deleting..."
+        cancelLabel="Cancel"
+        onConfirm={confirmDelete}
+      />
     </AnimatePresence>
   );
 }

@@ -1,9 +1,12 @@
-import React from "react";
+import React, { useState } from "react";
 import * as HoverCard from "@radix-ui/react-hover-card";
+import { AnimatePresence, motion } from "motion/react";
 import { Avatar } from "@/registry/components/avatar/avatar";
 import { Clock, Box } from "lucide-react";
 
 export default function UserHoverCard({ children, user }) {
+  const [open, setOpen] = useState(false);
+
   if (!user) return children;
 
   const isOnline =
@@ -29,15 +32,25 @@ export default function UserHoverCard({ children, user }) {
       : "Member");
 
   return (
-    <HoverCard.Root openDelay={250} closeDelay={100}>
+    <HoverCard.Root open={open} onOpenChange={setOpen} openDelay={0} closeDelay={50}>
       <HoverCard.Trigger asChild>{children}</HoverCard.Trigger>
-      <HoverCard.Portal>
-        <HoverCard.Content
-          side="bottom"
-          align="start"
-          sideOffset={5}
-          className="z-[9999] w-[260px] bg-white dark:bg-[var(--surface-elevated,#1e1f21)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl shadow-2xl p-4 animate-in fade-in zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=closed]:zoom-out-95 text-zinc-900 dark:text-white"
-        >
+      <AnimatePresence>
+        {open && (
+          <HoverCard.Portal forceMount>
+            <HoverCard.Content
+              side="bottom"
+              align="start"
+              sideOffset={5}
+              asChild
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.05, ease: "easeOut" } }}
+                transition={{ duration: 0.15, delay: 0.08, ease: "easeOut" }}
+                style={{ transformOrigin: "var(--radix-hover-card-content-transform-origin)" }}
+                className="z-[9999] w-[260px] bg-white dark:bg-[var(--surface-elevated,#1e1f21)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl shadow-2xl p-4 text-zinc-900 dark:text-white"
+              >
           <div className="flex justify-between items-start">
             <div className="flex gap-3">
               <Avatar
@@ -89,8 +102,11 @@ export default function UserHoverCard({ children, user }) {
               <span className="ml-0.5 text-zinc-800 dark:text-[#e8e8e8]">Kriri Web Platform</span>
             </div>
           </div>
-        </HoverCard.Content>
-      </HoverCard.Portal>
+              </motion.div>
+            </HoverCard.Content>
+          </HoverCard.Portal>
+        )}
+      </AnimatePresence>
     </HoverCard.Root>
   );
 }

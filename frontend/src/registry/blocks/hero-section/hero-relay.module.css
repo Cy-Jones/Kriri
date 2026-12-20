@@ -236,7 +236,7 @@
   border: 1.5px solid color-mix(in oklch, var(--accent) 22%, transparent);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: spin 0.7s linear infinite;
+  animation: spin calc(var(--duration-medium) * 2) var(--ease-linear) infinite;
 }
 @keyframes spin {
   to {

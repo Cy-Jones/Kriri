@@ -1,17 +1,5 @@
 import { useEffect, useRef } from "react";
-
-function isInputFocused() {
-  const el = document.activeElement;
-  if (!el) return false;
-
-  const tagName = el.tagName?.toLowerCase();
-  const isInput =
-    tagName === "input" || tagName === "textarea" || tagName === "select";
-  const isContentEditable =
-    el.isContentEditable || el.getAttribute?.("contenteditable") === "true";
-
-  return isInput || isContentEditable;
-}
+import { isBlockingOverlayOpen, isInputFocused } from "./useGlobalShortcuts";
 
 export function useListShortcuts({
   items = [],
@@ -49,9 +37,11 @@ export function useListShortcuts({
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (typeof window !== "undefined" && window.location.pathname !== "/tasks" && window.location.pathname !== "/tasks/") return;
       if (e.defaultPrevented) return;
-      if (isInputFocused()) return;
+      if (typeof window !== "undefined" && localStorage.getItem("kriri-shortcuts-enabled") === "false") {
+        return;
+      }
+      if (isInputFocused() || isBlockingOverlayOpen()) return;
 
       // CRITICAL: NEVER intercept any modified keypress!
       // (e.g. Cmd+K for Command Palette, Cmd+J for Agent, Cmd+B, etc.)
@@ -80,42 +70,29 @@ export function useListShortcuts({
         return;
       }
 
-      // Actions on active item
+      // Actions on active item (only claim keys for callbacks the caller provides)
       if (activeIndex !== null && items && items[activeIndex]) {
         const activeItem = items[activeIndex];
-
-        switch (key) {
-          case "enter":
-            e.preventDefault();
-            callbacksRef.current.onOpenItem?.(activeItem);
-            return;
-          case "e":
-            e.preventDefault();
-            callbacksRef.current.onEditItem?.(activeItem);
-            return;
-          case "a":
-            e.preventDefault();
-            callbacksRef.current.onAssignItem?.(activeItem);
-            return;
-          case "s":
-            e.preventDefault();
-            callbacksRef.current.onChangeStatus?.(activeItem);
-            return;
-          case "p":
-            e.preventDefault();
-            callbacksRef.current.onChangePriority?.(activeItem);
-            return;
-          case "d":
-            e.preventDefault();
-            callbacksRef.current.onChangeDueDate?.(activeItem);
-            return;
+        const callbackMap = {
+          enter: callbacksRef.current.onOpenItem,
+          e: callbacksRef.current.onEditItem,
+          a: callbacksRef.current.onAssignItem,
+          s: callbacksRef.current.onChangeStatus,
+          p: callbacksRef.current.onChangePriority,
+          d: callbacksRef.current.onChangeDueDate,
+        };
+        const handler = callbackMap[key];
+        if (handler) {
+          e.preventDefault();
+          handler(activeItem);
+          return;
         }
       }
 
       // Create new item in active list view: 'n'
-      if (key === "n" && !e.shiftKey) {
+      if (key === "n" && !e.shiftKey && callbacksRef.current.onCreateItem) {
         e.preventDefault();
-        callbacksRef.current.onCreateItem?.();
+        callbacksRef.current.onCreateItem();
         return;
       }
     };

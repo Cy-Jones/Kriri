@@ -25,6 +25,8 @@ import { useTheme, isAppRoute, syncLandingTheme, syncDomTheme } from "./contexts
 import { Toaster } from "sileo";
 import "sileo/styles.css";
 import { trackPageView } from "./lib/posthog";
+import { ActionTooltipViewport } from "./components/ActionTooltip";
+import { KririSoundProvider } from "./lib/sound";
 
 const Landing = lazy(() => import("./pages/Landing"));
 const Login = lazy(() => import("./pages/Login"));
@@ -143,20 +145,22 @@ function App() {
   }, []);
 
   return (
-    <BrowserRouter>
-      <UserThemeSync />
-      <RouteThemeSync />
-      <RouteTelemetryTracker />
-      <Toaster
-        position="bottom-right"
-        theme={isDark ? "light" : "dark"}
-        offset={{ bottom: 20, right: 20 }}
-        options={{
-          fill: isDark ? "#141517" : "#ffffff",
-        }}
-      />
-      <Suspense fallback={<RootSuspenseFallback />}>
-      <Routes>
+    <KririSoundProvider>
+      <BrowserRouter>
+        <UserThemeSync />
+        <RouteThemeSync />
+        <RouteTelemetryTracker />
+        <Toaster
+          position="bottom-right"
+          theme={isDark ? "light" : "dark"}
+          offset={{ bottom: 20, right: 20 }}
+          options={{
+            fill: isDark ? "#141517" : "#ffffff",
+          }}
+        />
+        <ActionTooltipViewport />
+        <Suspense fallback={<RootSuspenseFallback />}>
+        <Routes>
         <Route
           path="/login/*"
           element={
@@ -322,7 +326,8 @@ function App() {
         <Route path="*" element={<NotFound />} />
       </Routes>
         </Suspense>
-    </BrowserRouter>
+      </BrowserRouter>
+    </KririSoundProvider>
   );
 }
 

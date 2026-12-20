@@ -57,9 +57,12 @@ import { Cabinet as Abacus } from "@lucasmarkes/hairline/react";
 import { useUser, useOrganization } from "@clerk/react";
 import { useSocket } from "../contexts/useSocket";
 import { useTheme } from "../contexts/ThemeContext";
+import { toast } from "../lib/toast";
+import RoleAccessNotice from "../components/RoleAccessNotice";
+import { useWorkspaceRole } from "../hooks/useWorkspaceRole";
 
 // Arc Components
-import { Button } from "../registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import { Avatar } from "../registry/components/avatar/avatar";
 
 const COLUMNS = [
@@ -127,6 +130,19 @@ const DEFAULT_VISIBLE_PROPERTIES = {
   summary: true,
 };
 
+let cachedTodayStartMs = 0;
+let cachedNextMidnightMs = 0;
+const getTodayStartMs = () => {
+  const now = Date.now();
+  if (now >= cachedNextMidnightMs) {
+    const d = new Date(now);
+    d.setHours(0, 0, 0, 0);
+    cachedTodayStartMs = d.getTime();
+    cachedNextMidnightMs = cachedTodayStartMs + 86400000;
+  }
+  return cachedTodayStartMs;
+};
+
 const areTaskPropsEqual = (prevProps, nextProps) => {
   if (prevProps.task !== nextProps.task) {
     const p = prevProps.task;
@@ -156,6 +172,7 @@ const areTaskPropsEqual = (prevProps, nextProps) => {
   if (prevProps.activePickerType !== nextProps.activePickerType) return false;
   if (prevProps.visibleProperties !== nextProps.visibleProperties) return false;
   if (prevProps.availableMembers !== nextProps.availableMembers) return false;
+  if (prevProps.canManageIssues !== nextProps.canManageIssues) return false;
   return true;
 };
 
@@ -172,6 +189,7 @@ const SortableTaskItem = memo(function SortableTaskItem({
   onUpdateTaskAssignee,
   availableMembers = [],
   visibleProperties = DEFAULT_VISIBLE_PROPERTIES,
+  canManageIssues = true,
 }) {
   const navigate = useNavigate();
   const {
@@ -181,7 +199,7 @@ const SortableTaskItem = memo(function SortableTaskItem({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: task.id, data: task });
+  } = useSortable({ id: task.id, data: task, disabled: !canManageIssues });
 
   const style = {
     transform: CSS.Translate.toString(transform),
@@ -193,11 +211,19 @@ const SortableTaskItem = memo(function SortableTaskItem({
   const isOverdue =
     task.due_date &&
     !isDone &&
-    new Date(task.due_date).getTime() < new Date().setHours(0, 0, 0, 0);
+    new Date(task.due_date).getTime() < getTodayStartMs();
 
   const formattedDue = task.due_date
     ? formatKririDate(task.due_date)
     : "No due date";
+
+  const handleCardClick = useCallback(() => {
+    if (onClick) {
+      onClick();
+    } else {
+      onTaskClick?.(task.id);
+    }
+  }, [onClick, onTaskClick, task.id]);
 
   const taskIdentifier = task.project_identifier
     ? `${task.project_identifier}-${task.id}`
@@ -220,17 +246,17 @@ const SortableTaskItem = memo(function SortableTaskItem({
       ref={setNodeRef}
       id={`task-card-${task.id}`}
       style={style}
-      {...attributes}
-      {...listeners}
-      onClick={onClick || (() => onTaskClick?.(task.id))}
+      {...(canManageIssues ? attributes : {})}
+      {...(canManageIssues ? listeners : {})}
+      onClick={handleCardClick}
       className={`group rounded-xl p-3.5 sm:p-4 flex flex-col gap-3 select-none w-full ${cardHeightClass} relative overflow-hidden ${
         isDragging
           ? "!transition-none opacity-30 border-2 border-dashed border-black/20 dark:border-white/20 bg-transparent scale-[0.98]"
           : isHighlighted
-            ? "bg-surface-hover border-border shadow-[0_12px_32px_rgba(0,0,0,0.1)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)] before:absolute before:left-0 before:top-3 before:bottom-3 before:w-[3px] before:rounded-r-full before:bg-emerald-500 cursor-grab active:cursor-grabbing transition-colors"
+            ? `bg-surface-hover border-border shadow-[0_12px_32px_rgba(0,0,0,0.1)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)] before:absolute before:left-0 before:top-3 before:bottom-3 before:w-[3px] before:rounded-r-full before:bg-emerald-500 ${canManageIssues ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} transition-colors`
             : isSelected
-              ? "bg-[#3b82f6]/10 border border-[#3b82f6]/40 shadow-sm cursor-grab active:cursor-grabbing transition-colors"
-              : "bg-white dark:bg-[#18191c] hover:bg-zinc-50 dark:hover:bg-[#1c1d21] border border-black/[0.08] dark:border-white/[0.05] shadow-xs hover:shadow-md cursor-grab active:cursor-grabbing text-zinc-900 dark:text-zinc-100 transition-colors"
+              ? `bg-[#3b82f6]/10 border border-[#3b82f6]/40 shadow-sm ${canManageIssues ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} transition-colors`
+              : `bg-white dark:bg-[#18191c] hover:bg-zinc-50 dark:hover:bg-[#1c1d21] border border-black/[0.08] dark:border-white/[0.05] shadow-xs hover:shadow-md ${canManageIssues ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} text-zinc-900 dark:text-zinc-100 transition-colors`
       }`}
     >
       {/* Top Header: Identifier, Status, Priority, Options */}
@@ -248,104 +274,122 @@ const SortableTaskItem = memo(function SortableTaskItem({
 
         <div className="flex items-center gap-1.5 -mr-1 shrink-0">
           {visibleProperties?.status !== false && (
-            <PickerWrapper
-              open={activePickerType === "status"}
-              onOpenChange={(open) => {
-                if (open) {
-                  setActivePicker({ type: "status", taskId: task.id });
-                } else {
-                  setActivePicker({ type: null, taskId: null });
-                }
-              }}
-              trigger={
-                <div>
-                  <ActionTooltip
-                    label={task.status ? `Status: ${task.status}` : "Change status"}
-                    shortcut="S"
-                  >
-                    <button
-                      type="button"
-                      className="relative text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] transition-colors flex items-center justify-center w-5 h-5 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer outline-none active:scale-95"
-                      aria-label="Change status"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActivePicker({ type: "status", taskId: task.id });
-                      }}
-                    >
-                      {getStatusIcon(task.status || "Todo")}
-                    </button>
-                  </ActionTooltip>
-                </div>
-              }
-            >
-              <StatusPicker
-                value={task.status || "Todo"}
-                onChange={(val) => {
-                  onUpdateTaskProperty?.(task.id, "status", val);
-                  setActivePicker({ type: null, taskId: null });
+            canManageIssues ? (
+              <PickerWrapper
+                open={activePickerType === "status"}
+                onOpenChange={(open) => {
+                  if (open) {
+                    setActivePicker({ type: "status", taskId: task.id });
+                  } else {
+                    setActivePicker({ type: null, taskId: null });
+                  }
                 }}
-                onClose={() => setActivePicker({ type: null, taskId: null })}
-              />
-            </PickerWrapper>
+                trigger={
+                  <div>
+                    <ActionTooltip
+                      label={task.status ? `Status: ${task.status}` : "Change status"}
+                      shortcut="S"
+                    >
+                      <button
+                        type="button"
+                        className="relative text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] transition-colors flex items-center justify-center w-5 h-5 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer outline-none active:scale-95"
+                        aria-label="Change status"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActivePicker({ type: "status", taskId: task.id });
+                        }}
+                      >
+                        {getStatusIcon(task.status || "Todo")}
+                      </button>
+                    </ActionTooltip>
+                  </div>
+                }
+              >
+                <StatusPicker
+                  value={task.status || "Todo"}
+                  onChange={(val) => {
+                    onUpdateTaskProperty?.(task.id, "status", val);
+                    setActivePicker({ type: null, taskId: null });
+                  }}
+                  onClose={() => setActivePicker({ type: null, taskId: null })}
+                />
+              </PickerWrapper>
+            ) : (
+              <ActionTooltip label={`Status: ${task.status || "Todo"} (Read-only)`}>
+                <span className="relative text-zinc-500 dark:text-[#8a8f98] flex items-center justify-center w-5 h-5 rounded cursor-default">
+                  {getStatusIcon(task.status || "Todo")}
+                </span>
+              </ActionTooltip>
+            )
           )}
 
           {visibleProperties?.priority !== false && (
-            <PickerWrapper
-              open={activePickerType === "priority"}
-              onOpenChange={(open) => {
-                if (open) {
-                  setActivePicker({ type: "priority", taskId: task.id });
-                } else {
-                  setActivePicker({ type: null, taskId: null });
-                }
-              }}
-              trigger={
-                <div>
-                  <ActionTooltip
-                    label={task.priority ? `Priority: ${task.priority}` : "Change priority"}
-                    shortcut="P"
-                  >
-                    <button
-                      type="button"
-                      className="relative text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] transition-colors flex items-center justify-center w-5 h-5 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer outline-none active:scale-95"
-                      aria-label="Change priority"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActivePicker({ type: "priority", taskId: task.id });
-                      }}
-                    >
-                      {getPriorityIcon(task.priority || "No priority")}
-                    </button>
-                  </ActionTooltip>
-                </div>
-              }
-            >
-              <PriorityPicker
-                value={task.priority || "No priority"}
-                onChange={(val) => {
-                  onUpdateTaskProperty?.(task.id, "priority", val);
-                  setActivePicker({ type: null, taskId: null });
+            canManageIssues ? (
+              <PickerWrapper
+                open={activePickerType === "priority"}
+                onOpenChange={(open) => {
+                  if (open) {
+                    setActivePicker({ type: "priority", taskId: task.id });
+                  } else {
+                    setActivePicker({ type: null, taskId: null });
+                  }
                 }}
-                onClose={() => setActivePicker({ type: null, taskId: null })}
-              />
-            </PickerWrapper>
+                trigger={
+                  <div>
+                    <ActionTooltip
+                      label={task.priority ? `Priority: ${task.priority}` : "Change priority"}
+                      shortcut="P"
+                    >
+                      <button
+                        type="button"
+                        className="relative text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] transition-colors flex items-center justify-center w-5 h-5 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer outline-none active:scale-95"
+                        aria-label="Change priority"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActivePicker({ type: "priority", taskId: task.id });
+                        }}
+                      >
+                        {getPriorityIcon(task.priority || "No priority")}
+                      </button>
+                    </ActionTooltip>
+                  </div>
+                }
+              >
+                <PriorityPicker
+                  value={task.priority || "No priority"}
+                  onChange={(val) => {
+                    onUpdateTaskProperty?.(task.id, "priority", val);
+                    setActivePicker({ type: null, taskId: null });
+                  }}
+                  onClose={() => setActivePicker({ type: null, taskId: null })}
+                />
+              </PickerWrapper>
+            ) : (
+              <ActionTooltip label={`Priority: ${task.priority || "No priority"} (Read-only)`}>
+                <span className="relative text-zinc-500 dark:text-[#8a8f98] flex items-center justify-center w-5 h-5 rounded cursor-default">
+                  {getPriorityIcon(task.priority || "No priority")}
+                </span>
+              </ActionTooltip>
+            )
           )}
 
-          <ActionTooltip label="Task actions">
-            <button
-              type="button"
-              className="text-zinc-400 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] opacity-60 group-hover:opacity-100 transition-opacity flex items-center justify-center h-5 w-5 rounded-md hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer outline-none ml-0.5 active:scale-95"
-              aria-label="Task options"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-              }}
-            >
-              <MoreHorizontal size={13} />
-            </button>
-          </ActionTooltip>
+          {canManageIssues && (
+            <ActionTooltip label="Task actions">
+              <button
+                type="button"
+                className="text-zinc-400 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] opacity-60 group-hover:opacity-100 transition-opacity flex items-center justify-center h-5 w-5 rounded-md hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer outline-none ml-0.5 active:scale-95"
+                aria-label="Task options"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                }}
+              >
+                <MoreHorizontal size={13} />
+              </button>
+            </ActionTooltip>
+          )}
         </div>
       </div>
 
@@ -381,7 +425,7 @@ const SortableTaskItem = memo(function SortableTaskItem({
           aria-hidden="true"
         >
           <div
-            className={`h-full rounded-full transition-all duration-300 ${progressColor}`}
+            className={`h-full rounded-full transition-[width] duration-250 ${progressColor}`}
             style={{ width: `${progressPct}%` }}
           />
         </div>
@@ -391,54 +435,72 @@ const SortableTaskItem = memo(function SortableTaskItem({
       {(visibleProperties?.dueDate !== false || (visibleProperties?.project !== false && (task.project_name || task.project_identifier)) || (task.blocked_by_count > 0 && !isDone)) && (
         <div className="flex items-center gap-x-3 text-[12px] text-zinc-600 dark:text-[#8a8f98] overflow-hidden whitespace-nowrap h-[20px] shrink-0">
           {visibleProperties?.dueDate !== false && (
-            <PickerWrapper
-              open={activePickerType === "dueDate"}
-              onOpenChange={(open) => {
-                if (open) {
-                  setActivePicker({ type: "dueDate", taskId: task.id });
-                } else {
-                  setActivePicker({ type: null, taskId: null });
-                }
-              }}
-              trigger={
-                <span>
-                  <ActionTooltip label={isOverdue ? "Overdue - click to reschedule" : "Change due date"} shortcut="D">
-                    <span
-                      className={`inline-flex items-center gap-1.5 font-medium rounded px-1.5 py-0.5 -ml-1 cursor-pointer hover:bg-black/[0.06] dark:hover:bg-white/[0.08] hover:text-zinc-900 dark:hover:text-white active:scale-95 transition-all ${
-                        isOverdue
-                          ? "text-rose-600 dark:text-rose-400 font-semibold"
-                          : "text-zinc-500 dark:text-[#8a8f98]"
-                      }`}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActivePicker({ type: "dueDate", taskId: task.id });
-                      }}
-                    >
-                      <Clock
-                        size={12}
-                        className={isOverdue ? "text-rose-500 shrink-0" : "text-[#5e636e] shrink-0"}
-                      />
-                      <span>{isOverdue ? `${formattedDue} (Overdue)` : formattedDue}</span>
-                    </span>
-                  </ActionTooltip>
-                </span>
-              }
-            >
-              <DatePicker
-                value={task.due_date}
-                onChange={(date) => {
-                  onUpdateTaskProperty?.(
-                    task.id,
-                    "due_date",
-                    date ? (date instanceof Date ? date.toISOString() : date) : null
-                  );
-                  setActivePicker({ type: null, taskId: null });
+            canManageIssues ? (
+              <PickerWrapper
+                open={activePickerType === "dueDate"}
+                onOpenChange={(open) => {
+                  if (open) {
+                    setActivePicker({ type: "dueDate", taskId: task.id });
+                  } else {
+                    setActivePicker({ type: null, taskId: null });
+                  }
                 }}
-                onClose={() => setActivePicker({ type: null, taskId: null })}
-                placeholder="Due date"
-              />
-            </PickerWrapper>
+                trigger={
+                  <span>
+                    <ActionTooltip label={isOverdue ? "Overdue - click to reschedule" : "Change due date"} shortcut="D">
+                      <span
+                        className={`inline-flex items-center gap-1.5 font-medium rounded px-1.5 py-0.5 -ml-1 cursor-pointer hover:bg-black/[0.06] dark:hover:bg-white/[0.08] hover:text-zinc-900 dark:hover:text-white active:scale-95 transition-colors ${
+                          isOverdue
+                            ? "text-rose-600 dark:text-rose-400 font-semibold"
+                            : "text-zinc-500 dark:text-[#8a8f98]"
+                        }`}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActivePicker({ type: "dueDate", taskId: task.id });
+                        }}
+                      >
+                        <Clock
+                          size={12}
+                          className={isOverdue ? "text-rose-500 shrink-0" : "text-[#5e636e] shrink-0"}
+                        />
+                        <span>{isOverdue ? `${formattedDue} (Overdue)` : formattedDue}</span>
+                      </span>
+                    </ActionTooltip>
+                  </span>
+                }
+              >
+                <DatePicker
+                  value={task.due_date}
+                  onChange={(date) => {
+                    onUpdateTaskProperty?.(
+                      task.id,
+                      "due_date",
+                      date ? (date instanceof Date ? date.toISOString() : date) : null
+                    );
+                    setActivePicker({ type: null, taskId: null });
+                  }}
+                  onClose={() => setActivePicker({ type: null, taskId: null })}
+                  placeholder="Due date"
+                />
+              </PickerWrapper>
+            ) : (
+              <ActionTooltip label={task.due_date ? `Due: ${formattedDue} (Read-only)` : "No due date (Read-only)"}>
+                <span
+                  className={`inline-flex items-center gap-1.5 font-medium rounded px-1.5 py-0.5 -ml-1 cursor-default ${
+                    isOverdue
+                      ? "text-rose-600 dark:text-rose-400 font-semibold"
+                      : "text-zinc-500 dark:text-[#8a8f98]"
+                  }`}
+                >
+                  <Clock
+                    size={12}
+                    className={isOverdue ? "text-rose-500 shrink-0" : "text-[#5e636e] shrink-0"}
+                  />
+                  <span>{isOverdue ? `${formattedDue} (Overdue)` : formattedDue}</span>
+                </span>
+              </ActionTooltip>
+            )
           )}
 
           {visibleProperties?.project !== false && (task.project_name || task.project_identifier) && (
@@ -462,7 +524,7 @@ const SortableTaskItem = memo(function SortableTaskItem({
           {task.blocked_by_count > 0 && !isDone && (
             <ActionTooltip label={`Blocked by ${task.blocked_by_count} incomplete task(s)`}>
               <span
-                className="inline-flex items-center gap-1.5 h-5 px-2 rounded-full text-[11px] font-medium leading-none text-amber-700 dark:text-amber-400 bg-amber-500/10 dark:bg-amber-400/[0.1] border border-amber-500/25 dark:border-amber-400/25 hover:bg-amber-500/20 dark:hover:bg-amber-400/[0.18] transition-all cursor-pointer shrink-0 select-none"
+                className="inline-flex items-center gap-1.5 h-5 px-2 rounded-full text-[11px] font-medium leading-none text-amber-700 dark:text-amber-400 bg-amber-500/10 dark:bg-amber-400/[0.1] border border-amber-500/25 dark:border-amber-400/25 hover:bg-amber-500/20 dark:hover:bg-amber-400/[0.18] transition-colors cursor-pointer shrink-0 select-none"
               >
                 <AlertCircle size={11} strokeWidth={2.2} className="shrink-0 text-amber-600 dark:text-amber-400" />
                 <span>Blocked</span>
@@ -477,78 +539,110 @@ const SortableTaskItem = memo(function SortableTaskItem({
         <div className="flex items-center justify-between pt-2.5 border-t border-black/[0.06] dark:border-white/[0.04] text-[12.5px] text-zinc-600 dark:text-[#8a8f98] min-w-0 mt-auto shrink-0">
           {visibleProperties?.assignee !== false ? (
             <div className="relative min-w-0">
-              <PickerWrapper
-                open={activePickerType === "assignee"}
-                onOpenChange={(open) => {
-                  if (open) {
-                    setActivePicker({ type: "assignee", taskId: task.id });
-                  } else {
-                    setActivePicker({ type: null, taskId: null });
+              {canManageIssues ? (
+                <PickerWrapper
+                  open={activePickerType === "assignee"}
+                  onOpenChange={(open) => {
+                    if (open) {
+                      setActivePicker({ type: "assignee", taskId: task.id });
+                    } else {
+                      setActivePicker({ type: null, taskId: null });
+                    }
+                  }}
+                  trigger={
+                    <div>
+                      <ActionTooltip label={task.assignee_name ? `Assigned to ${task.assignee_name}` : "Assign task"} shortcut="A">
+                        <div
+                          className="flex items-center gap-2 px-1 py-0.5 -ml-1 rounded-md transition-colors w-fit cursor-pointer hover:bg-black/[0.06] dark:hover:bg-white/[0.08] hover:text-zinc-900 dark:hover:text-[#e8e8e8] active:scale-95"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActivePicker({ type: "assignee", taskId: task.id });
+                          }}
+                        >
+                          {task.assignee_name ? (
+                            <>
+                              <div
+                                className={`flex items-center justify-center w-5 h-5 rounded-full text-[9px] font-bold text-white uppercase overflow-hidden shrink-0 ${getAvatarColor(task.assignee_name, task.assignee_email)}`}
+                              >
+                                {assigneeAvatarUrl ? (
+                                  <img
+                                   src={assigneeAvatarUrl}
+                                   alt={task.assignee_name}
+                                   className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  getInitial(task.assignee_name, task.assignee_email)
+                                )}
+                              </div>
+                              <span className="text-[13px] text-zinc-600 dark:text-[#8a8f98] truncate max-w-[150px]">
+                                {task.assignee_name}
+                              </span>
+                            </>
+                          ) : (
+                            <div className="flex items-center gap-1.5 text-zinc-400 dark:text-[#8a8f98]">
+                              <div className="flex items-center justify-center w-[18px] h-[18px] rounded-[4px] border border-zinc-400/60 dark:border-white/20 bg-transparent">
+                                <User size={10} />
+                              </div>
+                              <span className="text-[12px]">Unassigned</span>
+                            </div>
+                          )}
+                        </div>
+                      </ActionTooltip>
+                    </div>
                   }
-                }}
-                trigger={
-                  <div>
-                    <ActionTooltip label={task.assignee_name ? `Assigned to ${task.assignee_name}` : "Assign task"} shortcut="A">
+                >
+                  <LeadPicker
+                    value={
+                      task.assignee_id
+                        ? {
+                            id: task.assignee_id,
+                            name: task.assignee_name,
+                            email: task.assignee_email,
+                            username: task.assignee_username,
+                            avatar_url: assigneeAvatarUrl,
+                          }
+                        : null
+                    }
+                    availableMembers={availableMembers}
+                    onChange={(member) => {
+                      onUpdateTaskAssignee?.(task.id, member);
+                      setActivePicker({ type: null, taskId: null });
+                    }}
+                    onClose={() => setActivePicker({ type: null, taskId: null })}
+                  />
+                </PickerWrapper>
+              ) : (
+                <div className="flex items-center gap-2 px-1 py-0.5 -ml-1 rounded-md w-fit cursor-default">
+                  {task.assignee_name ? (
+                    <>
                       <div
-                        className="flex items-center gap-2 px-1 py-0.5 -ml-1 rounded-md transition-all w-fit cursor-pointer hover:bg-black/[0.06] dark:hover:bg-white/[0.08] hover:text-zinc-900 dark:hover:text-[#e8e8e8] active:scale-95"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActivePicker({ type: "assignee", taskId: task.id });
-                        }}
+                        className={`flex items-center justify-center w-5 h-5 rounded-full text-[9px] font-bold text-white uppercase overflow-hidden shrink-0 ${getAvatarColor(task.assignee_name, task.assignee_email)}`}
                       >
-                        {task.assignee_name ? (
-                          <>
-                            <div
-                              className={`flex items-center justify-center w-5 h-5 rounded-full text-[9px] font-bold text-white uppercase overflow-hidden shrink-0 ${getAvatarColor(task.assignee_name, task.assignee_email)}`}
-                            >
-                              {assigneeAvatarUrl ? (
-                                <img
-                                 src={assigneeAvatarUrl}
-                                 alt={task.assignee_name}
-                                 className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                getInitial(task.assignee_name, task.assignee_email)
-                              )}
-                            </div>
-                            <span className="text-[13px] text-zinc-600 dark:text-[#8a8f98] truncate max-w-[150px]">
-                              {task.assignee_name}
-                            </span>
-                          </>
+                        {assigneeAvatarUrl ? (
+                          <img
+                            src={assigneeAvatarUrl}
+                            alt={task.assignee_name}
+                            className="w-full h-full object-cover"
+                          />
                         ) : (
-                          <div className="flex items-center gap-1.5 text-zinc-400 dark:text-[#8a8f98]">
-                            <div className="flex items-center justify-center w-[18px] h-[18px] rounded-[4px] border border-zinc-400/60 dark:border-white/20 bg-transparent">
-                              <User size={10} />
-                            </div>
-                            <span className="text-[12px]">Unassigned</span>
-                          </div>
+                          getInitial(task.assignee_name, task.assignee_email)
                         )}
                       </div>
-                    </ActionTooltip>
-                  </div>
-                }
-              >
-                <LeadPicker
-                  value={
-                    task.assignee_id
-                      ? {
-                          id: task.assignee_id,
-                          name: task.assignee_name,
-                          email: task.assignee_email,
-                          username: task.assignee_username,
-                          avatar_url: assigneeAvatarUrl,
-                        }
-                      : null
-                  }
-                  availableMembers={availableMembers}
-                  onChange={(member) => {
-                    onUpdateTaskAssignee?.(task.id, member);
-                    setActivePicker({ type: null, taskId: null });
-                  }}
-                  onClose={() => setActivePicker({ type: null, taskId: null })}
-                />
-              </PickerWrapper>
+                      <span className="text-[13px] text-zinc-600 dark:text-[#8a8f98] truncate max-w-[150px]">
+                        {task.assignee_name}
+                      </span>
+                    </>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-zinc-400 dark:text-[#8a8f98]">
+                      <div className="flex items-center justify-center w-[18px] h-[18px] rounded-[4px] border border-zinc-400/60 dark:border-white/20 bg-transparent">
+                        <User size={10} />
+                      </div>
+                      <span className="text-[12px]">Unassigned</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div />
@@ -570,7 +664,7 @@ function TaskCardPreview({ task, visibleProperties = DEFAULT_VISIBLE_PROPERTIES 
   const isOverdue =
     task.due_date &&
     !isDone &&
-    new Date(task.due_date).getTime() < new Date().setHours(0, 0, 0, 0);
+    new Date(task.due_date).getTime() < getTodayStartMs();
 
   const formattedDue = task.due_date
     ? formatKririDate(task.due_date)
@@ -745,8 +839,9 @@ const HiddenTaskColumnCard = memo(function HiddenTaskColumnCard({
   col,
   count,
   onCreateTask,
+  canManageIssues = true,
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id: col.id });
+  const { setNodeRef, isOver } = useDroppable({ id: col.id, disabled: !canManageIssues });
 
   return (
     <div
@@ -767,17 +862,19 @@ const HiddenTaskColumnCard = memo(function HiddenTaskColumnCard({
         <span className="text-zinc-600 dark:text-[#8a8f98] text-[11px] font-medium px-1.5 py-0.5 bg-black/[0.04] dark:bg-white/[0.04] rounded-md">
           {count}
         </span>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onCreateTask(col.id);
-          }}
-          className="h-6 w-6 flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] rounded hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
-          title={`New ${col.label || col.id} task`}
-        >
-          <Plus size={12} />
-        </button>
+        {canManageIssues && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onCreateTask(col.id);
+            }}
+            className="h-6 w-6 flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] rounded hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+            title={`New ${col.label || col.id} task`}
+          >
+            <Plus size={12} />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -792,6 +889,7 @@ const areColumnPropsEqual = (prevProps, nextProps) => {
   if (prevProps.showColumnBackgrounds !== nextProps.showColumnBackgrounds) return false;
   if (prevProps.visibleProperties !== nextProps.visibleProperties) return false;
   if (prevProps.availableMembers !== nextProps.availableMembers) return false;
+  if (prevProps.canManageIssues !== nextProps.canManageIssues) return false;
   const prevPickerActive = prevProps.activePicker?.taskId
     ? prevProps.tasks.some((t) => t.id === prevProps.activePicker.taskId)
     : false;
@@ -817,16 +915,17 @@ const KanbanColumn = memo(function KanbanColumn({
   onUpdateTaskAssignee,
   availableMembers = [],
   visibleProperties,
+  canManageIssues = true,
 }) {
-  const { setNodeRef } = useDroppable({ id: col.id });
+  const { setNodeRef } = useDroppable({ id: col.id, disabled: !canManageIssues });
 
-  const [renderLimit, setRenderLimit] = useState(25);
+  const [renderLimit, setRenderLimit] = useState(12);
 
   useEffect(() => {
-    if (tasks.length <= 25) {
+    if (tasks.length <= 12) {
       setRenderLimit(tasks.length);
     } else {
-      setRenderLimit((prev) => Math.min(Math.max(prev, 25), tasks.length));
+      setRenderLimit((prev) => Math.min(Math.max(prev, 12), tasks.length));
     }
   }, [tasks.length]);
 
@@ -877,14 +976,16 @@ const KanbanColumn = memo(function KanbanColumn({
           </span>
         </div>
 
-        <button
-          type="button"
-          className="w-6 h-6 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
-          onClick={() => onCreateTask(col.id)}
-          aria-label={`Add task to ${col.label}`}
-        >
-          <Plus size={13} strokeWidth={2} />
-        </button>
+        {canManageIssues && (
+          <button
+            type="button"
+            className="w-6 h-6 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+            onClick={() => onCreateTask(col.id)}
+            aria-label={`Add task to ${col.label}`}
+          >
+            <Plus size={13} strokeWidth={2} />
+          </button>
+        )}
       </div>
 
       {/* Droppable Task List */}
@@ -912,12 +1013,13 @@ const KanbanColumn = memo(function KanbanColumn({
               onUpdateTaskAssignee={onUpdateTaskAssignee}
               availableMembers={availableMembers}
               visibleProperties={visibleProperties}
+              canManageIssues={canManageIssues}
             />
           ))}
         </SortableContext>
         {tasks.length === 0 && (
           <div className="flex-1 flex items-center justify-center border border-dashed border-black/10 dark:border-white/10 rounded-xl min-h-[140px] text-[12px] font-medium text-zinc-400 dark:text-[#8a8f98]">
-            Drop a task here
+            {canManageIssues ? "Drop a task here" : "No issues"}
           </div>
         )}
       </div>
@@ -938,7 +1040,17 @@ export default memo(function Kanban({
   onUpdateTaskProperty: propOnUpdateTaskProperty,
   onUpdateTaskAssignee: propOnUpdateTaskAssignee,
   visibleProperties: propVisibleProperties,
+  canManageIssues: propCanManageIssues,
+  workspaceRole: propWorkspaceRole,
 }) {
+  const {
+    role: hookRole,
+    isGuest,
+    canManageIssues: hookCanManageIssues,
+    canViewTeam,
+  } = useWorkspaceRole();
+  const canManageIssues = propCanManageIssues !== undefined ? propCanManageIssues : hookCanManageIssues;
+  const workspaceRole = propWorkspaceRole || hookRole;
   const navigate = useNavigate();
   const visibleProperties = useMemo(() => {
     if (propVisibleProperties) {
@@ -958,18 +1070,28 @@ export default memo(function Kanban({
     } catch {}
     return DEFAULT_VISIBLE_PROPERTIES;
   }, [propVisibleProperties]);
-  const [activePicker, setActivePicker] = useState({ type: null, taskId: null });
-  const [internalMembers, setInternalMembers] = useState([]);
-  const isAuditMock = typeof window !== "undefined" && import.meta.env.DEV && (window.__AUDIT_MOCK_AUTH__ || window.localStorage?.getItem("audit_mock_auth") === "true");
   const { user } = useUser();
   const { organization } = useOrganization();
+  const [activePicker, setActivePicker] = useState({ type: null, taskId: null });
+  const [internalMembers, setInternalMembers] = useState(() => {
+    if (!propAvailableMembers && organization?.id) {
+      const cached = api.getCached(`/workspaces/${organization.id}/members`);
+      if (Array.isArray(cached) && cached.length > 0) return cached;
+    }
+    return [];
+  });
+  const isAuditMock = typeof window !== "undefined" && import.meta.env.DEV && (window.__AUDIT_MOCK_AUTH__ || window.localStorage?.getItem("audit_mock_auth") === "true");
 
   useEffect(() => {
     if (propAvailableMembers && propAvailableMembers.length > 0) return;
+    if (!canViewTeam && organization?.id) {
+      setInternalMembers([]);
+      return;
+    }
     if (organization?.id) {
       const cached = api.getCached(`/workspaces/${organization.id}/members`);
       if (Array.isArray(cached) && cached.length > 0) {
-        setInternalMembers(cached);
+        setInternalMembers((prev) => (prev === cached ? prev : cached));
         return;
       }
       api
@@ -1053,12 +1175,12 @@ export default memo(function Kanban({
 
   const tasks = isControlled ? propTasks : internalTasks;
 
-  const updateTasks = (updater) => {
+  const updateTasks = useCallback((updater) => {
     if (propSetTasks) {
       propSetTasks(updater);
     }
     setInternalTasks(updater);
-  };
+  }, [propSetTasks]);
 
   useEffect(() => {
     if (isControlled) return;
@@ -1103,13 +1225,13 @@ export default memo(function Kanban({
     if (taskIdParam) {
       const parsedId = Number(taskIdParam) || taskIdParam;
       setHighlightedTaskId(parsedId);
-      if (searchParams.get("modal") === "true" || location.state?.openModal) {
+      if (!embedded && (searchParams.get("modal") === "true" || location.state?.openModal)) {
         startTransition(() => {
           setSelectedTaskId(parsedId);
         });
       }
     }
-  }, [location.search, location.state]);
+  }, [embedded, location.search, location.state]);
 
   useEffect(() => {
     if (!loading && highlightedTaskId) {
@@ -1244,6 +1366,7 @@ export default memo(function Kanban({
   );
 
   const handleDragStart = (event) => {
+    if (!canManageIssues) return;
     const { active } = event;
     const task = tasks.find((t) => t.id === active.id);
     setActiveTask(task || null);
@@ -1253,7 +1376,7 @@ export default memo(function Kanban({
     const { active, over } = event;
     setActiveTask(null);
 
-    if (!over) return;
+    if (!canManageIssues || !over) return;
 
     const activeId = active.id;
     const overId = over.id;
@@ -1267,6 +1390,7 @@ export default memo(function Kanban({
 
     // If reordering within the same column
     if (activeId !== overId && overTaskData && activeTaskData.status === overTaskData.status) {
+      playUiSound("drop");
       updateTasks((prev) => {
         const activeIndex = prev.findIndex((t) => t.id === activeId);
         const overIndex = prev.findIndex((t) => t.id === overId);
@@ -1280,10 +1404,11 @@ export default memo(function Kanban({
 
     // Persist final status to backend and cache if moved to different status/column
     if (activeTaskData.status !== targetStatus) {
+      const prevTasksSnapshot = tasks;
       if (targetStatus === "Done") {
         playUiSound("success");
       } else {
-        playUiSound("toggle");
+        playUiSound("drop");
       }
       updateTasks((prev) => {
         const activeIndex = prev.findIndex((t) => t.id === activeId);
@@ -1312,7 +1437,11 @@ export default memo(function Kanban({
         saveBoardTasksCache(reordered);
         return reordered;
       });
-      api.put(`/tasks/${activeId}`, { status: targetStatus }).catch(console.error);
+      api.put(`/tasks/${activeId}`, { status: targetStatus }).catch((err) => {
+        updateTasks(prevTasksSnapshot);
+        saveBoardTasksCache(prevTasksSnapshot);
+        toast.error(err?.message || "Failed to update task status");
+      });
     }
   };
 
@@ -1390,6 +1519,11 @@ export default memo(function Kanban({
     if (propOnUpdateTaskProperty) {
       return propOnUpdateTaskProperty(taskId, property, value);
     }
+    if (!canManageIssues) {
+      toast.error("Read-only access: Viewers and Guests cannot edit issues");
+      return;
+    }
+    const prevTask = tasks.find((t) => String(t.id) === String(taskId));
     if (property === "status" && (value === "Done" || value === "Completed")) {
       playUiSound("success");
     } else {
@@ -1404,15 +1538,25 @@ export default memo(function Kanban({
         prev.map((t) => (t.id === taskId ? { ...t, ...updated } : t))
       );
     } catch (err) {
-      console.error(`Failed to update task ${property}:`, err);
+      if (prevTask) {
+        updateTasks((prev) =>
+          prev.map((t) => (t.id === taskId ? prevTask : t))
+        );
+      }
+      toast.error(err?.message || `Failed to update task ${property}`);
     }
-  }, [propOnUpdateTaskProperty]);
+  }, [propOnUpdateTaskProperty, canManageIssues, tasks, updateTasks]);
 
   const handleUpdateTaskAssignee = useCallback(async (taskId, member) => {
     setActivePicker({ type: null, taskId: null });
     if (propOnUpdateTaskAssignee) {
       return propOnUpdateTaskAssignee(taskId, member);
     }
+    if (!canManageIssues) {
+      toast.error("Read-only access: Viewers and Guests cannot reassign issues");
+      return;
+    }
+    const prevTask = tasks.find((t) => String(t.id) === String(taskId));
     playUiSound("toggle");
     const patch = {
       assignee_id: member ? member.id : null,
@@ -1431,9 +1575,14 @@ export default memo(function Kanban({
         prev.map((t) => (t.id === taskId ? { ...t, ...updated } : t))
       );
     } catch (err) {
-      console.error("Failed to update task assignee:", err);
+      if (prevTask) {
+        updateTasks((prev) =>
+          prev.map((t) => (t.id === taskId ? prevTask : t))
+        );
+      }
+      toast.error(err?.message || "Failed to update task assignee");
     }
-  }, [propOnUpdateTaskAssignee]);
+  }, [propOnUpdateTaskAssignee, canManageIssues, tasks, updateTasks]);
 
   const handleTaskClick = useCallback((id) => {
     if (onSelectTask) {
@@ -1444,9 +1593,10 @@ export default memo(function Kanban({
   }, [onSelectTask, navigate]);
 
   const handleCreateTask = useCallback((status) => {
+    if (!canManageIssues) return;
     setCreateModalStatus(status);
     setIsCreateModalOpen(true);
-  }, []);
+  }, [canManageIssues]);
 
   const renderColumn = (col, colIndex) => {
     const columnTasks = tasksByColumn[col.id] || [];
@@ -1463,11 +1613,12 @@ export default memo(function Kanban({
         onTaskClick={handleTaskClick}
         onCreateTask={handleCreateTask}
         activePicker={activePicker}
-        setActivePicker={setActivePicker}
+        setActivePicker={canManageIssues ? setActivePicker : () => {}}
         onUpdateTaskProperty={handleUpdateTaskProperty}
         onUpdateTaskAssignee={handleUpdateTaskAssignee}
         availableMembers={availableMembers}
         visibleProperties={visibleProperties}
+        canManageIssues={canManageIssues}
       />
     );
   };
@@ -1497,21 +1648,31 @@ export default memo(function Kanban({
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setCreateModalStatus("Todo");
-                setIsCreateModalOpen(true);
-              }}
-              className="h-[28px] px-3 text-[12px] font-medium rounded-full gap-1.5 shadow-xs active:scale-[0.98] transition-all"
-            >
-              <Plus size={13} strokeWidth={2.2} />
-              New Task
-            </Button>
-          </div>
+          {canManageIssues && (
+            <div className="flex items-center gap-2.5 shrink-0">
+              <Button
+                variant="primary"
+                size="small"
+                onClick={() => {
+                  setCreateModalStatus("Todo");
+                  setIsCreateModalOpen(true);
+                }}
+                className="h-[28px] px-3 text-[12px] rounded-full"
+              >
+                <Plus size={13} strokeWidth={2.2} />
+                New Task
+              </Button>
+            </div>
+          )}
         </div>
+      )}
+
+      {!embedded && organization && !canManageIssues && (
+        <RoleAccessNotice
+          role={workspaceRole}
+          variant="banner"
+          className="mb-3 shrink-0"
+        />
       )}
 
       {/* Empty State vs Kanban Board */}
@@ -1527,35 +1688,43 @@ export default memo(function Kanban({
 
           <div className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold text-foreground tracking-tight">
-              Create your first board item
+              {canManageIssues
+                ? "Create your first board item"
+                : isGuest
+                  ? "No assigned or shared issues"
+                  : "No board items yet"}
             </h2>
             <p className="text-[14px] text-text-muted leading-relaxed">
-              Boards give you a visual overview of your tasks. Create your first
-              issue to see it organized by status.
+              {canManageIssues
+                ? "Boards give you a visual overview of your tasks. Create your first issue to see it organized by status."
+                : isGuest
+                  ? "Issues assigned to or reported by you, or inside shared projects, will appear here in read-only mode."
+                  : "Issues created by workspace contributors will appear here for you to inspect."}
             </p>
           </div>
 
-          <div className="flex items-center gap-3 mt-4">
-            <Button
-              variant="primary"
-              size="md"
-              onClick={() => {
-                setCreateModalStatus("Todo");
-                setIsCreateModalOpen(true);
-              }}
-              className="gap-2"
-            >
-              <Plus size={14} />
-              New Task
-            </Button>
-          </div>
+          {canManageIssues && (
+            <div className="flex items-center gap-3 mt-4">
+              <Button
+                variant="primary"
+                size="medium"
+                onClick={() => {
+                  setCreateModalStatus("Todo");
+                  setIsCreateModalOpen(true);
+                }}
+              >
+                <Plus size={14} />
+                New Task
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
         <>
           {/* Toolbar: Fluid Filter Switcher & Tasks Count (only when not embedded) */}
           {!embedded && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 mb-3.5 shrink-0">
-              <div className="w-full sm:w-fit grid grid-cols-4 sm:flex items-center p-1 rounded-full bg-surface border border-border backdrop-blur-sm relative">
+              <div className="w-full sm:w-fit grid grid-cols-4 sm:flex items-center p-1 rounded-full bg-surface border border-border relative">
                 {filterOptions.map((opt) => {
                   const isActive = activeFilter === opt.value;
                   return (
@@ -1641,6 +1810,7 @@ export default memo(function Kanban({
                           col={col}
                           count={count}
                           onCreateTask={handleCreateTask}
+                          canManageIssues={canManageIssues}
                         />
                       );
                     })}
@@ -1662,36 +1832,40 @@ export default memo(function Kanban({
       </>
     )}
 
-      <TaskDetailsModal
-        isOpen={!!selectedTaskId}
-        onClose={() => {
-          setSelectedTaskId(null);
-        }}
-        taskId={selectedTaskId}
-        onTaskUpdated={(updatedTask) => {
-          updateTasks((prev) => {
-            const updated = prev.map((t) =>
-              t.id === updatedTask.id ? { ...t, ...updatedTask } : t,
-            );
-            saveBoardTasksCache(updated);
-            return updated;
-          });
-        }}
-      />
-      <CreateTaskModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        initialStatus={createModalStatus}
-        onTaskCreated={(newTask) => {
-          updateTasks((prev) => {
-            if (prev.some((t) => t.id === newTask.id)) return prev;
-            const updated = [newTask, ...prev];
-            saveBoardTasksCache(updated);
-            return updated;
-          });
-          setIsCreateModalOpen(false);
-        }}
-      />
+      {!embedded && (
+        <TaskDetailsModal
+          isOpen={!!selectedTaskId}
+          onClose={() => {
+            setSelectedTaskId(null);
+          }}
+          taskId={selectedTaskId}
+          onTaskUpdated={(updatedTask) => {
+            updateTasks((prev) => {
+              const updated = prev.map((t) =>
+                t.id === updatedTask.id ? { ...t, ...updatedTask } : t,
+              );
+              saveBoardTasksCache(updated);
+              return updated;
+            });
+          }}
+        />
+      )}
+      {canManageIssues && (
+        <CreateTaskModal
+          isOpen={isCreateModalOpen}
+          onClose={() => setIsCreateModalOpen(false)}
+          initialStatus={createModalStatus}
+          onTaskCreated={(newTask) => {
+            updateTasks((prev) => {
+              if (prev.some((t) => t.id === newTask.id)) return prev;
+              const updated = [newTask, ...prev];
+              saveBoardTasksCache(updated);
+              return updated;
+            });
+            setIsCreateModalOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 });

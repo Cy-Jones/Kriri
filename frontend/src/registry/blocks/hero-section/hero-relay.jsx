@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { Check, Database, Minus, Split } from "lucide-react";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import { motionTokens } from "@/registry/motion-tokens";
 import { ActionLink } from "./hero-content";
 
@@ -271,7 +271,7 @@ export function HeroRelay({
                 />
                 on-invoice-paid.ts
               </span>
-              <Button variant="secondary" size="sm" onClick={sendTest}>
+              <Button variant="secondary" size="small" onClick={sendTest}>
                 Send test event
               </Button>
             </div>

@@ -1,5 +1,8 @@
 import { useState, useRef, useEffect } from "react";
-import { ChevronDown } from "lucide-react";
+import { RiArrowDownSLine, RiCheckLine } from "@remixicon/react";
+import PickerPortal from "./PickerPortal";
+import { getWorkspaceRoleDefinition } from "../lib/workspacePermissions";
+import { cx } from "@/utils/cx";
 
 export default function RoleDropdown({
   value,
@@ -7,30 +10,23 @@ export default function RoleDropdown({
   disabled = false,
   disabledTitle = "",
   options = ["Admin", "Project Manager", "Team Lead", "Member", "Viewer", "Guest"],
+  showDescriptions = true,
   className = "",
   dataTestId = "",
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [openUpwards, setOpenUpwards] = useState(false);
   const containerRef = useRef(null);
 
   useEffect(() => {
-    function handleClickOutside(event) {
-      if (containerRef.current && !containerRef.current.contains(event.target)) {
-        setIsOpen(false);
-      }
-    }
     function handleKeyDown(event) {
       if (event.key === "Escape") {
         setIsOpen(false);
       }
     }
     if (isOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
       document.addEventListener("keydown", handleKeyDown);
     }
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [isOpen]);
@@ -38,11 +34,6 @@ export default function RoleDropdown({
   const handleToggle = (e) => {
     e.stopPropagation();
     if (disabled) return;
-    if (!isOpen && containerRef.current) {
-      const rect = containerRef.current.getBoundingClientRect();
-      const spaceBelow = window.innerHeight - rect.bottom;
-      setOpenUpwards(spaceBelow < 220);
-    }
     setIsOpen((prev) => !prev);
   };
 
@@ -57,7 +48,7 @@ export default function RoleDropdown({
   return (
     <div
       ref={containerRef}
-      className={`relative inline-block text-left ${isOpen ? "z-40" : "z-10"} ${className}`}
+      className={cx("relative inline-block text-left", className)}
     >
       <button
         type="button"
@@ -65,49 +56,65 @@ export default function RoleDropdown({
         disabled={disabled}
         title={disabled ? disabledTitle : undefined}
         data-testid={dataTestId || `role-dropdown-btn-${value}`}
-        className={`group inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[13px] font-normal transition-all duration-150 select-none border border-border ${
+        className={cx(
+          "group inline-flex select-none items-center gap-1.5 rounded-full border border-border-button-default px-3 py-1 text-caption-1-medium transition-colors outline-none",
           disabled
-            ? "opacity-50 cursor-not-allowed bg-surface-muted text-text-muted"
-            : "bg-surface-elevated hover:bg-surface-hover text-foreground cursor-pointer shadow-xs active:scale-[0.98]"
-        }`}
+            ? "cursor-not-allowed bg-background-secondary-default text-text-tertiary opacity-60"
+            : "cursor-pointer bg-background-primary-default text-text-primary shadow-2xs hover:bg-background-secondary-hover"
+        )}
       >
         <span>{value || "Member"}</span>
-        <ChevronDown
-          size={13}
-          strokeWidth={2}
-          className={`text-text-muted transition-transform duration-200 ${
-            isOpen ? "rotate-180 text-foreground" : "group-hover:text-foreground"
-          }`}
+        <RiArrowDownSLine
+          className={cx(
+            "size-3.5 text-foreground-icon-tertiary transition-transform duration-150",
+            isOpen ? "rotate-180 text-foreground-icon-primary" : "group-hover:text-foreground-icon-primary"
+          )}
         />
       </button>
 
       {isOpen && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          data-testid="role-dropdown-menu"
-          className={`absolute left-0 w-max min-w-[135px] max-w-[200px] bg-surface-elevated border border-border-popover rounded-2xl shadow-[0_10px_25px_-5px_rgba(0,0,0,0.12),0_8px_10px_-6px_rgba(0,0,0,0.06)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.6)] p-1.5 flex flex-col gap-0.5 z-50 animate-in fade-in zoom-in-95 duration-100 whitespace-nowrap ${
-            openUpwards ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"
-          }`}
-        >
-          {options.map((role) => {
-            const isSelected = role === value;
-            return (
-              <button
-                key={role}
-                type="button"
-                onClick={(e) => handleSelect(role, e)}
-                data-testid={`role-option-${role}`}
-                className={`w-full text-left px-3.5 py-1.5 rounded-full text-[13px] transition-colors cursor-pointer select-none flex items-center ${
-                  isSelected
-                    ? "bg-surface-hover text-foreground font-medium"
-                    : "text-text-muted hover:bg-surface-hover hover:text-foreground"
-                }`}
-              >
-                {role}
-              </button>
-            );
-          })}
-        </div>
+        <PickerPortal onClose={() => setIsOpen(false)} align="left" isMobile={false}>
+          <div
+            data-testid="role-dropdown-menu"
+            className={cx(
+              "flex flex-col gap-0.5 overflow-hidden rounded-[14px] border border-border-button-default bg-background-primary-default p-1 text-text-primary shadow-dropdown",
+              "animate-in fade-in-0 zoom-in-95 duration-150",
+              showDescriptions ? "w-[290px] whitespace-normal" : "w-max min-w-[148px] max-w-[220px] whitespace-nowrap"
+            )}
+          >
+            {options.map((role) => {
+              const isSelected = role === value;
+              const roleDef = showDescriptions ? getWorkspaceRoleDefinition(role) : null;
+              return (
+                <button
+                  key={role}
+                  type="button"
+                  onClick={(e) => handleSelect(role, e)}
+                  data-testid={`role-option-${role}`}
+                  className={cx(
+                    "flex w-full cursor-pointer select-none items-start justify-between gap-2 rounded-2lg px-2.5 py-2 text-start transition-colors outline-none",
+                    "hover:bg-dropdown-item-hover-background focus-visible:bg-dropdown-item-hover-background",
+                    isSelected && "bg-dropdown-item-hover-background"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-body-2-medium text-text-primary leading-tight">
+                      {role}
+                    </div>
+                    {roleDef?.shortDescription && (
+                      <div className="mt-0.5 text-caption-1-regular leading-snug text-text-tertiary">
+                        {roleDef.shortDescription}
+                      </div>
+                    )}
+                  </div>
+                  {isSelected && (
+                    <RiCheckLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-primary" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </PickerPortal>
       )}
     </div>
   );

@@ -247,6 +247,7 @@
   font-size: var(--text-sm);
   text-decoration: none;
   cursor: pointer;
+  transition: color var(--duration-quick) var(--ease-smooth-out);
 }
 
 .statusDot {

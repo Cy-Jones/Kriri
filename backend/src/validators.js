@@ -1,5 +1,18 @@
 const { z } = require("zod");
 
+exports.normalizeProjectStatus = (status) => {
+  if (!status) return status;
+  const norm = String(status).toLowerCase().trim();
+  if (norm === "backlog") return "Backlog";
+  if (norm === "planned" || norm === "planning" || norm === "todo" || norm === "to do") return "Planned";
+  if (norm === "in progress" || norm === "in-progress" || norm === "active") return "In Progress";
+  if (norm === "in review" || norm === "review") return "In Review";
+  if (norm === "paused" || norm === "on hold") return "Paused";
+  if (norm === "completed" || norm === "done") return "Completed";
+  if (norm === "canceled" || norm === "cancelled") return "Canceled";
+  return status;
+};
+
 exports.projectSchema = z.object({
   name: z.string().min(1, "Name is required"),
   identifier: z.string().optional(),

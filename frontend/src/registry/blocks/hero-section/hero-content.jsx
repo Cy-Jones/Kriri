@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { MotionConfig, motion } from "motion/react";
 import { ArrowRight, ArrowUpRight, Check } from "lucide-react";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import { CopyButton } from "@/registry/components/copy-button/copy-button";
 import { heroGroup, heroRise } from "./hero-motion";
 import shell from "./hero-section.module.css";
@@ -25,7 +25,7 @@ export function ActionLink({ action, kind, className }) {
         <a
           href={action.href}
           onClick={action.onClick}
-          className="group relative inline-flex items-center justify-center gap-2.5 h-[48px] px-6 rounded-full bg-white text-black font-medium text-sm sm:text-base hover:bg-zinc-100 transition-all duration-300 shadow-[0_0_28px_rgba(255,255,255,0.18)] active:scale-[0.98]"
+          className="group relative inline-flex items-center justify-center gap-2.5 h-[48px] px-6 rounded-full bg-white text-black font-medium text-sm sm:text-base hover:bg-zinc-100 transition-colors shadow-[0_0_28px_rgba(255,255,255,0.18)]"
           {...(action.external
             ? { target: "_blank", rel: "noopener noreferrer" }
             : {})}
@@ -44,7 +44,7 @@ export function ActionLink({ action, kind, className }) {
           action.onClick?.();
           if (action.doneLabel) setDone(true);
         }}
-        className="group relative inline-flex items-center justify-center gap-2.5 h-[48px] px-6 rounded-full bg-white text-black font-medium text-sm sm:text-base hover:bg-zinc-100 transition-all duration-300 shadow-[0_0_28px_rgba(255,255,255,0.18)] active:scale-[0.98]"
+        className="group relative inline-flex items-center justify-center gap-2.5 h-[48px] px-6 rounded-full bg-white text-black font-medium text-sm sm:text-base hover:bg-zinc-100 transition-colors shadow-[0_0_28px_rgba(255,255,255,0.18)]"
       >
         <span>{done ? (action.doneLabel ?? action.label) : action.label}</span>
         <span className="w-6 h-6 rounded-full bg-black/10 flex items-center justify-center transition-transform duration-300 group-hover:translate-x-0.5">
@@ -60,7 +60,7 @@ export function ActionLink({ action, kind, className }) {
         <a
           href={action.href}
           onClick={action.onClick}
-          className="inline-flex items-center justify-center gap-2 h-[48px] px-6 rounded-full border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/20 text-zinc-300 hover:text-white transition-all duration-300 text-sm sm:text-base font-medium active:scale-[0.98]"
+          className="inline-flex items-center justify-center gap-2 h-[48px] px-6 rounded-full border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/20 text-zinc-300 hover:text-white transition-colors text-sm sm:text-base font-medium"
           {...(action.external
             ? { target: "_blank", rel: "noopener noreferrer" }
             : {})}
@@ -73,7 +73,7 @@ export function ActionLink({ action, kind, className }) {
       <button
         type="button"
         onClick={action.onClick}
-        className="inline-flex items-center justify-center gap-2 h-[48px] px-6 rounded-full border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/20 text-zinc-300 hover:text-white transition-all duration-300 text-sm sm:text-base font-medium active:scale-[0.98]"
+        className="inline-flex items-center justify-center gap-2 h-[48px] px-6 rounded-full border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/20 text-zinc-300 hover:text-white transition-colors text-sm sm:text-base font-medium"
       >
         <span>{action.label}</span>
       </button>
@@ -110,7 +110,7 @@ export function ActionLink({ action, kind, className }) {
   return (
     <Button
       variant={kind}
-      size="lg"
+      size="medium"
       className={[styles.button, className].filter(Boolean).join(" ")}
       onClick={() => {
         action.onClick?.();

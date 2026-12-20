@@ -1,9 +1,11 @@
 import { useState, useRef, useEffect, useMemo } from "react";
-import { Search, Link2, AlertCircle, X, Check, Loader2 } from "lucide-react";
+import { RiCloseLine, RiErrorWarningLine, RiLoader4Line, RiSearchLine } from "@remixicon/react";
+import PickerPortal from "./PickerPortal";
 import { dataStore } from "../lib/dataStore";
 import { playUiSound } from "../lib/sound";
 import { getStatusIcon } from "./StatusPicker";
 import { getPriorityIcon } from "./PriorityPicker";
+import { cx } from "@/utils/cx";
 
 export default function DependencyPicker({
   isOpen,
@@ -18,7 +20,6 @@ export default function DependencyPicker({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const popoverRef = useRef(null);
   const inputRef = useRef(null);
 
   // Auto-focus input when opened
@@ -31,18 +32,6 @@ export default function DependencyPicker({
       return () => clearTimeout(timer);
     }
   }, [isOpen]);
-
-  // Click outside listener
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleClickOutside(e) {
-      if (popoverRef.current && !popoverRef.current.contains(e.target)) {
-        onClose();
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isOpen, onClose]);
 
   // Filter available tasks from dataStore
   const candidateTasks = useMemo(() => {
@@ -130,113 +119,113 @@ export default function DependencyPicker({
   if (!isOpen) return null;
 
   return (
-    <div
-      ref={popoverRef}
-      className={`absolute top-[calc(100%+6px)] ${
-        align === "right" ? "right-0" : "left-0"
-      } z-50 w-[320px] sm:w-[380px] bg-white dark:bg-[#1a1b1e] border border-black/10 dark:border-white/10 rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-100 flex flex-col max-h-[380px]`}
-      onClick={(e) => e.stopPropagation()}
-      data-testid="dependency-combobox"
-    >
-      {/* Header & Search Input */}
-      <div className="p-2.5 border-b border-black/[0.06] dark:border-white/[0.06] bg-black/[0.02] dark:bg-white/[0.02]">
-        <div className="flex items-center justify-between mb-1.5 px-1">
-          <span className="text-[11px] font-semibold text-zinc-500 dark:text-[#8a8f98] uppercase tracking-wider">
-            {title}
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-zinc-400 hover:text-zinc-900 dark:hover:text-white p-0.5 rounded cursor-pointer transition-colors"
-          >
-            <X size={12} />
-          </button>
-        </div>
-
-        <div className="relative flex items-center">
-          <Search
-            size={13}
-            className="absolute left-2.5 text-zinc-400 dark:text-[#8a8f98] pointer-events-none"
-          />
-          <input
-            ref={inputRef}
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by title, ID, or KRI-..."
-            className="w-full pl-8 pr-7 py-1.5 bg-black/[0.03] dark:bg-white/[0.05] border border-black/[0.08] dark:border-white/[0.08] focus:border-accent dark:focus:border-accent rounded-lg text-[12px] text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-[#6e737d] focus:outline-none"
-          />
-          {search && (
+    <PickerPortal onClose={onClose} align={align}>
+      <div
+        className="flex w-[340px] max-w-[calc(100vw-24px)] max-h-[380px] flex-col overflow-hidden rounded-2xl border border-border-button-default bg-background-primary-default text-text-primary shadow-dropdown animate-in fade-in-0 zoom-in-95 duration-150 sm:w-[380px]"
+        data-testid="dependency-combobox"
+      >
+        {/* Header & Search Input */}
+        <div className="border-b border-separator-border p-2.5">
+          <div className="mb-2 flex items-center justify-between px-0.5">
+            <span className="text-caption-1-medium text-text-secondary">
+              {title}
+            </span>
             <button
               type="button"
-              onClick={() => setSearch("")}
-              className="absolute right-2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
+              onClick={onClose}
+              aria-label="Close"
+              className="flex size-5 cursor-pointer items-center justify-center rounded-md text-foreground-icon-tertiary transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
             >
-              <X size={12} />
+              <RiCloseLine className="size-3.5" />
             </button>
+          </div>
+
+          <div className="relative flex items-center">
+            <RiSearchLine className="pointer-events-none absolute left-2.5 size-4 text-foreground-icon-tertiary" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by title, ID, or KRI-..."
+              className="w-full rounded-lg border border-border-button-default bg-background-secondary-default py-1.5 pl-8 pr-7 text-caption-1-regular text-text-primary outline-none transition-colors placeholder:text-text-placeholder focus:border-border-focus-ring"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                className="absolute right-2 flex size-4 cursor-pointer items-center justify-center rounded text-foreground-icon-tertiary hover:text-text-primary"
+              >
+                <RiCloseLine className="size-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Cycle Detection / API Error Banner */}
+        {error && (
+          <div
+            className="mx-2.5 mt-2 flex items-start gap-1.5 rounded-lg border border-border-button-default bg-status-red-background px-2.5 py-2 text-caption-1-regular text-status-red-text"
+            data-testid="dependency-error-banner"
+          >
+            <RiErrorWarningLine className="mt-0.5 size-3.5 shrink-0" />
+            <div className="flex-1 leading-tight">{error}</div>
+          </div>
+        )}
+
+        {/* Task List */}
+        <div className="custom-scrollbar flex max-h-[260px] flex-1 flex-col gap-0.5 overflow-y-auto p-1.5">
+          {candidateTasks.length === 0 ? (
+            <div className="py-6 text-center text-caption-1-regular text-text-tertiary">
+              {search ? "No matching tasks found" : "No available tasks to link"}
+            </div>
+          ) : (
+            candidateTasks.map((task, idx) => {
+              const isHighlighted = idx === selectedIndex;
+              const fullIdent = task.project_identifier
+                ? `${task.project_identifier}-${task.id}`
+                : `#${task.id}`;
+
+              return (
+                <button
+                  key={task.id}
+                  type="button"
+                  onClick={() => handleSelect(task)}
+                  onMouseEnter={() => setSelectedIndex(idx)}
+                  className={cx(
+                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-2lg px-2.5 py-2 text-start text-caption-1-medium transition-colors outline-none",
+                    isHighlighted
+                      ? "bg-dropdown-item-hover-background text-text-primary"
+                      : "text-text-secondary hover:bg-dropdown-item-hover-background hover:text-text-primary"
+                  )}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="shrink-0">
+                      {getStatusIcon(task.status)}
+                    </span>
+                    <span className="shrink-0 text-caption-1-regular text-text-tertiary tabular-nums">
+                      {fullIdent}
+                    </span>
+                    <span className="truncate text-body-2-medium text-text-primary">
+                      {task.title}
+                    </span>
+                  </div>
+
+                  <div className="ml-2 flex shrink-0 items-center gap-1.5">
+                    <span className="shrink-0">
+                      {getPriorityIcon(task.priority || "No priority")}
+                    </span>
+                    {isSubmitting && isHighlighted && (
+                      <RiLoader4Line className="size-3.5 animate-spin text-accent-500" />
+                    )}
+                  </div>
+                </button>
+              );
+            })
           )}
         </div>
       </div>
-
-      {/* Cycle Detection / API Error Banner */}
-      {error && (
-        <div
-          className="mx-2.5 mt-2 p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-[11px] flex items-start gap-1.5 animate-in fade-in duration-100"
-          data-testid="dependency-error-banner"
-        >
-          <AlertCircle size={13} className="shrink-0 mt-0.5" />
-          <div className="leading-tight flex-1">{error}</div>
-        </div>
-      )}
-
-      {/* Task List */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-1.5 space-y-0.5 max-h-[260px]">
-        {candidateTasks.length === 0 ? (
-          <div className="py-6 text-center text-[12px] text-zinc-400 dark:text-[#8a8f98]">
-            {search ? "No matching tasks found" : "No available tasks to link"}
-          </div>
-        ) : (
-          candidateTasks.map((task, idx) => {
-            const isHighlighted = idx === selectedIndex;
-            const fullIdent = task.project_identifier
-              ? `${task.project_identifier}-${task.id}`
-              : `#${task.id}`;
-
-            return (
-              <button
-                key={task.id}
-                type="button"
-                onClick={() => handleSelect(task)}
-                onMouseEnter={() => setSelectedIndex(idx)}
-                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-[12px] text-left transition-colors cursor-pointer ${
-                  isHighlighted
-                    ? "bg-black/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-white"
-                    : "hover:bg-black/[0.03] dark:hover:bg-white/[0.04] text-zinc-700 dark:text-[#d1d2d5]"
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="shrink-0">
-                    {getStatusIcon(task.status)}
-                  </span>
-                  <span className="font-mono text-[11px] text-zinc-400 dark:text-[#8a8f98] shrink-0">
-                    {fullIdent}
-                  </span>
-                  <span className="truncate font-medium">{task.title}</span>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <span className="shrink-0">
-                    {getPriorityIcon(task.priority || "No priority")}
-                  </span>
-                  {isSubmitting && isHighlighted && (
-                    <Loader2 size={12} className="animate-spin text-accent" />
-                  )}
-                </div>
-              </button>
-            );
-          })
-        )}
-      </div>
-    </div>
+    </PickerPortal>
   );
 }

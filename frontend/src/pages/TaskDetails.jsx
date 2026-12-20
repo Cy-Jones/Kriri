@@ -22,17 +22,34 @@ import {
   AtSign,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { AlertDialog } from "@/components/base/modal/modal";
 import { dataStore } from "../lib/dataStore";
 import posthog from "../lib/posthog";
 import { playUiSound } from "../lib/sound";
+import { toast } from "../lib/toast";
+import RoleAccessNotice from "../components/RoleAccessNotice";
+import { useWorkspaceRole } from "../hooks/useWorkspaceRole";
+import CommentTokenComposer from "../components/ui/CommentTokenComposer";
+import RichTokenText from "../components/ui/RichTokenText";
+import { hasNonEmptyTokenContent } from "../lib/tokenInputs";
+import { isBlockingOverlayOpen } from "../hooks/useGlobalShortcuts";
 import StatusPicker, { getStatusIcon } from "../components/StatusPicker";
 import PriorityPicker, { getPriorityIcon } from "../components/PriorityPicker";
 import LeadPicker from "../components/LeadPicker";
 import DatePicker from "../components/DatePicker";
 import DependencyPicker from "../components/DependencyPicker";
 import { TaskDetailsSkeleton } from "../components/skeletons/PageSkeletons";
+import { SkeletonText } from "@/components/base/skeleton/skeleton";
 import { useDeferredSkeleton } from "../hooks/useDeferredSkeleton";
 import { formatKririDate } from "../lib/userPreferences";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/registry/components/breadcrumb/breadcrumb";
 
 const TASK_STATUS_OPTIONS = [
   { value: "Backlog", number: 1 },
@@ -49,6 +66,13 @@ export default function TaskDetails() {
   const location = useLocation();
   const { user } = useUser();
   const { organization } = useOrganization();
+  const {
+    role: workspaceRole,
+    canManageIssues,
+    canComment,
+    canViewTeam,
+  } = useWorkspaceRole();
+  const [accessDenied, setAccessDenied] = useState(false);
 
   const [task, setTask] = useState(() => {
     if (location.state?.task) return location.state.task;
@@ -99,12 +123,17 @@ export default function TaskDetails() {
   const [isStarred, setIsStarred] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
 
   const commentInputRef = useRef(null);
 
   // Load available members for Assignee Picker
   useEffect(() => {
     if (organization?.id) {
+      if (!canViewTeam) {
+        setAvailableMembers([]);
+        return;
+      }
       api
         .get(`/workspaces/${organization.id}/members`)
         .then((data) => {
@@ -197,6 +226,10 @@ export default function TaskDetails() {
       } catch (error) {
         if (!isCancelled) {
           console.error("fetchTaskDetails error:", error);
+          if (error?.status === 403 || error?.response?.status === 403) {
+            setAccessDenied(true);
+            setTask(null);
+          }
         }
       } finally {
         if (!isCancelled) {
@@ -216,10 +249,20 @@ export default function TaskDetails() {
   // Keyboard navigation & Shortcuts (S=Status, P=Priority, A=Assignee, D=Due Date, C=Comment)
   useEffect(() => {
     const handleKeyDown = (e) => {
-      const isInput = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName);
+      if (e.defaultPrevented) return;
+      if (typeof window !== "undefined" && localStorage.getItem("kriri-shortcuts-enabled") === "false") {
+        return;
+      }
+      if (isBlockingOverlayOpen()) return;
+
+      const isInput =
+        ["INPUT", "TEXTAREA", "SELECT"].includes(e.target?.tagName) ||
+        e.target?.isContentEditable ||
+        e.target?.getAttribute?.("contenteditable") === "true";
 
       if (e.key === "Escape") {
         if (activePicker) {
+          e.preventDefault();
           setActivePicker(null);
           return;
         }
@@ -232,35 +275,43 @@ export default function TaskDetails() {
       }
 
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        if (e.defaultPrevented) return;
+        const commentEl = commentInputRef.current?.element || commentInputRef.current;
         if (
-          commentInputRef.current &&
-          document.activeElement === commentInputRef.current
+          canComment &&
+          commentEl &&
+          (document.activeElement === commentEl || commentEl.contains?.(document.activeElement))
         ) {
           handlePostComment(e);
         }
         return;
       }
 
-      if (isInput) return;
+      if (isInput || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
 
       switch (e.key.toLowerCase()) {
         case "s":
+          if (!canManageIssues) return;
           e.preventDefault();
           setActivePicker((prev) => (prev === "status" ? null : "status"));
           break;
         case "p":
+          if (!canManageIssues) return;
           e.preventDefault();
           setActivePicker((prev) => (prev === "priority" ? null : "priority"));
           break;
         case "a":
+          if (!canManageIssues) return;
           e.preventDefault();
           setActivePicker((prev) => (prev === "assignee" ? null : "assignee"));
           break;
         case "d":
+          if (!canManageIssues) return;
           e.preventDefault();
           setActivePicker((prev) => (prev === "due_date" ? null : "due_date"));
           break;
         case "c":
+          if (!canComment) return;
           e.preventDefault();
           commentInputRef.current?.focus();
           break;
@@ -269,11 +320,11 @@ export default function TaskDetails() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activePicker, navigate]);
+  }, [activePicker, navigate, canManageIssues, canComment]);
 
   // Save Title
   const handleSaveTitle = async () => {
-    if (!title.trim() || title === task?.title) return;
+    if (!canManageIssues || !title.trim() || title === task?.title) return;
     try {
       const updated = await api.put(`/tasks/${id}`, {
         ...task,
@@ -281,13 +332,13 @@ export default function TaskDetails() {
       });
       setTask(updated);
     } catch (err) {
-      console.error("Failed to update title:", err);
+      toast.error(err?.message || "Failed to update title");
     }
   };
 
   // Save Description
   const handleSaveDescription = async () => {
-    if (description === (task?.description || "")) return;
+    if (!canManageIssues || description === (task?.description || "")) return;
     try {
       const updated = await api.put(`/tasks/${id}`, {
         ...task,
@@ -295,13 +346,17 @@ export default function TaskDetails() {
       });
       setTask(updated);
     } catch (err) {
-      console.error("Failed to update description:", err);
+      toast.error(err?.message || "Failed to update description");
     }
   };
 
   // Save Status
   const handleSelectStatus = async (newStatus) => {
     setActivePicker(null);
+    if (!canManageIssues) {
+      toast.error("Read-only access: Viewers and Guests cannot edit issue status");
+      return;
+    }
     try {
       const updated = await api.put(`/tasks/${id}`, {
         ...task,
@@ -314,13 +369,17 @@ export default function TaskDetails() {
         playUiSound("toggle");
       }
     } catch (err) {
-      console.error("Failed to update status:", err);
+      toast.error(err?.message || "Failed to update status");
     }
   };
 
   // Save Priority
   const handleSelectPriority = async (newPriority) => {
     setActivePicker(null);
+    if (!canManageIssues) {
+      toast.error("Read-only access: Viewers and Guests cannot edit priority");
+      return;
+    }
     try {
       const updated = await api.put(`/tasks/${id}`, {
         ...task,
@@ -329,13 +388,17 @@ export default function TaskDetails() {
       setTask(updated);
       playUiSound("toggle");
     } catch (err) {
-      console.error("Failed to update priority:", err);
+      toast.error(err?.message || "Failed to update priority");
     }
   };
 
   // Save Assignee
   const handleSelectAssignee = async (member) => {
     setActivePicker(null);
+    if (!canManageIssues) {
+      toast.error("Read-only access: Viewers and Guests cannot reassign issues");
+      return;
+    }
     const patch = {
       assignee_id: member ? member.id : null,
       assignee_name: member ? member.name : null,
@@ -353,13 +416,17 @@ export default function TaskDetails() {
       }));
       playUiSound("toggle");
     } catch (err) {
-      console.error("Failed to update assignee:", err);
+      toast.error(err?.message || "Failed to update assignee");
     }
   };
 
   // Save Due Date
   const handleSelectDueDate = async (date) => {
     setActivePicker(null);
+    if (!canManageIssues) {
+      toast.error("Read-only access: Viewers and Guests cannot edit due date");
+      return;
+    }
     try {
       const val = date
         ? date instanceof Date
@@ -376,14 +443,14 @@ export default function TaskDetails() {
       setTask(updated);
       playUiSound("toggle");
     } catch (err) {
-      console.error("Failed to update due date:", err);
+      toast.error(err?.message || "Failed to update due date");
     }
   };
 
   // Create Subtask
   const handleCreateSubtask = async (e) => {
     if (e) e.preventDefault();
-    if (!newSubtaskTitle.trim()) return;
+    if (!canManageIssues || !newSubtaskTitle.trim()) return;
 
     try {
       const created = await api.post(`/tasks/${id}/subtasks`, {
@@ -394,12 +461,16 @@ export default function TaskDetails() {
       setIsAddingSubtask(false);
       playUiSound("toggle");
     } catch (err) {
-      console.error("Failed to create subtask:", err);
+      toast.error(err?.message || "Failed to create subtask");
     }
   };
 
   // Toggle Subtask
   const handleToggleSubtask = async (subtask) => {
+    if (!canManageIssues) {
+      toast.error("Read-only access: Viewers and Guests cannot modify subtasks");
+      return;
+    }
     const newStatus = subtask.status === "Done" ? "Todo" : "Done";
     try {
       const updated = await api.put(`/tasks/${id}/subtasks/${subtask.id}`, {
@@ -412,29 +483,31 @@ export default function TaskDetails() {
         playUiSound("toggle");
       }
     } catch (err) {
-      console.error("Failed to update subtask:", err);
+      toast.error(err?.message || "Failed to update subtask");
     }
   };
 
   // Delete Subtask
   const handleDeleteSubtask = async (subtaskId) => {
+    if (!canManageIssues) return;
     try {
       await api.delete(`/tasks/${id}/subtasks/${subtaskId}`);
       setSubtasks(subtasks.filter((s) => s.id !== subtaskId));
       playUiSound("toggle");
     } catch (err) {
-      console.error("Failed to delete subtask:", err);
+      toast.error(err?.message || "Failed to delete subtask");
     }
   };
 
   // Post Comment
-  const handlePostComment = async (e) => {
-    if (e) e.preventDefault();
-    if (!newComment.trim()) return;
+  const handlePostComment = async (arg) => {
+    if (arg && typeof arg !== "string" && arg.preventDefault) arg.preventDefault();
+    const rawContent = typeof arg === "string" ? arg : newComment;
+    if (!canComment || !hasNonEmptyTokenContent(rawContent)) return;
 
     try {
       const created = await api.post(`/comments/task/${id}`, {
-        content: newComment.trim(),
+        content: rawContent.trim(),
         user_name: user?.fullName || "User",
       });
       setComments([...comments, created]);
@@ -442,19 +515,25 @@ export default function TaskDetails() {
       playUiSound("toggle");
       posthog.capture("comment_created", { task_id: id });
     } catch (err) {
-      console.error("Failed to post comment:", err);
+      toast.error(err?.message || "Failed to post comment");
     }
   };
 
   // Delete Task
-  const handleDeleteTask = async () => {
-    if (!window.confirm("Are you sure you want to delete this task?")) return;
+  const handleDeleteTask = () => {
+    if (!canManageIssues) return;
+    setIsDeleteConfirmOpen(true);
+  };
+
+  const confirmDeleteTask = async () => {
+    if (!canManageIssues) return;
     try {
       await api.delete(`/tasks/${id}`);
       playUiSound("trash");
       navigate("/tasks");
     } catch (err) {
-      console.error("Failed to delete task:", err);
+      toast.error(err?.message || "Failed to delete task");
+      throw err;
     }
   };
 
@@ -468,7 +547,7 @@ export default function TaskDetails() {
 
   // Dependencies management (optimistic via dataStore)
   const handleAddBlocker = async (blockerTaskId) => {
-    if (!blockerTaskId) return;
+    if (!canManageIssues || !blockerTaskId) return;
     const newDep = await dataStore.addDependency(id, blockerTaskId, "blocks");
 
     setDependencies((prev) => {
@@ -518,6 +597,7 @@ export default function TaskDetails() {
   };
 
   const handleRemoveDependency = async (depId, listType = "blocked_by") => {
+    if (!canManageIssues) return;
     try {
       playUiSound("toggle");
       await dataStore.removeDependency(id, depId);
@@ -584,6 +664,15 @@ export default function TaskDetails() {
   }
 
   if (!task) {
+    if (accessDenied) {
+      return (
+        <RoleAccessNotice
+          role={workspaceRole}
+          variant="restricted"
+          featureName="this issue because it is outside your assigned or shared scope"
+        />
+      );
+    }
     return (
       <div className="p-8 text-foreground flex flex-col gap-3 items-center justify-center h-full">
         <AlertCircle size={32} className="text-zinc-500" />
@@ -601,9 +690,9 @@ export default function TaskDetails() {
 
   return (
     <div className="w-full flex-1 flex flex-col h-full min-h-0 min-w-0 bg-[var(--card-bg)] overflow-hidden text-foreground">
-      {/* 1. TOP BREADCRUMB & ACTION HEADER (Matches ProjectDetails & Linear Image 1) */}
-      <div className="h-[44px] shrink-0 flex items-center justify-between px-3 sm:px-6 border-b border-border bg-[var(--card-bg)] z-20">
-        <div className="flex items-center gap-1.5 sm:gap-2 text-[13px] font-medium min-w-0">
+      {/* 1. TOP BREADCRUMB & ACTION HEADER */}
+      <div className="h-12 shrink-0 flex items-center justify-between px-3 sm:px-6 border-b border-border bg-[var(--card-bg)] z-20">
+        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent("open-mobile-nav"))}
@@ -612,37 +701,53 @@ export default function TaskDetails() {
           >
             <Menu size={17} strokeWidth={1.75} />
           </button>
-          <Link
-            to="/tasks"
-            className="text-zinc-500 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white transition-colors shrink-0"
-          >
-            Tasks
-          </Link>
-          <span className="text-zinc-400 dark:text-[#55565a] shrink-0">›</span>
+          <Breadcrumb className="-ml-2">
+            <BreadcrumbList maxItems={4} className="flex-nowrap">
+              <BreadcrumbItem key="issues">
+                <BreadcrumbLink
+                  render={(props) => (
+                    <Link to="/tasks" {...props}>
+                      Issues
+                    </Link>
+                  )}
+                />
+              </BreadcrumbItem>
 
-          {task?.project_name && (
-            <>
-              <Link
-                to={`/projects/${task.project_id}`}
-                className="text-zinc-500 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white transition-colors truncate max-w-[120px] sm:max-w-[180px]"
-              >
-                {task.project_name}
-              </Link>
-              <span className="text-zinc-400 dark:text-[#55565a] shrink-0">›</span>
-            </>
-          )}
+              {task?.project_name && (
+                <BreadcrumbItem key={`project-${task.project_id}`}>
+                  <BreadcrumbSeparator />
+                  <BreadcrumbLink
+                    render={(props) => (
+                      <Link to={`/projects/${task.project_id}`} {...props}>
+                        <span className="truncate max-w-[110px] sm:max-w-[180px]">
+                          {task.project_name}
+                        </span>
+                      </Link>
+                    )}
+                  />
+                </BreadcrumbItem>
+              )}
 
-          <span className="font-mono text-zinc-900 dark:text-[#d1d2d5] font-semibold shrink-0">
-            {taskIdentifier}
-          </span>
-          <span className="text-zinc-400 dark:text-[#6e737d] font-normal truncate max-w-[140px] sm:max-w-[220px] hidden sm:inline">
-            {task.title}
-          </span>
+              <BreadcrumbItem key={`task-${task.id}`}>
+                <BreadcrumbSeparator />
+                <BreadcrumbPage className="min-w-0">
+                  <span className="font-mono font-semibold shrink-0">
+                    {taskIdentifier}
+                  </span>
+                  {task.title && (
+                    <span className="text-muted-foreground font-normal truncate max-w-[140px] sm:max-w-[220px] hidden sm:inline">
+                      {task.title}
+                    </span>
+                  )}
+                </BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
 
           <button
             type="button"
             onClick={() => setIsStarred(!isStarred)}
-            className="p-1 text-zinc-400 hover:text-amber-400 transition-colors cursor-pointer shrink-0 ml-1"
+            className="p-1 text-zinc-400 hover:text-amber-400 transition-colors cursor-pointer shrink-0 ml-0.5"
             title={isStarred ? "Starred" : "Star issue"}
           >
             <Star
@@ -663,14 +768,16 @@ export default function TaskDetails() {
             {isCopied ? <Check size={15} className="text-emerald-500" /> : <Link2 size={15} />}
           </button>
 
-          <button
-            type="button"
-            onClick={handleDeleteTask}
-            className="p-1.5 rounded-md hover:bg-rose-500/10 text-zinc-400 hover:text-rose-500 transition-colors cursor-pointer"
-            title="Delete task"
-          >
-            <Trash2 size={15} />
-          </button>
+          {canManageIssues && (
+            <button
+              type="button"
+              onClick={handleDeleteTask}
+              className="p-1.5 rounded-md hover:bg-rose-500/10 text-zinc-400 hover:text-rose-500 transition-colors cursor-pointer"
+              title="Delete task"
+            >
+              <Trash2 size={15} />
+            </button>
+          )}
 
           <button
             type="button"
@@ -691,32 +798,45 @@ export default function TaskDetails() {
       <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
         {/* Left: Scrollable Main Content */}
         <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar px-6 sm:px-12 py-8 flex flex-col">
+          {organization && !canManageIssues && (
+            <RoleAccessNotice
+              role={workspaceRole}
+              variant="banner"
+              className="mb-5"
+            />
+          )}
+
           {/* Large Title */}
           <input
             type="text"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            readOnly={!canManageIssues}
+            onChange={(e) => {
+              if (canManageIssues) setTitle(e.target.value);
+            }}
             onBlur={handleSaveTitle}
             onKeyDown={(e) => {
               if (e.key === "Enter") e.currentTarget.blur();
             }}
             placeholder="Issue title"
-            className="w-full bg-transparent border-none text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white focus:outline-none placeholder:text-zinc-400 dark:placeholder:text-[#6e737d] mb-3 tracking-tight"
+            className={`w-full bg-transparent border-none text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white focus:outline-none placeholder:text-zinc-400 dark:placeholder:text-[#6e737d] mb-3 tracking-tight ${
+              canManageIssues ? "" : "cursor-default"
+            }`}
           />
 
           {/* Seamless Description Textarea */}
           <div className="mb-6">
             {isDescriptionLoading ? (
-              <div className="space-y-2.5 py-1.5 animate-pulse" data-testid="description-skeleton">
-                <div className="h-4 bg-zinc-200/80 dark:bg-zinc-800/80 rounded w-4/5" />
-                <div className="h-4 bg-zinc-200/60 dark:bg-zinc-800/60 rounded w-11/12" />
-                <div className="h-4 bg-zinc-200/40 dark:bg-zinc-800/40 rounded w-3/5" />
+              <div aria-busy className="py-1.5" data-testid="description-skeleton">
+                <SkeletonText lines={3} lineClassName="h-4" className="max-w-[94%]" />
               </div>
             ) : (
               <textarea
                 ref={descriptionRef}
                 value={description}
+                readOnly={!canManageIssues}
                 onChange={(e) => {
+                  if (!canManageIssues) return;
                   setDescription(e.target.value);
                   if (descriptionRef.current) {
                     descriptionRef.current.style.height = "auto";
@@ -724,7 +844,7 @@ export default function TaskDetails() {
                   }
                 }}
                 onBlur={handleSaveDescription}
-                placeholder="Add description..."
+                placeholder={canManageIssues ? "Add description..." : "No description provided."}
                 rows={4}
                 className="w-full bg-transparent border-none text-[14px] text-zinc-700 dark:text-[#d1d2d5] focus:outline-none placeholder:text-zinc-500 dark:placeholder:text-[#6e737d] leading-relaxed resize-none overflow-hidden"
               />
@@ -733,7 +853,7 @@ export default function TaskDetails() {
 
           {/* Sub-issues Section (Linear Style matching Image 5) */}
           <div className="mb-8">
-            {!isAddingSubtask && (
+            {canManageIssues && !isAddingSubtask && (
               <button
                 type="button"
                 onClick={() => setIsAddingSubtask(true)}
@@ -745,7 +865,7 @@ export default function TaskDetails() {
             )}
 
             {/* Subtask inline creation card */}
-            {isAddingSubtask && (
+            {canManageIssues && isAddingSubtask && (
               <div className="rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.02] p-3 mb-3 animate-in fade-in duration-150 max-w-xl">
                 <input
                   type="text"
@@ -795,7 +915,7 @@ export default function TaskDetails() {
             {subtasks.length > 0 && (
               <div className="w-full max-w-md h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.06] overflow-hidden my-3">
                 <div
-                  className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                  className="h-full rounded-full bg-emerald-500 transition-[width] duration-250"
                   style={{
                     width: `${
                       (subtasks.filter((s) => s.status === "Done").length /
@@ -820,8 +940,15 @@ export default function TaskDetails() {
                       <div className="flex items-center gap-2.5 flex-1 min-w-0">
                         <button
                           type="button"
-                          onClick={() => handleToggleSubtask(sub)}
-                          className="text-zinc-400 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white transition-colors cursor-pointer shrink-0"
+                          disabled={!canManageIssues}
+                          onClick={() => {
+                            if (canManageIssues) handleToggleSubtask(sub);
+                          }}
+                          className={`text-zinc-400 dark:text-[#8a8f98] transition-colors shrink-0 ${
+                            canManageIssues
+                              ? "hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                              : "cursor-default opacity-75"
+                          }`}
                           aria-label={isSubDone ? "Mark todo" : "Mark done"}
                         >
                           {isSubDone ? (
@@ -847,14 +974,16 @@ export default function TaskDetails() {
                             {sub.assignee_name}
                           </span>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSubtask(sub.id)}
-                          className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-rose-500 rounded transition-opacity cursor-pointer"
-                          title="Delete subtask"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        {canManageIssues && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSubtask(sub.id)}
+                            className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-rose-500 rounded transition-opacity cursor-pointer"
+                            title="Delete subtask"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -872,27 +1001,29 @@ export default function TaskDetails() {
                   Dependencies
                 </h4>
               </div>
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setIsAddingBlocker((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.08] dark:hover:bg-white/[0.1] text-zinc-700 dark:text-[#d1d2d5] hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
-                  data-testid="add-dependency-button"
-                >
-                  <Plus size={12} />
-                  <span>Add blocker</span>
-                </button>
+              {canManageIssues && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingBlocker((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.08] dark:hover:bg-white/[0.1] text-zinc-700 dark:text-[#d1d2d5] hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
+                    data-testid="add-dependency-button"
+                  >
+                    <Plus size={12} />
+                    <span>Add blocker</span>
+                  </button>
 
-                <DependencyPicker
-                  isOpen={isAddingBlocker}
-                  onClose={() => setIsAddingBlocker(false)}
-                  currentTaskId={id}
-                  existingDependencyIds={existingBlockerIds}
-                  onAddDependency={handleAddBlocker}
-                  align="right"
-                  title="Add blocker (must complete before this)"
-                />
-              </div>
+                  <DependencyPicker
+                    isOpen={isAddingBlocker}
+                    onClose={() => setIsAddingBlocker(false)}
+                    currentTaskId={id}
+                    existingDependencyIds={existingBlockerIds}
+                    onAddDependency={handleAddBlocker}
+                    align="right"
+                    title="Add blocker (must complete before this)"
+                  />
+                </div>
+              )}
             </div>
 
             {/* 1. Blocked By List */}
@@ -930,18 +1061,20 @@ export default function TaskDetails() {
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/[0.04] dark:bg-white/[0.06] text-zinc-500 dark:text-[#8a8f98]">
                             {dep.status || "Todo"}
                           </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRemoveDependency(dep.dependency_id || depId, "blocked_by");
-                            }}
-                            className="p-1 rounded text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                            title="Remove dependency"
-                            data-testid={`remove-dependency-${depId}`}
-                          >
-                            <X size={12} />
-                          </button>
+                          {canManageIssues && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveDependency(dep.dependency_id || depId, "blocked_by");
+                              }}
+                              className="p-1 rounded text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                              title="Remove dependency"
+                              data-testid={`remove-dependency-${depId}`}
+                            >
+                              <X size={12} />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -985,17 +1118,19 @@ export default function TaskDetails() {
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/[0.04] dark:bg-white/[0.06] text-zinc-500 dark:text-[#8a8f98]">
                             {dep.status || "Todo"}
                           </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRemoveDependency(dep.dependency_id || depId, "blocking");
-                            }}
-                            className="p-1 rounded text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                            title="Remove dependency"
-                          >
-                            <X size={12} />
-                          </button>
+                          {canManageIssues && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveDependency(dep.dependency_id || depId, "blocking");
+                              }}
+                              className="p-1 rounded text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                              title="Remove dependency"
+                            >
+                              <X size={12} />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1047,39 +1182,29 @@ export default function TaskDetails() {
                         {formatKririDate(comment.created_at)}
                       </span>
                     </div>
-                    <div className="text-[13px] text-foreground">{comment.content}</div>
+                    <div className="text-[13px] text-foreground whitespace-pre-wrap">
+                      <RichTokenText content={comment.content} />
+                    </div>
                   </div>
                 </div>
               ))}
             </div>
 
             {/* Linear Comment Composer Box */}
-            <form onSubmit={handlePostComment} className="relative mt-2">
-              <textarea
-                ref={commentInputRef}
-                rows={3}
-                placeholder="Leave a comment..."
+            {canComment ? (
+              <CommentTokenComposer
+                inputRef={commentInputRef}
                 value={newComment}
-                onChange={(e) => setNewComment(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                    handlePostComment(e);
-                  }
-                }}
-                className="w-full bg-black/[0.03] dark:bg-white/[0.04] border border-black/[0.08] dark:border-white/[0.08] focus:border-black/20 dark:focus:border-white/20 rounded-xl p-3 text-[13px] text-zinc-900 dark:text-white placeholder:text-zinc-500 dark:placeholder:text-[#6e737d] focus:outline-none resize-none pb-10"
+                onChange={setNewComment}
+                onSubmit={(submittedText) => handlePostComment(submittedText)}
+                members={availableMembers}
+                tasks={allWorkspaceTasks}
               />
-              <div className="absolute right-2.5 bottom-2.5 flex items-center gap-1.5">
-                <button
-                  type="submit"
-                  disabled={!newComment.trim()}
-                  className="w-6 h-6 rounded-md bg-zinc-800 hover:bg-zinc-700 text-white flex items-center justify-center transition-colors disabled:opacity-30 cursor-pointer"
-                  title="Send comment (⌘ + Enter)"
-                >
-                  <Send size={11} />
-                </button>
-              </div>
-            </form>
+            ) : (
+              <p className="text-[12px] text-text-muted italic mt-2">
+                Commenting is disabled for {workspaceRole} accounts.
+              </p>
+            )}
           </div>
         </div>
 
@@ -1096,13 +1221,18 @@ export default function TaskDetails() {
                 <div className="relative">
                   <button
                     type="button"
-                    onClick={() => setActivePicker(activePicker === "status" ? null : "status")}
-                    className="w-full flex items-center gap-2 p-1.5 -ml-1.5 rounded-lg hover:bg-black/[0.04] dark:hover:bg-white/[0.05] transition-colors cursor-pointer text-left text-zinc-800 dark:text-[#d1d2d5]"
+                    disabled={!canManageIssues}
+                    onClick={() => {
+                      if (canManageIssues) setActivePicker(activePicker === "status" ? null : "status");
+                    }}
+                    className={`w-full flex items-center gap-2 p-1.5 -ml-1.5 rounded-lg transition-colors text-left text-zinc-800 dark:text-[#d1d2d5] ${
+                      canManageIssues ? "hover:bg-black/[0.04] dark:hover:bg-white/[0.05] cursor-pointer" : "cursor-default"
+                    }`}
                   >
                     <div className="shrink-0">{getStatusIcon(task?.status || "Todo")}</div>
                     <span className="font-medium">{task?.status || "Todo"}</span>
                   </button>
-                  {activePicker === "status" && (
+                  {canManageIssues && activePicker === "status" && (
                     <div className="absolute top-[calc(100%+4px)] left-0 z-50">
                       <StatusPicker
                         value={task?.status || "Todo"}
@@ -1118,13 +1248,18 @@ export default function TaskDetails() {
                 <div className="relative">
                   <button
                     type="button"
-                    onClick={() => setActivePicker(activePicker === "priority" ? null : "priority")}
-                    className="w-full flex items-center gap-2 p-1.5 -ml-1.5 rounded-lg hover:bg-black/[0.04] dark:hover:bg-white/[0.05] transition-colors cursor-pointer text-left text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white"
+                    disabled={!canManageIssues}
+                    onClick={() => {
+                      if (canManageIssues) setActivePicker(activePicker === "priority" ? null : "priority");
+                    }}
+                    className={`w-full flex items-center gap-2 p-1.5 -ml-1.5 rounded-lg transition-colors text-left text-zinc-500 dark:text-[#8a8f98] ${
+                      canManageIssues ? "hover:bg-black/[0.04] dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-white cursor-pointer" : "cursor-default"
+                    }`}
                   >
                     <div className="shrink-0">{getPriorityIcon(task?.priority || "No priority")}</div>
-                    <span>{task?.priority === "No priority" ? "Set priority" : task?.priority}</span>
+                    <span>{task?.priority === "No priority" ? (canManageIssues ? "Set priority" : "No priority") : task?.priority}</span>
                   </button>
-                  {activePicker === "priority" && (
+                  {canManageIssues && activePicker === "priority" && (
                     <div className="absolute top-[calc(100%+4px)] left-0 z-50">
                       <PriorityPicker
                         value={task?.priority || "No priority"}
@@ -1139,8 +1274,13 @@ export default function TaskDetails() {
                 <div className="relative">
                   <button
                     type="button"
-                    onClick={() => setActivePicker(activePicker === "assignee" ? null : "assignee")}
-                    className="w-full flex items-center gap-2 p-1.5 -ml-1.5 rounded-lg hover:bg-black/[0.04] dark:hover:bg-white/[0.05] transition-colors cursor-pointer text-left text-zinc-800 dark:text-[#d1d2d5]"
+                    disabled={!canManageIssues}
+                    onClick={() => {
+                      if (canManageIssues) setActivePicker(activePicker === "assignee" ? null : "assignee");
+                    }}
+                    className={`w-full flex items-center gap-2 p-1.5 -ml-1.5 rounded-lg transition-colors text-left text-zinc-800 dark:text-[#d1d2d5] ${
+                      canManageIssues ? "hover:bg-black/[0.04] dark:hover:bg-white/[0.05] cursor-pointer" : "cursor-default"
+                    }`}
                   >
                     {task?.assignee_name ? (
                       <>
@@ -1152,11 +1292,13 @@ export default function TaskDetails() {
                     ) : (
                       <>
                         <User size={13} className="text-zinc-400 dark:text-[#8a8f98] shrink-0" />
-                        <span className="text-zinc-500 dark:text-[#8a8f98]">Assign to...</span>
+                        <span className="text-zinc-500 dark:text-[#8a8f98]">
+                          {canManageIssues ? "Assign to..." : "Unassigned"}
+                        </span>
                       </>
                     )}
                   </button>
-                  {activePicker === "assignee" && (
+                  {canManageIssues && activePicker === "assignee" && (
                     <div className="absolute top-[calc(100%+4px)] left-0 z-50">
                       <LeadPicker
                         value={
@@ -1226,13 +1368,18 @@ export default function TaskDetails() {
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setActivePicker(activePicker === "due_date" ? null : "due_date")}
-                  className="w-full flex items-center gap-2 p-1.5 -ml-1.5 rounded-lg hover:bg-black/[0.04] dark:hover:bg-white/[0.05] text-zinc-700 dark:text-[#d1d2d5] transition-colors cursor-pointer text-left"
+                  disabled={!canManageIssues}
+                  onClick={() => {
+                    if (canManageIssues) setActivePicker(activePicker === "due_date" ? null : "due_date");
+                  }}
+                  className={`w-full flex items-center gap-2 p-1.5 -ml-1.5 rounded-lg text-zinc-700 dark:text-[#d1d2d5] transition-colors text-left ${
+                    canManageIssues ? "hover:bg-black/[0.04] dark:hover:bg-white/[0.05] cursor-pointer" : "cursor-default"
+                  }`}
                 >
                   <Calendar size={13} className="text-zinc-400 dark:text-[#8a8f98] shrink-0" />
-                  <span>{task?.due_date ? formatKririDate(task.due_date) : "Set due date"}</span>
+                  <span>{task?.due_date ? formatKririDate(task.due_date) : (canManageIssues ? "Set due date" : "No due date")}</span>
                 </button>
-                {activePicker === "due_date" && (
+                {canManageIssues && activePicker === "due_date" && (
                   <div className="absolute top-[calc(100%+4px)] right-0 z-50">
                     <DatePicker
                       value={task?.due_date}
@@ -1251,7 +1398,7 @@ export default function TaskDetails() {
                 <span className="text-[11px] font-medium text-zinc-400 dark:text-[#8a8f98] uppercase tracking-wider">
                   Dependencies
                 </span>
-                {!isAddingBlocker && (
+                {canManageIssues && !isAddingBlocker && (
                   <button
                     type="button"
                     onClick={() => setIsAddingBlocker(true)}
@@ -1262,7 +1409,7 @@ export default function TaskDetails() {
                 )}
               </div>
 
-              {isAddingBlocker && (
+              {canManageIssues && isAddingBlocker && (
                 <form onSubmit={handleAddDependency} className="flex flex-col gap-2 p-2 bg-black/[0.04] dark:bg-white/[0.04] rounded-lg border border-black/[0.06] dark:border-white/[0.06]">
                   <select
                     value={selectedBlockerId}
@@ -1305,6 +1452,18 @@ export default function TaskDetails() {
           </div>
         )}
       </div>
+
+      <AlertDialog
+        isOpen={isDeleteConfirmOpen}
+        onOpenChange={setIsDeleteConfirmOpen}
+        variant="danger"
+        title="Delete issue?"
+        description="Are you sure you want to delete this task? This action cannot be undone."
+        confirmLabel="Delete"
+        pendingLabel="Deleting..."
+        cancelLabel="Cancel"
+        onConfirm={confirmDeleteTask}
+      />
     </div>
   );
 }

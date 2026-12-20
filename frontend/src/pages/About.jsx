@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { Laptop, Keyboard, Terminal, Relay } from "@lucasmarkes/hairline/react";
 import { ArrowRight } from "lucide-react";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import { useTheme } from "@/contexts/ThemeContext";
 
 export default function About() {
@@ -125,7 +125,7 @@ export default function About() {
             </p>
           </div>
           <Link to="/contact">
-            <Button variant="primary" size="md" className="flex items-center gap-2 shrink-0">
+            <Button variant="primary" size="medium" className="shrink-0">
               Get in touch
               <ArrowRight size={14} />
             </Button>

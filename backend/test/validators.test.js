@@ -5,6 +5,7 @@ const {
   taskSchema,
   milestoneSchema,
   commentSchema,
+  normalizeProjectStatus,
 } = require("../src/validators");
 
 test("projectSchema validates correct project payload", () => {
@@ -70,4 +71,13 @@ test("commentSchema requires content", () => {
 
   const parsed = commentSchema.parse({ task_id: 1, content: "Looking good!" });
   assert.equal(parsed.content, "Looking good!");
+});
+
+test("normalizeProjectStatus maps legacy project statuses to canonical values", () => {
+  assert.equal(normalizeProjectStatus("Planning"), "Planned");
+  assert.equal(normalizeProjectStatus("Todo"), "Planned");
+  assert.equal(normalizeProjectStatus("Done"), "Completed");
+  assert.equal(normalizeProjectStatus("Paused"), "Paused");
+  assert.equal(normalizeProjectStatus("Cancelled"), "Canceled");
+  assert.equal(normalizeProjectStatus("In Progress"), "In Progress");
 });

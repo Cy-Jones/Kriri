@@ -162,6 +162,122 @@ export function adjustBrightness(hex, percent) {
   return rgbToHex(rgb.r + delta, rgb.g + delta, rgb.b + delta);
 }
 
+export const ACCENT_SHADES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
+
+// BoardUI reference blue curve in OKLCH; custom/preset accents land on 500
+// and preserve perceptual lightness/chroma progression across the remaining stops.
+const BLUE_ACCENT_CURVE = {
+  50: { l: 0.97, c: 0.014, h: 254.604 },
+  100: { l: 0.932, c: 0.032, h: 255.585 },
+  200: { l: 0.882, c: 0.059, h: 254.128 },
+  300: { l: 0.809, c: 0.105, h: 251.813 },
+  400: { l: 0.707, c: 0.165, h: 254.624 },
+  500: { l: 0.623, c: 0.214, h: 259.815 },
+  600: { l: 0.546, c: 0.245, h: 262.881 },
+  700: { l: 0.488, c: 0.243, h: 264.376 },
+  800: { l: 0.424, c: 0.199, h: 265.638 },
+  900: { l: 0.379, c: 0.146, h: 265.522 },
+  950: { l: 0.282, c: 0.091, h: 267.935 },
+};
+
+/**
+ * Generates an 11-stop BoardUI accent ramp (50..950) from any hex color.
+ * Shade 500 stays the exact normalized input hex.
+ */
+export function generateAccentRamp(hex) {
+  const exact = normalizeHex(hex || "#5e6ad2");
+  const rgb = hexToRgb(exact);
+  const picked = rgbToOklch(rgb.r, rgb.g, rgb.b);
+  const ref500 = BLUE_ACCENT_CURVE[500];
+  const lightest = Math.max(BLUE_ACCENT_CURVE[50].l, picked.l);
+  const darkest = Math.min(BLUE_ACCENT_CURVE[950].l, picked.l);
+  const chromaScale = Math.min(picked.c / ref500.c, 1.5);
+
+  const ramp = {};
+  for (const shade of ACCENT_SHADES) {
+    if (shade === 500) {
+      ramp[shade] = exact;
+      continue;
+    }
+    const ref = BLUE_ACCENT_CURVE[shade];
+    const lightness =
+      ref.l > ref500.l
+        ? picked.l + ((ref.l - ref500.l) / (BLUE_ACCENT_CURVE[50].l - ref500.l)) * (lightest - picked.l)
+        : picked.l - ((ref500.l - ref.l) / (ref500.l - BLUE_ACCENT_CURVE[950].l)) * (picked.l - darkest);
+    const l = +(lightness * 100).toFixed(1);
+    const c = +(ref.c * chromaScale).toFixed(4);
+    const h = +((((picked.h + (ref.h - ref500.h)) % 360) + 360) % 360).toFixed(3);
+    ramp[shade] = `oklch(${l}% ${c} ${h})`;
+  }
+  return ramp;
+}
+
+/**
+ * Picks crisp readable text on filled accent controls (keeps white on medium/dark
+ * brand hues like Indigo/Blue/Emerald and switches to dark ink on bright Amber/Yellow/Light fills).
+ */
+export function getOnAccentColor(hex) {
+  return getLuminance(normalizeHex(hex || "#5e6ad2")) > 0.40 ? "#09090b" : "#ffffff";
+}
+
+function buildAccentRampTokens(hex, prefix = "--color-accent-", onAccentVar = "--color-on-accent") {
+  const ramp = generateAccentRamp(hex);
+  const tokens = {};
+  for (const shade of ACCENT_SHADES) {
+    tokens[`${prefix}${shade}`] = ramp[shade];
+  }
+  if (onAccentVar) {
+    tokens[onAccentVar] = getOnAccentColor(hex);
+  }
+  return tokens;
+}
+
+/**
+ * Applies --color-accent-50..950 and --color-on-accent inline on a root element.
+ */
+export function applyAccentRampToElement(hex, element, options = {}) {
+  const root = element || (typeof document !== "undefined" ? document.documentElement : null);
+  if (!root) return;
+
+  const tokens = buildAccentRampTokens(hex);
+  for (const [key, value] of Object.entries(tokens)) {
+    root.style.setProperty(key, value);
+  }
+
+  if (options.sidebarAccent) {
+    const sidebarTokens = buildAccentRampTokens(
+      options.sidebarAccent,
+      "--kriri-sidebar-accent-",
+      "--kriri-sidebar-on-accent"
+    );
+    for (const [key, value] of Object.entries(sidebarTokens)) {
+      root.style.setProperty(key, value);
+    }
+    root.setAttribute("data-custom-sidebar-accent", "true");
+  } else {
+    for (const shade of ACCENT_SHADES) {
+      root.style.removeProperty(`--kriri-sidebar-accent-${shade}`);
+    }
+    root.style.removeProperty("--kriri-sidebar-on-accent");
+    root.removeAttribute("data-custom-sidebar-accent");
+  }
+}
+
+/**
+ * Removes runtime --color-accent-* overrides so CSS defaults cleanly restore.
+ */
+export function clearAccentRampFromElement(element) {
+  const root = element || (typeof document !== "undefined" ? document.documentElement : null);
+  if (!root) return;
+  for (const shade of ACCENT_SHADES) {
+    root.style.removeProperty(`--color-accent-${shade}`);
+    root.style.removeProperty(`--kriri-sidebar-accent-${shade}`);
+  }
+  root.style.removeProperty("--color-on-accent");
+  root.style.removeProperty("--kriri-sidebar-on-accent");
+  root.removeAttribute("data-custom-sidebar-accent");
+}
+
 // ============================================================================
 // 3. COLOR SCHEME & FOREGROUND SELECTION
 // ============================================================================
@@ -253,8 +369,9 @@ export function generateThemePalette(options = {}) {
       surfaceFloating = "#1d273a";
     }
 
-    const accent = options.accent || "#5e6ad2";
+    const accent = normalizeHex(options.accent || "#5e6ad2");
     const accentRgb = hexToRgb(accent);
+    const accentFg = getOnAccentColor(accent);
 
     return {
       themeMode: "dark",
@@ -291,15 +408,16 @@ export function generateThemePalette(options = {}) {
 
         // Primary & Accent Actions
         "--accent": accent,
-        "--accent-hover": adjustBrightness(accent, 14),
+        "--accent-hover": adjustBrightness(accent, isColorDark(accent) ? 14 : -14),
         "--accent-subtle": `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, 0.12)`,
-        "--accent-foreground": "#ffffff",
+        "--accent-foreground": accentFg,
         "--primary": accent,
-        "--primary-foreground": "#ffffff",
-        "--primary-border": "rgba(255, 255, 255, 0.18)",
+        "--primary-foreground": accentFg,
+        "--primary-border": isColorDark(accent) ? "rgba(255, 255, 255, 0.18)" : "rgba(0, 0, 0, 0.14)",
         "--kriri-accent": accent,
-        "--kriri-accent-hover": adjustBrightness(accent, 14),
+        "--kriri-accent-hover": adjustBrightness(accent, isColorDark(accent) ? 14 : -14),
         "--kriri-accent-rgb": `${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}`,
+        ...buildAccentRampTokens(accent),
 
         // Secondary & Muted States
         "--secondary": surfaceElevated,
@@ -320,8 +438,8 @@ export function generateThemePalette(options = {}) {
         "--sidebar-accent": accent,
         "--sidebar-accent-rgb": `${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}`,
         "--sidebar-primary": accent,
-        "--sidebar-primary-foreground": "#ffffff",
-        "--sidebar-accent-foreground": "#ffffff",
+        "--sidebar-primary-foreground": accentFg,
+        "--sidebar-accent-foreground": accentFg,
         "--sidebar-surface": sidebarBg,
         "--sidebar-active-bg": "rgba(255, 255, 255, 0.08)",
         "--sidebar-active-border": "rgba(255, 255, 255, 0.12)",
@@ -334,7 +452,7 @@ export function generateThemePalette(options = {}) {
         "--button-active": surfaceElevated,
         "--focus-ring": accent,
         "--selection-bg": `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, 0.30)`,
-        "--selection-foreground": "#ffffff",
+        "--selection-foreground": accentFg,
         "--disabled-bg": "rgba(255, 255, 255, 0.05)",
         "--disabled-foreground": "rgba(255, 255, 255, 0.35)",
 
@@ -380,9 +498,9 @@ export function generateThemePalette(options = {}) {
     const surfaceMuted = "#f4f4f5";
     const surfaceFloating = "#ffffff";
 
-    const accent = options.accent || "#09090b";
+    const accent = normalizeHex(options.accent || "#5e6ad2");
     const accentRgb = hexToRgb(accent);
-    const accentFg = isColorDark(accent) ? "#ffffff" : "#09090b";
+    const accentFg = getOnAccentColor(accent);
 
     return {
       themeMode: "light",
@@ -428,6 +546,7 @@ export function generateThemePalette(options = {}) {
         "--kriri-accent": accent,
         "--kriri-accent-hover": adjustBrightness(accent, isColorDark(accent) ? 18 : -18),
         "--kriri-accent-rgb": `${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}`,
+        ...buildAccentRampTokens(accent),
 
         // Secondary & Muted States
         "--secondary": "#f4f4f5",
@@ -583,7 +702,7 @@ export function generateThemePalette(options = {}) {
 
   // 5. Accent & Primary configuration
   const accentRgb = hexToRgb(accent);
-  const accentFg = getAccessibleTextColor(accent);
+  const accentFg = getOnAccentColor(accent);
   const accentBorder = isColorDark(accent) ? "rgba(255, 255, 255, 0.18)" : "rgba(0, 0, 0, 0.14)";
 
   // 6. Navigation Sidebar Subsystem (Strict Isolation)
@@ -603,21 +722,51 @@ export function generateThemePalette(options = {}) {
   }
 
   const isSidebarDark = isColorDark(effSidebarBg);
-  const sBorderAlpha = Math.max(0.06, Math.min(0.50, 0.06 + (effSidebarContrast / 100) * 0.40));
+  const sContrastRatio = Math.max(0, Math.min(1, effSidebarContrast / 100));
+  const sBorderAlpha = Math.max(0.06, Math.min(0.50, 0.06 + sContrastRatio * 0.40));
   const sBorderRgb = isSidebarDark ? "255, 255, 255" : "0, 0, 0";
   const sFg = isSidebarDark ? "#f4f4f5" : "#09090b";
-  const sMuted = isSidebarDark ? "rgba(255, 255, 255, 0.70)" : "rgba(9, 9, 11, 0.70)";
-  const sHover = isSidebarDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.06)";
-  const sActive = isSidebarDark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.10)";
+  const sSecondaryText = isSidebarDark
+    ? `rgba(255, 255, 255, ${(0.64 + sContrastRatio * 0.20).toFixed(3)})`
+    : `rgba(9, 9, 11, ${(0.64 + sContrastRatio * 0.20).toFixed(3)})`;
+  const sMuted = isSidebarDark
+    ? `rgba(255, 255, 255, ${(0.44 + sContrastRatio * 0.18).toFixed(3)})`
+    : `rgba(9, 9, 11, ${(0.46 + sContrastRatio * 0.18).toFixed(3)})`;
+  const sHover = isSidebarDark
+    ? `rgba(255, 255, 255, ${(0.06 + sContrastRatio * 0.08).toFixed(3)})`
+    : `rgba(0, 0, 0, ${(0.045 + sContrastRatio * 0.055).toFixed(3)})`;
+  const sActive = isSidebarDark
+    ? `rgba(255, 255, 255, ${(0.12 + sContrastRatio * 0.10).toFixed(3)})`
+    : `rgba(0, 0, 0, ${(0.09 + sContrastRatio * 0.08).toFixed(3)})`;
+  const sTertiary = isSidebarDark
+    ? `rgba(255, 255, 255, ${(0.07 + sContrastRatio * 0.09).toFixed(3)})`
+    : `rgba(0, 0, 0, ${(0.055 + sContrastRatio * 0.075).toFixed(3)})`;
+  const sTertiaryHover = isSidebarDark
+    ? `rgba(255, 255, 255, ${(0.11 + sContrastRatio * 0.11).toFixed(3)})`
+    : `rgba(0, 0, 0, ${(0.09 + sContrastRatio * 0.09).toFixed(3)})`;
+  const sPrimarySurface = isSidebarDark
+    ? adjustOklch(effSidebarBg, 0.05 + sContrastRatio * 0.04)
+    : "#ffffff";
+  const sKbdBg = isSidebarDark
+    ? `rgba(255, 255, 255, ${(0.10 + sContrastRatio * 0.10).toFixed(3)})`
+    : `rgba(0, 0, 0, ${(0.07 + sContrastRatio * 0.08).toFixed(3)})`;
+  const sTabThumb = isSidebarDark
+    ? adjustOklch(effSidebarBg, 0.14 + sContrastRatio * 0.04)
+    : "#ffffff";
+  const sTabIcon = isSidebarDark
+    ? "rgba(255, 255, 255, 0.85)"
+    : "rgba(9, 9, 11, 0.55)";
+  const sBorderActive = `rgba(${sBorderRgb}, ${Math.min(0.60, sBorderAlpha + 0.12).toFixed(3)})`;
 
   const sAccentRgb = hexToRgb(effSidebarAccent);
   const sAccentFg = getAccessibleTextColor(effSidebarAccent);
-  const sActiveBgAlpha = Math.max(0.08, Math.min(0.38, 0.08 + (effSidebarContrast / 100) * 0.28));
-  const sActiveBorderAlpha = Math.max(0.12, Math.min(0.80, 0.12 + (effSidebarContrast / 100) * 0.65));
+  const sActiveBgAlpha = Math.max(0.08, Math.min(0.38, 0.08 + sContrastRatio * 0.28));
+  const sActiveBorderAlpha = Math.max(0.12, Math.min(0.80, 0.12 + sContrastRatio * 0.65));
 
   return {
     themeMode: "custom",
     colorScheme,
+    hasCustomSidebarAccent: Boolean(options.sidebarEnabled),
     tokens: {
       // Global Canvas & Surfaces
       "--background": bg,
@@ -661,6 +810,10 @@ export function generateThemePalette(options = {}) {
       "--kriri-accent": accent,
       "--kriri-accent-hover": adjustBrightness(accent, isColorDark(accent) ? 14 : -14),
       "--kriri-accent-rgb": `${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}`,
+      ...buildAccentRampTokens(accent),
+      ...(options.sidebarEnabled
+        ? buildAccentRampTokens(effSidebarAccent, "--kriri-sidebar-accent-", "--kriri-sidebar-on-accent")
+        : {}),
 
       // Secondary & Muted States
       "--secondary": surfaceElevated,
@@ -687,6 +840,19 @@ export function generateThemePalette(options = {}) {
       "--sidebar-active-bg": isSidebarDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.06)",
       "--sidebar-active-border": isSidebarDark ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.12)",
       "--sidebar-theme": isSidebarDark ? "dark" : "light",
+      "--kriri-sidebar-bg": effSidebarBg,
+      "--kriri-sidebar-surface-primary": sPrimarySurface,
+      "--kriri-sidebar-hover": sHover,
+      "--kriri-sidebar-tertiary": sTertiary,
+      "--kriri-sidebar-tertiary-hover": sTertiaryHover,
+      "--kriri-sidebar-border": `rgba(${sBorderRgb}, ${sBorderAlpha.toFixed(3)})`,
+      "--kriri-sidebar-border-active": sBorderActive,
+      "--kriri-sidebar-text-secondary": sSecondaryText,
+      "--kriri-sidebar-text-tertiary": sMuted,
+      "--kriri-sidebar-kbd-bg": sKbdBg,
+      "--kriri-sidebar-kbd-fg": sMuted,
+      "--kriri-sidebar-thumb": sTabThumb,
+      "--kriri-sidebar-tab-icon": sTabIcon,
 
       // Interactive States
       "--button-bg": surfaceElevated,
@@ -749,6 +915,16 @@ export function applyThemeToElement(palette, element) {
   root.classList.toggle("light", colorScheme === "light");
   root.classList.toggle("theme-custom", themeMode === "custom");
 
+  if (palette.hasCustomSidebarAccent) {
+    root.setAttribute("data-custom-sidebar-accent", "true");
+  } else {
+    root.removeAttribute("data-custom-sidebar-accent");
+    for (const shade of ACCENT_SHADES) {
+      root.style.removeProperty(`--kriri-sidebar-accent-${shade}`);
+    }
+    root.style.removeProperty("--kriri-sidebar-on-accent");
+  }
+
   // Apply all CSS variables
   for (const [key, value] of Object.entries(tokens)) {
     root.style.setProperty(key, value);
@@ -769,6 +945,6 @@ export function applyThemeToElement(palette, element) {
     const csMeta = document.querySelector('meta[name="color-scheme"]');
     if (csMeta) csMeta.setAttribute("content", colorScheme);
     const sbMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-    if (sbMeta) sbMeta.setAttribute("content", colorScheme === "dark" ? "black" : "default");
+    if (sbMeta) sbMeta.setAttribute("content", "black-translucent");
   }
 }

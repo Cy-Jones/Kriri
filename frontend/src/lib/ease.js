@@ -3,6 +3,8 @@
 // Strong custom variants — defaults like `ease-in`/`ease-out` feel weak.
 
 export const EASE_OUT = [0.16, 1, 0.3, 1];
+/** Accelerating curve for things that fall. Not for UI entrances. */
+export const EASE_IN = [0.55, 0, 1, 0.45];
 export const EASE_IN_OUT = [0.77, 0, 0.175, 1];
 export const EASE_DRAWER = [0.32, 0.72, 0, 1];
 
@@ -53,4 +55,11 @@ export const SPRING_GLIDE = {
   stiffness: 700,
   damping: 50,
   mass: 0.5,
+};
+
+/** Shared-surface morphs: a trigger growing into its panel and back on one weighted spring. */
+export const SPRING_MORPH = {
+  type: "spring",
+  duration: 0.5,
+  bounce: 0.22,
 };

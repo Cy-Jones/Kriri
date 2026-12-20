@@ -14,6 +14,7 @@ import { sileo } from "sileo";
 import { playUiSound } from "@/lib/sound";
 import { formatKririDate } from "@/lib/userPreferences";
 import { ClerkSelect } from "./ClerkFormControls";
+import { Button } from "@/components/base/buttons/button";
 
 const TIMEZONES = [
   "UTC",
@@ -503,9 +504,13 @@ export default function WorkspaceGeneralSettings({
   ];
 
   const memberRoleOptions = [
-    { value: "Member", label: "Member (Create, edit, assign)" },
-    { value: "Viewer", label: "Viewer (Read-only access)" },
+    { value: "Member", label: "Member (Create, edit, comment & assign)" },
+    { value: "Viewer", label: "Viewer (Workspace-wide read-only observer)" },
+    { value: "Guest", label: "Guest (Scoped assigned/shared items, read-only)" },
+    { value: "Admin", label: "Admin (Manage members & settings)" },
   ];
+
+  const effectiveRoleLabel = currentWorkspace?.role || "Member";
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200 pb-16">
@@ -523,7 +528,13 @@ export default function WorkspaceGeneralSettings({
         <div className="p-3 rounded-xl border border-amber-500/20 bg-amber-500/5 text-amber-600 dark:text-amber-400 text-[12px] flex items-center gap-2.5">
           <Info size={14} className="shrink-0" />
           <span>
-            You are viewing this workspace as a team member. Administrative configuration settings are read-only.
+            You are viewing this workspace as a{" "}
+            <span className="font-semibold">{effectiveRoleLabel}</span>.{" "}
+            {effectiveRoleLabel === "Guest"
+              ? "Guest collaborators have scoped read-only access to assigned/shared items and cannot modify workspace settings."
+              : effectiveRoleLabel === "Viewer"
+                ? "Viewers have workspace-wide read-only access and cannot modify workspace settings."
+                : "Administrative configuration settings are read-only."}
           </span>
         </div>
       )}
@@ -1101,7 +1112,7 @@ export default function WorkspaceGeneralSettings({
       {/* 5. STICKY SAVE / RESET ACTION BAR                                         */}
       {/* ========================================================================= */}
       {isDirty && isAdminOrOwner && (
-        <div className="sticky bottom-4 z-30 mt-6 p-3 rounded-xl bg-surface/95 backdrop-blur-md border border-border shadow-lg flex items-center justify-between gap-4 animate-in slide-in-from-bottom-2 duration-150">
+        <div className="sticky bottom-4 z-30 mt-6 p-3 rounded-xl bg-surface/95 border border-border shadow-lg flex items-center justify-between gap-4 animate-in slide-in-from-bottom-2 duration-150">
           <div className="flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-[var(--accent,#5e6ad2)] animate-pulse" />
             <span className="text-[12px] font-medium text-foreground">
@@ -1109,33 +1120,33 @@ export default function WorkspaceGeneralSettings({
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="small"
               disabled={isSaving}
               onClick={() => initializeFromWorkspace(currentWorkspace)}
-              className="px-3 py-1.5 rounded-lg text-[11.5px] font-medium text-text-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer flex items-center gap-1.5"
+              className="h-7 px-3 text-[11.5px] bg-transparent hover:bg-surface-hover text-text-muted hover:text-foreground"
             >
               <RotateCcw size={12} />
               <span>Reset</span>
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
+              size="small"
               disabled={isSaving}
+              loading={isSaving}
               onClick={handleSaveChanges}
-              className="px-3.5 py-1.5 rounded-lg kriri-primary-btn text-[11.5px] font-medium transition-all cursor-pointer flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
+              className="h-7 px-3.5 text-[11.5px]"
             >
               {isSaving ? (
-                <>
-                  <div className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin" />
-                  <span>Saving...</span>
-                </>
+                <span>Saving...</span>
               ) : (
                 <>
                   <Check size={12} className="text-white" />
                   <span>Save changes</span>
                 </>
               )}
-            </button>
+            </Button>
           </div>
         </div>
       )}

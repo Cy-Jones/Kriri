@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useRef, useDeferredValue, memo } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useDeferredValue, memo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useUser, useOrganization } from "@clerk/react";
 import { Plus, Settings2, X } from "lucide-react";
@@ -8,6 +8,7 @@ import { useTheme } from "../contexts/ThemeContext";
 import CreateProjectModal from "../components/CreateProjectModal";
 import ConfirmModal from "../components/ConfirmModal";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import RoleAccessNotice from "../components/RoleAccessNotice";
 import {
   ProjectsListSkeleton,
   ProjectsBoardSkeleton,
@@ -21,22 +22,28 @@ import TimelineViewRenderer from "../components/projects/TimelineViewRenderer";
 import CustomDateFilterModal from "../components/projects/CustomDateFilterModal";
 import BulkActionModal from "../components/projects/BulkActionModal";
 import ProjectToolbar from "../components/projects/ProjectToolbar";
+import { Button } from "@/components/base/buttons/button";
 
 import { useProjectData } from "../hooks/useProjectData";
 import { useProjectFilters } from "../hooks/useProjectFilters";
+import { isBlockingOverlayOpen, isInputFocused } from "../hooks/useGlobalShortcuts";
 import { viewStateStore } from "../lib/viewStateStore";
+
+const NOOP = () => {};
 
 export default memo(function Projects({ isActive = true }) {
   const navigate = useNavigate();
   const { effectiveTheme } = useTheme();
   const { user } = useUser();
-  const { organization } = useOrganization();
+  const { organization, membership } = useOrganization();
 
   // 1. Data management (API, websockets, CRUD, roles)
   const {
     projects,
     loading,
+    currentUserRole,
     canManageProjects,
+    canDeleteProjects,
     availableMembers,
     confirmModal,
     setConfirmModal,
@@ -44,7 +51,7 @@ export default memo(function Projects({ isActive = true }) {
     handleDeleteProject,
     confirmDeleteProject,
     handleCreateProject,
-  } = useProjectData(user, organization);
+  } = useProjectData(user, organization, membership);
 
   const showSkeleton = useDeferredSkeleton(loading && projects.length === 0, 180);
 
@@ -113,8 +120,13 @@ export default memo(function Projects({ isActive = true }) {
     projectId: null,
   });
   const [draggedProject, setDraggedProject] = useState(null);
-  const [hoveredProject, setHoveredProject] = useState(null);
-  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
+
+  const handleTimelineZoomChange = useCallback(
+    (nextZoom) => {
+      updateViewSetting("timeline", "zoom", nextZoom);
+    },
+    [updateViewSetting],
+  );
 
   const filterRef = useRef(null);
   const displayOptionsRef = useRef(null);
@@ -170,28 +182,35 @@ export default memo(function Projects({ isActive = true }) {
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (window.location.pathname !== "/projects" && window.location.pathname !== "/projects/") {
+      if (e.defaultPrevented) return;
+      if (typeof window !== "undefined" && localStorage.getItem("kriri-shortcuts-enabled") === "false") {
         return;
       }
-      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") {
-        if (!isBulkActionMenuOpen) return;
+      if (!/^\/projects\/?$/.test(window.location.pathname)) {
+        return;
+      }
+      if (isInputFocused() || isBlockingOverlayOpen()) {
+        return;
       }
 
+      const key = e.key ? e.key.toLowerCase() : "";
+
       if (
-        e.key.toLowerCase() === "c" &&
+        key === "c" &&
         !e.metaKey &&
         !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
         !isBulkActionMenuOpen
       ) {
+        if (!canManageProjects) return;
         e.preventDefault();
         setIsCreateModalOpen(true);
         return;
       }
 
-      if (selectedProjects.length > 0 && !isBulkActionMenuOpen) {
+      if (selectedProjects.length > 0 && !isBulkActionMenuOpen && canManageProjects) {
         if (!e.metaKey && !e.ctrlKey && !e.altKey) {
-          const key = e.key.toLowerCase();
-
           if (key === "d" && !e.shiftKey) {
             e.preventDefault();
             setIsBulkActionMenuOpen(true);
@@ -252,37 +271,50 @@ export default memo(function Projects({ isActive = true }) {
         }
       }
 
-      // Toggle display options: 'o'
+      // Toggle filter menu: 'f'
       if (
-        e.key.toLowerCase() === "o" &&
+        key === "f" &&
         !e.metaKey &&
         !e.ctrlKey &&
         !e.altKey &&
+        !e.shiftKey &&
         !isBulkActionMenuOpen
       ) {
         e.preventDefault();
+        setIsDisplayOptionsOpen(false);
+        setIsFilterOpen((prev) => !prev);
+        return;
+      }
+
+      // Toggle display options: 'o' or 'v' (tooltip advertises V, cheatsheet advertises O)
+      if (
+        (key === "o" || key === "v") &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !isBulkActionMenuOpen
+      ) {
+        e.preventDefault();
+        setIsFilterOpen(false);
         setIsDisplayOptionsOpen((prev) => !prev);
         return;
       }
     };
 
-    const handleCustomSwitchView = (e) => {
-      if (e.detail?.view) setActiveView(e.detail.view);
-    };
-    const handleCustomToggleDisplay = () => {
-      setIsDisplayOptionsOpen((prev) => !prev);
-    };
-
     window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("kriri-switch-view", handleCustomSwitchView);
-    window.addEventListener("kriri-toggle-display-options", handleCustomToggleDisplay);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("kriri-switch-view", handleCustomSwitchView);
-      window.removeEventListener("kriri-toggle-display-options", handleCustomToggleDisplay);
       clearTimeout(keyTimeout.current);
     };
-  }, [selectedProjects, isBulkActionMenuOpen]);
+  }, [
+    selectedProjects,
+    isBulkActionMenuOpen,
+    canManageProjects,
+    setActiveView,
+    setIsDisplayOptionsOpen,
+    setIsFilterOpen,
+  ]);
 
   // Click outside to close menus
   useEffect(() => {
@@ -314,15 +346,18 @@ export default memo(function Projects({ isActive = true }) {
 
   const currentViewConfig =
     viewConfig[activeView] || workspaceDefaultConfig[activeView];
-  const isNonDefaultDisplay =
-    JSON.stringify(currentViewConfig) !==
-    JSON.stringify(workspaceDefaultConfig[activeView]);
+  const defaultViewConfig = workspaceDefaultConfig[activeView];
+  const isNonDefaultDisplay = useMemo(
+    () => JSON.stringify(currentViewConfig) !== JSON.stringify(defaultViewConfig),
+    [currentViewConfig, defaultViewConfig]
+  );
 
   return (
     <div className="w-full flex flex-col min-h-full md:h-full min-w-0 select-none text-foreground">
       {/* 1. TOP TOOLBAR & CONTROLS */}
       <ProjectToolbar
         canManageProjects={canManageProjects}
+        currentUser={user}
         setIsCreateModalOpen={setIsCreateModalOpen}
         activeView={activeView}
         setActiveView={setActiveView}
@@ -357,6 +392,14 @@ export default memo(function Projects({ isActive = true }) {
         setIsCustomDateModalOpen={setIsCustomDateModalOpen}
       />
 
+      {organization && !canManageProjects && (
+        <RoleAccessNotice
+          role={currentUserRole}
+          variant="banner"
+          className="mb-3"
+        />
+      )}
+
       {/* 2. MAIN CONTENT VIEWS */}
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative z-0">
         {showSkeleton ? (
@@ -382,12 +425,15 @@ export default memo(function Projects({ isActive = true }) {
               </p>
             </div>
             {canManageProjects && (
-              <button
+              <Button
+                variant="primary"
+                size="small"
                 onClick={() => setIsCreateModalOpen(true)}
-                className="kriri-primary-btn h-8 px-4 rounded-full font-medium text-[13px] transition-all duration-300 shadow-sm active:scale-[0.98] flex items-center gap-2"
+                className="rounded-full px-4 text-[13px]"
               >
-                <Plus size={14} strokeWidth={2.2} /> New Project
-              </button>
+                <Plus size={14} strokeWidth={2.2} />
+                New Project
+              </Button>
             )}
           </div>
         ) : (
@@ -405,7 +451,7 @@ export default memo(function Projects({ isActive = true }) {
                   onDeleteProject={handleDeleteProject}
                   navigate={navigate}
                   activePicker={activePicker}
-                  setActivePicker={canManageProjects ? setActivePicker : () => {}}
+                  setActivePicker={canManageProjects ? setActivePicker : NOOP}
                   canManageProjects={canManageProjects}
                   availableMembers={availableMembers}
                   listScrollRef={listScrollRef}
@@ -430,7 +476,7 @@ export default memo(function Projects({ isActive = true }) {
                   selectedProjects={selectedProjects}
                   setSelectedProjects={setSelectedProjects}
                   activePicker={activePicker}
-                  setActivePicker={canManageProjects ? setActivePicker : () => {}}
+                  setActivePicker={canManageProjects ? setActivePicker : NOOP}
                   canManageProjects={canManageProjects}
                   availableMembers={availableMembers}
                 />
@@ -444,14 +490,12 @@ export default memo(function Projects({ isActive = true }) {
                     projects={filteredProjects}
                     config={viewConfig.timeline || workspaceDefaultConfig.timeline}
                     groupProjects={groupProjects}
+                    sortProjects={sortProjects}
                     collapsedGroups={collapsedGroups}
                     toggleGroupCollapse={toggleGroupCollapse}
                     onUpdateProject={handleUpdateProject}
+                    onUpdateZoom={handleTimelineZoomChange}
                     timelineScrollRef={timelineScrollRef}
-                    hoveredProject={hoveredProject}
-                    setHoveredProject={setHoveredProject}
-                    tooltipPos={tooltipPos}
-                    setTooltipPos={setTooltipPos}
                     navigate={navigate}
                     canManageProjects={canManageProjects}
                   />
@@ -464,19 +508,19 @@ export default memo(function Projects({ isActive = true }) {
 
       {/* 3. SELECTION BOTTOM BAR */}
       {selectedProjects && selectedProjects.length > 0 && (
-        <div className="fixed bottom-10 left-1/2 -translate-x-1/2 flex items-center gap-3 bg-white/95 dark:bg-[var(--surface-elevated,#141517)]/90 backdrop-blur-xl border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-full px-4 py-2.5 shadow-[0_16px_40px_-8px_rgba(0,0,0,0.15)] dark:shadow-[0_16px_40px_-8px_rgba(0,0,0,0.8)] z-[100] animate-in slide-in-from-bottom-8 duration-300">
+        <div className="fixed bottom-10 left-1/2 -translate-x-1/2 flex items-center gap-3 bg-white dark:bg-[var(--surface-elevated,#141517)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-full px-4 py-2.5 shadow-[0_16px_40px_-8px_rgba(0,0,0,0.15)] dark:shadow-[0_16px_40px_-8px_rgba(0,0,0,0.8)] z-[100] animate-in slide-in-from-bottom-8 duration-[250ms]">
           <span className="text-[13px] font-medium text-zinc-900 dark:text-white px-2">
             {selectedProjects.length} selected
           </span>
           <button
             onClick={() => setIsBulkActionMenuOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20 rounded-full text-[13px] text-zinc-900 dark:text-white font-medium transition-all active:scale-[0.98]"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20 rounded-full text-[13px] text-zinc-900 dark:text-white font-medium transition-colors"
           >
             <Settings2 size={14} /> Actions
           </button>
           <button
             onClick={() => setSelectedProjects([])}
-            className="p-1.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-full text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white transition-all ml-1 active:scale-[0.95]"
+            className="p-1.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-full text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white transition-colors ml-1"
           >
             <X size={14} />
           </button>

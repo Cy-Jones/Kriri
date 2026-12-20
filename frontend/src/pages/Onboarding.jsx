@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { Input } from "../registry/components/input/input";
-import { Button } from "../registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import { useUser, useOrganizationList, useClerk } from "@clerk/react";
 import { Progress } from "../registry/components/progress/progress";
 import { AnimatedCounter } from "../registry/components/animated-counter/animated-counter";
@@ -118,8 +118,9 @@ export default function Onboarding() {
           {step > 1 && (
             <Button
               variant="ghost"
+              size="small"
               onClick={prevStep}
-              className="flex items-center gap-1.5 text-[13px] font-medium text-text-muted hover:text-white transition-colors"
+              className="text-[13px] font-medium bg-transparent hover:bg-white/[0.06] text-text-muted hover:text-white transition-colors"
             >
               <svg
                 width="16"
@@ -444,12 +445,13 @@ export default function Onboarding() {
                 {/* Skip Button */}
                 <Button
                   variant="ghost"
+                  size="small"
                   onClick={() => {
                     setProjectType("");
                     setCustomProject("");
                     nextStep();
                   }}
-                  className="text-text-muted hover:text-white"
+                  className="bg-transparent hover:bg-white/[0.06] text-text-muted hover:text-white"
                 >
                   Skip for now
                 </Button>
@@ -494,7 +496,8 @@ export default function Onboarding() {
 
                 <Button
                   variant="ghost"
-                  className="mt-1 w-fit flex items-center gap-1.5 text-[13.5px]"
+                  size="small"
+                  className="mt-1 w-fit text-[13.5px] bg-transparent hover:bg-white/[0.06] text-text-secondary hover:text-white"
                   onClick={() => setEmails([...emails, ""])}
                 >
                   <svg
@@ -527,8 +530,9 @@ export default function Onboarding() {
                 {/* Skip Button instead of Trial Message */}
                 <Button
                   variant="ghost"
+                  size="small"
                   onClick={handleComplete}
-                  className="text-text-muted hover:text-white"
+                  className="bg-transparent hover:bg-white/[0.06] text-text-muted hover:text-white"
                 >
                   Skip for now
                 </Button>

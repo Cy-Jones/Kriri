@@ -2,6 +2,7 @@ const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
 const db = require("../src/config/database");
+const { normalizeProjectStatus } = require("../src/validators");
 
 /**
  * KRIRI High-Volume Production Seeding Engine
@@ -1067,9 +1068,10 @@ async function seedDenseTestData() {
       const identifier = `KRI-${userCode}-${identifierCounters[userCode]}`;
       const slug = `${slugify(pData.name)}-${String(projPosition).padStart(2, "0")}`;
 
+      const projStatus = normalizeProjectStatus(pData.status);
       // Calculate start and due dates in pure JS
       const daysAgo = Math.floor(Math.random() * 60) + 10;
-      const dueDaysOffset = pData.status === "Done" ? -Math.floor(Math.random() * 15) : Math.floor(Math.random() * 45) + 5;
+      const dueDaysOffset = projStatus === "Completed" ? -Math.floor(Math.random() * 15) : Math.floor(Math.random() * 45) + 5;
       const startDate = new Date(Date.now() - daysAgo * 86400000).toISOString().split("T")[0];
       const dueDate = new Date(Date.now() + dueDaysOffset * 86400000).toISOString().split("T")[0];
       const createdAt = new Date(Date.now() - daysAgo * 86400000).toISOString();
@@ -1093,7 +1095,7 @@ async function seedDenseTestData() {
           pData.summary,
           creator.id,
           creator.id,
-          pData.status,
+          projStatus,
           pData.health,
           pData.priority,
           pData.progress,

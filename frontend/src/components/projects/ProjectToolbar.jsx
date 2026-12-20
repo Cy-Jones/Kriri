@@ -4,12 +4,8 @@ import {
   Layers,
   Filter,
   Settings2,
-  ListFilter,
   Signal,
   CircleDashed,
-  Hexagon,
-  CheckCircle2,
-  XCircle,
   User,
   Tag,
   Activity,
@@ -27,15 +23,58 @@ import {
   LayoutGrid,
   AlignLeft,
   Menu,
+  RotateCcw,
+  X,
 } from "lucide-react";
-import { Button } from "@/registry/components/button/button";
-import SegmentedControl from "@/registry/components/segmented-control/segmented-control";
-import ViewSwitcher from "../ViewSwitcher";
+import { Button } from "@/components/base/buttons/button";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@/components/base/segmented-control/segmented-control";
 import ActionTooltip from "../ActionTooltip";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
+import { getPriorityIcon } from "../PriorityPicker";
+import { PROJECT_STATUS_OPTIONS, getStatusIcon } from "../StatusPicker";
+import { HEALTH_OPTIONS, getHealthIcon } from "../HealthPicker";
+import {
+  AiFilterMenuButton,
+  AdvancedFilterMenuItem,
+  AiFilterPopover,
+} from "../FilterSmartControls";
+import { FILTER_PRESETS, parseAiFilterQuery } from "../../lib/filterQueries";
+import { isInsideTokenMenu } from "../../lib/tokenInputs";
+
+const makeFilterIconComponent = (renderer, value) => {
+  const FilterIcon = () => renderer(value);
+  FilterIcon.displayName = `FilterIcon(${value})`;
+  return FilterIcon;
+};
+
+const PRIORITY_FILTER_ICONS = {
+  "No priority": makeFilterIconComponent(getPriorityIcon, "No priority"),
+  Urgent: makeFilterIconComponent(getPriorityIcon, "Urgent"),
+  High: makeFilterIconComponent(getPriorityIcon, "High"),
+  Medium: makeFilterIconComponent(getPriorityIcon, "Medium"),
+  Low: makeFilterIconComponent(getPriorityIcon, "Low"),
+};
+
+const STATUS_FILTER_ICONS = Object.fromEntries(
+  PROJECT_STATUS_OPTIONS.map((opt) => [
+    opt.value,
+    makeFilterIconComponent(getStatusIcon, opt.value),
+  ]),
+);
+
+const HEALTH_FILTER_ICONS = Object.fromEntries(
+  HEALTH_OPTIONS.map((opt) => [
+    opt.value,
+    makeFilterIconComponent(getHealthIcon, opt.value),
+  ]),
+);
 
 export default function ProjectToolbar({
   canManageProjects,
+  currentUser,
   setIsCreateModalOpen,
   activeView,
   setActiveView,
@@ -69,6 +108,58 @@ export default function ProjectToolbar({
   setCustomDateCategory,
   setIsCustomDateModalOpen,
 }) {
+  const [isAiFilterOpen, setIsAiFilterOpen] = React.useState(false);
+  const [aiFilterQuery, setAiFilterQuery] = React.useState("");
+  const aiFilterRef = React.useRef(null);
+  const aiFilterInputRef = React.useRef(null);
+
+  React.useEffect(() => {
+    if (!isAiFilterOpen) return;
+    const handleOutside = (e) => {
+      if (
+        aiFilterRef.current &&
+        !aiFilterRef.current.contains(e.target) &&
+        !isInsideTokenMenu(e.target)
+      ) {
+        setIsAiFilterOpen(false);
+        setAiFilterQuery("");
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [isAiFilterOpen]);
+
+  const activeFilterCount = React.useMemo(() => {
+    const arrayCount = Object.entries(activeFilters || {}).reduce(
+      (sum, [key, val]) =>
+        key !== "advanced" && Array.isArray(val) ? sum + val.length : sum,
+      0,
+    );
+    return (
+      arrayCount +
+      (activeFilters?.advanced?.trim() ? 1 : 0) +
+      (searchQuery?.trim() ? 1 : 0)
+    );
+  }, [activeFilters, searchQuery]);
+
+  const clearAllProjectFilters = () => {
+    setSearchQuery("");
+    setActiveFilters({
+      status: [],
+      priority: [],
+      lead: [],
+      health: [],
+      label: [],
+      dates: [],
+      members: [],
+      creator: [],
+      lead_team: [],
+      milestones: [],
+      title_summary: [],
+      specific_project: [],
+      advanced: "",
+    });
+  };
   const { dynamicLeads, dynamicMembers, dynamicCreators, dynamicLabels } =
     React.useMemo(() => {
       const uniqueLeadsMap = new Map();
@@ -148,6 +239,101 @@ export default function ProjectToolbar({
       };
     }, [projects, labelSearchTerm]);
 
+  const applyAiFilter = (q) => {
+    const parsed = parseAiFilterQuery(q, "projects");
+    if (!parsed) return;
+
+    const matchedUserIds = (itemsList) => {
+      if (!currentUser || !Array.isArray(itemsList)) return [];
+      const email = (
+        currentUser?.primaryEmailAddress?.emailAddress ||
+        currentUser?.emailAddresses?.[0]?.emailAddress ||
+        ""
+      ).toLowerCase();
+      const name = (currentUser?.fullName || "").toLowerCase();
+      return itemsList
+        .filter((item) => {
+          const uEmail = (item.user?.email || "").toLowerCase();
+          const uName = (item.user?.name || "").toLowerCase();
+          return (
+            (email && uEmail && uEmail === email) ||
+            (name && uName && uName === name)
+          );
+        })
+        .map((item) => item.actualValue);
+    };
+
+    const matchMentionedUserIds = (itemsList) => {
+      const mIds = new Set((parsed.memberIds || []).map(String));
+      const mNames = new Set((parsed.memberNames || []).map((n) => n.toLowerCase()));
+      if ((mIds.size === 0 && mNames.size === 0) || !Array.isArray(itemsList)) return [];
+      return itemsList
+        .filter((item) => {
+          const idMatch = mIds.has(String(item.actualValue));
+          const nameMatch = item.user?.name && mNames.has(item.user.name.toLowerCase());
+          return idMatch || nameMatch;
+        })
+        .map((item) => item.actualValue);
+    };
+
+    const mentionedLeadIds = matchMentionedUserIds(dynamicLeads);
+    const mentionedMemberIds = matchMentionedUserIds(dynamicMembers);
+
+    const nextLeadIds = Array.from(
+      new Set([
+        ...(parsed.scope === "lead_me" ? matchedUserIds(dynamicLeads) : []),
+        ...mentionedLeadIds,
+      ]),
+    );
+    const nextMemberIds =
+      mentionedMemberIds.length > 0
+        ? mentionedMemberIds
+        : parsed.memberIds && parsed.memberIds.length > 0 && mentionedLeadIds.length === 0
+          ? parsed.memberIds
+          : [];
+    const nextCreatorIds =
+      parsed.scope === "creator_me" ? matchedUserIds(dynamicCreators) : [];
+
+    const hasStructured =
+      (parsed.priorities?.length || 0) > 0 ||
+      (parsed.statuses?.length || 0) > 0 ||
+      (parsed.health?.length || 0) > 0 ||
+      (parsed.dates?.length || 0) > 0 ||
+      nextLeadIds.length > 0 ||
+      nextMemberIds.length > 0 ||
+      nextCreatorIds.length > 0 ||
+      Boolean(parsed.advanced);
+
+    if (hasStructured) {
+      setActiveFilters((prev) => ({
+        ...prev,
+        priority: Array.from(
+          new Set([...(prev.priority || []), ...(parsed.priorities || [])]),
+        ),
+        status: Array.from(
+          new Set([...(prev.status || []), ...(parsed.statuses || [])]),
+        ),
+        health: Array.from(
+          new Set([...(prev.health || []), ...(parsed.health || [])]),
+        ),
+        dates: Array.from(new Set([...(prev.dates || []), ...(parsed.dates || [])])),
+        lead: Array.from(new Set([...(prev.lead || []), ...nextLeadIds])),
+        members: Array.from(new Set([...(prev.members || []), ...nextMemberIds])),
+        creator: Array.from(
+          new Set([...(prev.creator || []), ...nextCreatorIds]),
+        ),
+        advanced: [prev.advanced, parsed.advanced].filter(Boolean).join(" ").trim(),
+      }));
+    } else if (parsed.searchQuery) {
+      setSearchQuery(parsed.searchQuery);
+    }
+
+    setIsAiFilterOpen(false);
+    setIsFilterOpen(false);
+    setActiveFilterMenu(null);
+    setAiFilterQuery("");
+  };
+
   const [isMobile, setIsMobile] = React.useState(
     () => typeof window !== "undefined" && window.innerWidth < 768,
   );
@@ -186,12 +372,15 @@ export default function ProjectToolbar({
         </div>
         {canManageProjects && projects.length > 0 && (
           <ActionTooltip label="Create new project" shortcut="C">
-            <button
+            <Button
+              variant="primary"
+              size="small"
               onClick={() => setIsCreateModalOpen(true)}
-              className="kriri-primary-btn h-[26px] sm:h-[28px] px-3 transition-all duration-300 text-[11.5px] sm:text-[12px] font-medium rounded-full shadow-sm active:scale-[0.98] shrink-0 flex items-center gap-1.5"
+              className="h-[26px] sm:h-[28px] px-3 text-[11.5px] sm:text-[12px] rounded-full shrink-0"
             >
-              <Plus size={13} strokeWidth={2.2} /> New Project
-            </button>
+              <Plus size={13} strokeWidth={2.2} className="inline mr-1.5" />
+              New Project
+            </Button>
           </ActionTooltip>
         )}
       </div>
@@ -204,12 +393,12 @@ export default function ProjectToolbar({
         <div className="relative">
           <ActionTooltip label="Filter by project scope">
             <Button
-              size="sm"
+              size="small"
               variant="secondary"
               className="text-[12.5px] rounded-full h-[28px] px-3 bg-black/[0.04] hover:bg-black/[0.08] dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-800 dark:text-zinc-200 shadow-sm border-0"
             >
               <span>All projects</span>
-              <Layers size={13} className="text-zinc-500 dark:text-[#8a8f98]" />
+              <Layers size={13} className="inline ml-1.5 text-zinc-500 dark:text-[#8a8f98]" />
             </Button>
           </ActionTooltip>
         </div>
@@ -220,9 +409,10 @@ export default function ProjectToolbar({
             <ActionTooltip label="Filter projects" shortcut="F">
               <Button
                 variant={isFilterOpen ? "secondary" : "ghost"}
-                size="sm"
+                size="small"
                 onClick={() => {
                   setIsDisplayOptionsOpen(false);
+                  setIsAiFilterOpen(false);
                   setIsFilterOpen(!isFilterOpen);
                   if (isFilterOpen) {
                     setActiveFilterMenu(null);
@@ -231,32 +421,38 @@ export default function ProjectToolbar({
                     setLabelSearchTerm("");
                   }
                 }}
-                className={`flex-shrink-0 w-[28px] h-[28px] rounded-full p-0 flex items-center justify-center ${
-                  isFilterOpen
-                    ? "bg-zinc-200 text-zinc-900 dark:bg-white/[0.1] dark:text-white"
-                    : "bg-black/[0.04] dark:bg-white/[0.04] text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-[#e8e8e8]"
+                className={`flex-shrink-0 relative w-[28px] h-[28px] rounded-md p-0 flex items-center justify-center transition-colors ${
+                  isFilterOpen || activeFilterCount > 0
+                    ? "bg-black/[0.08] text-zinc-900 dark:bg-white/[0.1] dark:text-white"
+                    : "bg-transparent text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:bg-white/[0.06] dark:hover:text-[#e8e8e8]"
                 }`}
               >
                 <Filter size={13} />
+                {activeFilterCount > 0 && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-accent text-white text-[9.5px] font-bold flex items-center justify-center shadow-xs">
+                    {activeFilterCount}
+                  </span>
+                )}
               </Button>
             </ActionTooltip>
 
             <ActionTooltip label="Display options" shortcut="V">
               <Button
                 variant={isDisplayOptionsOpen ? "secondary" : "ghost"}
-                size="sm"
+                size="small"
                 onClick={() => {
                   setIsFilterOpen(false);
+                  setIsAiFilterOpen(false);
                   setActiveFilterMenu(null);
                   setActiveNestedFilterMenu(null);
                   setFilterSearchTerm("");
                   setLabelSearchTerm("");
                   setIsDisplayOptionsOpen(!isDisplayOptionsOpen);
                 }}
-                className={`flex-shrink-0 relative w-[28px] h-[28px] rounded-full p-0 flex items-center justify-center ${
+                className={`flex-shrink-0 relative w-[28px] h-[28px] rounded-md p-0 flex items-center justify-center transition-colors ${
                   isDisplayOptionsOpen
-                    ? "bg-zinc-200 text-zinc-900 dark:bg-white/[0.1] dark:text-white"
-                    : "bg-black/[0.04] dark:bg-white/[0.04] text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-[#e8e8e8]"
+                    ? "bg-black/[0.08] text-zinc-900 dark:bg-white/[0.1] dark:text-white"
+                    : "bg-transparent text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:bg-white/[0.06] dark:hover:text-[#e8e8e8]"
                 }`}
               >
                 <Settings2 size={13} />
@@ -280,6 +476,16 @@ export default function ProjectToolbar({
                       value={filterSearchTerm}
                       onChange={(e) => setFilterSearchTerm(e.target.value)}
                       onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setIsFilterOpen(false);
+                          setActiveFilterMenu(null);
+                          setActiveNestedFilterMenu(null);
+                          setFilterSearchTerm("");
+                          e.currentTarget.blur();
+                          return;
+                        }
                         if (e.key === "Enter") {
                           e.preventDefault();
                           const term = filterSearchTerm.trim().toLowerCase();
@@ -296,78 +502,50 @@ export default function ProjectToolbar({
                   </div>
                 </div>
 
-                <div
-                  className="flex flex-col px-1 pb-1.5 border-b border-black/[0.06] dark:border-white/5 mb-1.5 gap-0.5 relative"
-                  onMouseEnter={() => setActiveFilterMenu("Advanced filter")}
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
+                <div className="flex flex-col px-1 pb-1.5 border-b border-black/[0.06] dark:border-white/5 mb-1.5 gap-0.5 relative">
+                  <AiFilterMenuButton
+                    onClick={() => {
+                      setIsFilterOpen(false);
+                      setActiveFilterMenu(null);
+                      setIsAiFilterOpen(true);
+                      setTimeout(() => aiFilterInputRef.current?.focus(), 50);
+                    }}
+                  />
+                  <AdvancedFilterMenuItem
+                    isOpen={activeFilterMenu === "Advanced filter"}
+                    onToggleOpen={() =>
                       setActiveFilterMenu(
                         activeFilterMenu === "Advanced filter"
                           ? null
                           : "Advanced filter",
                       )
                     }
-                    className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-zinc-800 dark:text-[#e8e8e8] hover:bg-black/5 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-white rounded-md w-full transition-colors group cursor-pointer"
-                  >
-                    <ListFilter
-                      size={14}
-                      className="text-zinc-500 dark:text-[#8a8f98] group-hover:text-zinc-900 dark:group-hover:text-[#e8e8e8]"
-                    />
-                    Advanced filter
-                  </button>
-                  {activeFilterMenu === "Advanced filter" && (
-                    <div className="absolute top-0 right-0 md:right-[calc(100%+8px)] w-[280px] max-w-[calc(100vw-32px)] bg-white dark:bg-[#1c1c1e] border border-black/[0.08] dark:border-white/5 rounded-xl shadow-2xl p-3 z-[60] animate-in fade-in zoom-in-95 flex flex-col gap-3">
-                      <div className="text-[13px] text-zinc-900 dark:text-white font-medium">
-                        Advanced filter
-                      </div>
-                      <input
-                        type="text"
-                        className="w-full bg-zinc-50 dark:bg-[#1c1c1e] border border-[#3b82f6] rounded-md px-3 py-1.5 text-[13px] text-zinc-900 dark:text-white outline-none focus:ring-1 focus:ring-[#3b82f6] shadow-sm transition-shadow"
-                        placeholder="e.g. is:open priority:high"
-                        autoFocus
-                        defaultValue={activeFilters.advanced || ""}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            const val = e.target.value;
-                            setActiveFilters((prev) => ({
-                              ...prev,
-                              advanced: val,
-                            }));
-                            setActiveFilterMenu(null);
-                          }
-                        }}
-                        id="advanced-filter-input"
-                      />
-                      <div className="flex justify-end gap-2 mt-1">
-                        <button
-                          onClick={() => setActiveFilterMenu(null)}
-                          className="px-3 py-1.5 text-[12px] text-zinc-600 dark:text-[#e8e8e8] hover:bg-black/5 dark:hover:bg-white/5 rounded-md transition-colors"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          onClick={() => {
-                            const val = document.getElementById(
-                              "advanced-filter-input",
-                            ).value;
-                            setActiveFilters((prev) => ({
-                              ...prev,
-                              advanced: val,
-                            }));
-                            setActiveFilterMenu(null);
-                          }}
-                          className="px-3 py-1.5 text-[12px] text-white bg-[#3b82f6] hover:bg-[#3b82f6]/90 rounded-md transition-colors"
-                        >
-                          Apply
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                    onHoverOpen={() => setActiveFilterMenu("Advanced filter")}
+                    value={activeFilters.advanced || ""}
+                    placeholder={FILTER_PRESETS.projects.advancedPlaceholder}
+                    examples={FILTER_PRESETS.projects.advancedExamples}
+                    onApply={(val) => {
+                      setActiveFilters((prev) => ({
+                        ...prev,
+                        advanced: val,
+                      }));
+                      setActiveFilterMenu(null);
+                      setIsFilterOpen(false);
+                    }}
+                    onClear={() =>
+                      setActiveFilters((prev) => ({ ...prev, advanced: "" }))
+                    }
+                    onClose={() => setActiveFilterMenu(null)}
+                  />
                 </div>
 
-                <div className="flex flex-col px-1 pb-1.5 border-b border-black/[0.06] dark:border-white/5 mb-1.5 gap-0.5 overflow-y-auto max-h-[300px]">
+                <div
+                  className={`flex flex-col px-1 pb-1.5 border-b border-black/[0.06] dark:border-white/5 mb-1.5 gap-0.5 ${
+                    filterSearchTerm.trim()
+                      ? "overflow-y-auto max-h-[300px]"
+                      : "overflow-y-auto max-h-[300px] md:overflow-visible md:max-h-none"
+                  }`}
+                >
                   {(() => {
                     const allOptions = [
                       {
@@ -376,29 +554,24 @@ export default function ProjectToolbar({
                         category: "priority",
                         subItems: [
                           {
+                            label: "No priority",
+                            icon: PRIORITY_FILTER_ICONS["No priority"],
+                          },
+                          {
                             label: "Urgent",
-                            icon: Signal,
-                            color: "text-[#e27a4a]",
+                            icon: PRIORITY_FILTER_ICONS.Urgent,
                           },
                           {
                             label: "High",
-                            icon: Signal,
-                            color: "text-[#e8e8e8]",
+                            icon: PRIORITY_FILTER_ICONS.High,
                           },
                           {
                             label: "Medium",
-                            icon: Signal,
-                            color: "text-[#8a8f98]",
+                            icon: PRIORITY_FILTER_ICONS.Medium,
                           },
                           {
                             label: "Low",
-                            icon: Signal,
-                            color: "text-[#8a8f98]/50",
-                          },
-                          {
-                            label: "No priority",
-                            icon: Signal,
-                            color: "text-[#8a8f98]/30",
+                            icon: PRIORITY_FILTER_ICONS.Low,
                           },
                         ],
                       },
@@ -406,38 +579,10 @@ export default function ProjectToolbar({
                         label: "Status",
                         icon: CircleDashed,
                         category: "status",
-                        subItems: [
-                          {
-                            label: "Backlog",
-                            icon: CircleDashed,
-                            color: "text-[#e27a4a]",
-                          },
-                          {
-                            label: "Planned",
-                            icon: Hexagon,
-                            color: "text-[#e8e8e8]",
-                          },
-                          {
-                            label: "In Progress",
-                            icon: Hexagon,
-                            color: "text-[#f2c94c]",
-                          },
-                          {
-                            label: "In Review",
-                            icon: FileText,
-                            color: "text-[#3b82f6]",
-                          },
-                          {
-                            label: "Completed",
-                            icon: CheckCircle2,
-                            color: "text-[#3b82f6]",
-                          },
-                          {
-                            label: "Canceled",
-                            icon: XCircle,
-                            color: "text-[#8a8f98]",
-                          },
-                        ],
+                        subItems: PROJECT_STATUS_OPTIONS.map((opt) => ({
+                          label: opt.value,
+                          icon: STATUS_FILTER_ICONS[opt.value],
+                        })),
                       },
                       {
                         label: "Lead",
@@ -473,23 +618,10 @@ export default function ProjectToolbar({
                         label: "Health",
                         icon: Activity,
                         category: "health",
-                        subItems: [
-                          {
-                            label: "On Track",
-                            icon: Activity,
-                            color: "text-[#e8e8e8]",
-                          },
-                          {
-                            label: "At Risk",
-                            icon: Activity,
-                            color: "text-[#e27a4a]",
-                          },
-                          {
-                            label: "Off Track",
-                            icon: Activity,
-                            color: "text-[#e24a4a]",
-                          },
-                        ],
+                        subItems: HEALTH_OPTIONS.map((opt) => ({
+                          label: opt.value,
+                          icon: HEALTH_FILTER_ICONS[opt.value],
+                        })),
                       },
                       {
                         label: "Dates",
@@ -755,13 +887,21 @@ export default function ProjectToolbar({
                       });
                     }
 
-                    return allOptions.map((item) => {
+                    return allOptions.map((item, itemIdx) => {
                       const isOpen = activeFilterMenu === item.label;
+                      const hasNestedFlyout = Boolean(
+                        item.subItems?.some((s) => s.nestedItems),
+                      );
+                      const alignBottom = itemIdx >= 8;
                       return (
                         <div
                           key={item.label}
                           className="relative"
-                          onMouseEnter={() => setActiveFilterMenu(item.label)}
+                          onMouseEnter={() => {
+                            if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+                              setActiveFilterMenu(item.label);
+                            }
+                          }}
                         >
                           <button
                             type="button"
@@ -781,15 +921,15 @@ export default function ProjectToolbar({
                             {item.subItems && (
                               <ChevronRight
                                 size={12}
-                                className={`text-zinc-500 dark:text-[#8a8f98] transition-transform ${isOpen ? "rotate-90 md:rotate-0 opacity-100" : "opacity-50 group-hover:opacity-100"}`}
+                                className={`text-zinc-500 dark:text-[#8a8f98] transition-transform ${isOpen ? "rotate-90 lg:rotate-0 opacity-100" : "opacity-50 group-hover:opacity-100"}`}
                               />
                             )}
                           </button>
 
                           {isOpen && item.subItems && (
                             <>
-                              {/* Mobile inline accordion */}
-                              <div className="md:hidden flex flex-col py-1 pl-3 pr-1 bg-black/[0.02] dark:bg-white/[0.02] border-y border-black/[0.04] dark:border-white/[0.04]">
+                              {/* Mobile & Tablet inline accordion */}
+                              <div className="lg:hidden flex flex-col py-1 pl-3 pr-1 bg-black/[0.02] dark:bg-white/[0.02] border-y border-black/[0.04] dark:border-white/[0.04]">
                                 {item.category === "label" && (
                                   <div className="px-1 py-1 pb-1.5 border-b border-black/[0.06] dark:border-white/5 mb-1">
                                     <input
@@ -936,9 +1076,11 @@ export default function ProjectToolbar({
                               </div>
 
                               {/* Desktop floating flyout */}
-                              <div className="hidden md:flex absolute top-0 right-[calc(100%+8px)] min-w-[180px] w-max bg-white dark:bg-[#1c1c1e] border border-black/[0.08] dark:border-white/5 rounded-xl shadow-2xl p-1 z-[60] animate-in fade-in zoom-in-95 flex-col gap-0.5 before:absolute before:-right-[8px] before:top-0 before:w-[8px] before:h-full">
+                              <div
+                                className={`hidden lg:flex absolute ${alignBottom ? "bottom-0" : "top-0"} right-[calc(100%+8px)] min-w-[180px] max-w-[320px] w-max bg-white dark:bg-[#1c1c1e] border border-black/[0.08] dark:border-white/5 rounded-xl shadow-2xl p-1 z-[60] animate-in fade-in zoom-in-95 flex-col gap-0.5 before:absolute before:-right-[8px] before:top-0 before:w-[8px] before:h-full`}
+                              >
                                 {item.category === "label" && (
-                                  <div className="px-1 py-1 pb-1.5 border-b border-black/[0.06] dark:border-white/5 mb-1">
+                                  <div className="px-1 py-1 pb-1.5 border-b border-black/[0.06] dark:border-white/5 mb-1 shrink-0">
                                     <input
                                       type="text"
                                       placeholder="Search or add custom label..."
@@ -951,6 +1093,13 @@ export default function ProjectToolbar({
                                     />
                                   </div>
                                 )}
+                                <div
+                                  className={
+                                    hasNestedFlyout
+                                      ? "flex flex-col gap-0.5"
+                                      : "max-h-[280px] overflow-y-auto overflow-x-hidden custom-scrollbar flex flex-col gap-0.5"
+                                  }
+                                >
                                 {item.subItems.map((subItem) => {
                                   const valToToggle =
                                     subItem.actualValue || subItem.label;
@@ -992,7 +1141,7 @@ export default function ProjectToolbar({
                                             : ""
                                         }`}
                                       >
-                                        <div className="flex items-center gap-2.5">
+                                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                           <div
                                             className={`flex-shrink-0 w-3.5 h-3.5 border rounded flex items-center justify-center transition-colors ${
                                               isSelected
@@ -1117,6 +1266,7 @@ export default function ProjectToolbar({
                                     </div>
                                   );
                                 })}
+                                </div>
                               </div>
                             </>
                           )}
@@ -1141,7 +1291,11 @@ export default function ProjectToolbar({
                       <div
                         key={item.label}
                         className="relative"
-                        onMouseEnter={() => setActiveFilterMenu(item.label)}
+                        onMouseEnter={() => {
+                          if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+                            setActiveFilterMenu(item.label);
+                          }
+                        }}
                       >
                         <button
                           type="button"
@@ -1162,7 +1316,7 @@ export default function ProjectToolbar({
 
                         {isOpen &&
                           item.isCustomInput && (
-                            <div className="absolute top-0 right-0 md:right-[calc(100%+8px)] w-[280px] max-w-[calc(100vw-32px)] bg-white dark:bg-[#1c1c1e] border border-black/[0.08] dark:border-white/5 rounded-xl shadow-2xl p-3 z-[60] animate-in fade-in zoom-in-95 flex flex-col gap-3">
+                            <div className="absolute bottom-0 right-0 lg:right-[calc(100%+8px)] w-[280px] max-w-[calc(100vw-32px)] bg-white dark:bg-[#1c1c1e] border border-black/[0.08] dark:border-white/5 rounded-xl shadow-2xl p-3 z-[60] animate-in fade-in zoom-in-95 flex flex-col gap-3">
                             <div className="text-[13px] text-zinc-900 dark:text-white font-medium">
                               {item.placeholder}
                             </div>
@@ -1220,8 +1374,44 @@ export default function ProjectToolbar({
                     );
                   })}
                 </div>
+                {activeFilterCount > 0 && (
+                  <div className="mt-1 pt-1.5 px-2 border-t border-black/[0.06] dark:border-white/5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearAllProjectFilters();
+                        setIsFilterOpen(false);
+                        setActiveFilterMenu(null);
+                      }}
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 text-[12px] font-medium transition-colors cursor-pointer"
+                    >
+                      <span>Clear all filters</span>
+                      <RotateCcw size={12} />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
+
+            <AnimatePresence>
+              {isAiFilterOpen && (
+                <AiFilterPopover
+                  mode="projects"
+                  projects={projects}
+                  popoverRef={aiFilterRef}
+                  inputRef={aiFilterInputRef}
+                  query={aiFilterQuery}
+                  setQuery={setAiFilterQuery}
+                  placeholder={FILTER_PRESETS.projects.aiPlaceholder}
+                  suggestions={FILTER_PRESETS.projects.aiSuggestions}
+                  onApply={applyAiFilter}
+                  onClose={() => {
+                    setIsAiFilterOpen(false);
+                    setAiFilterQuery("");
+                  }}
+                />
+              )}
+            </AnimatePresence>
 
             {/* Display Options Panel Popover */}
             {isDisplayOptionsOpen && (
@@ -1229,32 +1419,32 @@ export default function ProjectToolbar({
                 ref={displayOptionsRef}
                 className="absolute top-[calc(100%+16px)] right-0 w-[310px] max-w-[calc(100vw-32px)] bg-white dark:bg-[#1c1c1e] border border-black/[0.08] dark:border-white/5 rounded-xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-3"
               >
-                <ViewSwitcher
-                  views={[
-                    {
-                      value: "list",
-                      label: "List",
-                      icon: <AlignJustify size={14} />,
-                    },
-                    {
-                      value: "board",
-                      label: "Board",
-                      icon: <LayoutGrid size={14} />,
-                    },
-                    ...(!isMobile
-                      ? [
-                          {
-                            value: "timeline",
-                            label: "Timeline",
-                            icon: <AlignLeft size={14} />,
-                          },
-                        ]
-                      : []),
-                  ]}
-                  activeView={activeView}
-                  onViewChange={setActiveView}
-                  layoutId="projectsViewActivePill"
-                />
+                <SegmentedControl
+                  aria-label="Project layout view"
+                  selectedKeys={[activeView]}
+                  onSelectionChange={(keys) => {
+                    const next = Array.from(keys)[0];
+                    if (next && next !== activeView) {
+                      setActiveView(String(next));
+                    }
+                  }}
+                  className="w-full flex"
+                >
+                  <SegmentedControlItem id="list" className="flex-1 gap-1.5">
+                    <AlignJustify size={14} aria-hidden />
+                    <span>List</span>
+                  </SegmentedControlItem>
+                  <SegmentedControlItem id="board" className="flex-1 gap-1.5">
+                    <LayoutGrid size={14} aria-hidden />
+                    <span>Board</span>
+                  </SegmentedControlItem>
+                  {!isMobile && (
+                    <SegmentedControlItem id="timeline" className="flex-1 gap-1.5">
+                      <AlignLeft size={14} aria-hidden />
+                      <span>Timeline</span>
+                    </SegmentedControlItem>
+                  )}
+                </SegmentedControl>
 
                 <div className="px-1 flex flex-col gap-3 pb-3 border-b border-black/[0.06] dark:border-white/5">
                   <div className="flex items-center justify-between">
@@ -1580,6 +1770,105 @@ export default function ProjectToolbar({
           </div>
         </div>
       </div>
+
+      {activeFilterCount > 0 && (
+        <div className="flex items-center flex-wrap gap-1.5 text-[11.5px] animate-in fade-in duration-150">
+          <span className="text-zinc-400 dark:text-[#8a8f98] text-[11px] font-medium mr-1">
+            Filtered by:
+          </span>
+          {searchQuery?.trim() && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/[0.04] dark:bg-white/[0.08] text-zinc-800 dark:text-zinc-200 border border-black/[0.06] dark:border-white/10">
+              <span className="text-zinc-400 dark:text-[#8a8f98] font-medium">Search:</span>
+              <span className="font-semibold truncate max-w-[140px]">"{searchQuery}"</span>
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="p-0.5 hover:bg-black/10 dark:hover:bg-white/15 rounded-full cursor-pointer text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors"
+                title="Clear search"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          )}
+          {activeFilters?.advanced?.trim() && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#3b82f6]/10 text-[#3b82f6] dark:text-[#60a5fa] border border-[#3b82f6]/20">
+              <span className="font-medium opacity-80">Advanced:</span>
+              <span className="font-semibold font-mono truncate max-w-[180px]">
+                {activeFilters.advanced}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveFilters((prev) => ({ ...prev, advanced: "" }))
+                }
+                className="p-0.5 hover:bg-[#3b82f6]/15 rounded-full cursor-pointer transition-colors"
+                title="Remove advanced filter"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          )}
+          {Object.entries(activeFilters || {}).flatMap(([catKey, values]) => {
+            if (catKey === "advanced" || !Array.isArray(values)) return [];
+            const resolveUserLabel = (list, val) =>
+              list.find((u) => u.actualValue === String(val))?.user?.name ||
+              list.find((u) => u.actualValue === String(val))?.label ||
+              val;
+            const catNames = {
+              status: "Status",
+              priority: "Priority",
+              lead: "Lead",
+              health: "Health",
+              label: "Label",
+              dates: "Dates",
+              members: "Member",
+              creator: "Creator",
+              lead_team: "Team",
+              milestones: "Milestone",
+              title_summary: "Title",
+              specific_project: "Project",
+            };
+            return values.map((val) => {
+              const displayVal =
+                catKey === "lead"
+                  ? resolveUserLabel(dynamicLeads, val)
+                  : catKey === "members"
+                    ? resolveUserLabel(dynamicMembers, val)
+                    : catKey === "creator"
+                      ? resolveUserLabel(dynamicCreators, val)
+                      : String(val);
+              return (
+                <span
+                  key={`${catKey}-${val}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/[0.04] dark:bg-white/[0.08] text-zinc-800 dark:text-zinc-200 border border-black/[0.06] dark:border-white/10"
+                >
+                  <span className="text-zinc-400 dark:text-[#8a8f98] font-medium">
+                    {catNames[catKey] || catKey}:
+                  </span>
+                  <span className="font-semibold truncate max-w-[140px]">
+                    {displayVal}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => toggleFilter(catKey, val)}
+                    className="p-0.5 hover:bg-black/10 dark:hover:bg-white/15 rounded-full cursor-pointer text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors"
+                    title="Remove filter"
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              );
+            });
+          })}
+          <button
+            type="button"
+            onClick={clearAllProjectFilters}
+            className="text-zinc-500 hover:text-rose-500 dark:text-[#8a8f98] dark:hover:text-rose-400 ml-1 text-[11px] font-medium cursor-pointer transition-colors"
+          >
+            Clear all
+          </button>
+        </div>
+      )}
     </div>
   );
 }

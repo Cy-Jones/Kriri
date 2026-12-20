@@ -1,7 +1,9 @@
-import { useState, useRef, useEffect } from "react";
-import { createPortal } from "react-dom";
+import { useState, useEffect } from "react";
+import { RiArrowLeftSLine, RiArrowRightSLine, RiCloseLine, RiRestartLine } from "@remixicon/react";
 import { motion } from "motion/react";
+import PickerPortal from "./PickerPortal";
 import { playUiSound } from "../lib/sound";
+import { cx } from "@/utils/cx";
 
 export default function DatePicker({
   value,
@@ -14,17 +16,12 @@ export default function DatePicker({
   const [activeTab, setActiveTab] = useState("Day");
   const tabs = ["Day", "Month", "Quarter", "Half-year", "Year"];
 
-  // Ref for click outside
-  const popoverRef = useRef(null);
-
   useEffect(() => {
-    function handleClickOutside(event) {
-      if (popoverRef.current && !popoverRef.current.contains(event.target)) {
-        onClose();
-      }
+    function handleKeyDown(e) {
+      if (e.key === "Escape") onClose();
     }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
   const handleSelect = (val) => {
@@ -113,319 +110,257 @@ export default function DatePicker({
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const positionClass =
-    placement === "top" ? "bottom-full mb-2" : "top-full mt-2";
-  const alignClass = align === "right" ? "right-0" : "left-0";
-
-  const pickerContent = (
-    <div
-      ref={popoverRef}
-      className={`bg-white dark:bg-[var(--surface-elevated,#1e1f21)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl shadow-2xl ${
-        isMobile
-          ? "w-[300px] max-w-[calc(100vw-32px)] z-[100]"
-          : `absolute ${positionClass} ${alignClass} w-[270px] z-[70]`
-      } text-zinc-900 dark:text-white overflow-hidden text-[12px] sm:text-[12.5px] flex flex-col`}
-    >
-      <div className="p-2.5 sm:p-3 pb-2 border-b border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))]">
-        <div className="flex items-center justify-between mb-1.5">
-          <span className="text-zinc-500 dark:text-[#8a8f98] font-medium text-[11.5px] sm:text-[12px]">
-            {placeholder}
-          </span>
-          {isMobile && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white p-0.5 rounded transition-colors"
-            >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          )}
-        </div>
-        <div className="relative flex items-center w-full bg-zinc-50 dark:bg-[var(--surface,#1b1c1e)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] focus-within:border-[var(--kriri-accent,#5e6ad2)] rounded-md px-2 py-0.5 min-h-[30px] transition-colors">
-          {value ? (
-            <div className="flex items-center justify-between w-full">
-              <span className="bg-indigo-50 dark:bg-[#5e6ad2]/20 text-indigo-600 dark:text-[#aebdf8] px-1.5 py-0.5 rounded text-[12px] font-medium">
-                {(() => {
-                  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-                    const [y, m, d] = value.split("-");
-                    const dateObj = new Date(y, m - 1, d);
-                    return dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-                  }
-                  const dateObj = new Date(value);
-                  if (!isNaN(dateObj.getTime())) {
-                    return dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-                  }
-                  return value;
-                })()}
-              </span>
+  return (
+    <PickerPortal onClose={onClose} align={align} placement={placement} isMobile={isMobile}>
+      <div
+        className={cx(
+          "flex flex-col overflow-hidden rounded-2xl border border-border-button-default bg-background-primary-default text-text-primary shadow-dropdown",
+          "animate-in fade-in-0 zoom-in-95 duration-150",
+          isMobile ? "w-[336px] max-w-[calc(100vw-32px)] max-h-[80vh]" : "w-[336px]"
+        )}
+      >
+        <div className="border-b border-separator-border p-3 pb-2.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-caption-1-medium text-text-secondary">
+              {placeholder}
+            </span>
+            {isMobile && (
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChange(null);
-                }}
-                className="text-zinc-500 hover:text-zinc-800 dark:text-[#85868a] dark:hover:text-[#d1d2d5] bg-zinc-200 hover:bg-zinc-300 dark:bg-[#333538] dark:hover:bg-[#3f4145] rounded-full p-[3px] transition-colors flex items-center justify-center"
+                onClick={onClose}
+                aria-label="Close"
+                className="flex size-6 items-center justify-center rounded-md text-foreground-icon-tertiary transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
               >
-                <svg
-                  width="8"
-                  height="8"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                >
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
+                <RiCloseLine className="size-4" />
               </button>
-            </div>
-          ) : (
-            <input
-              autoFocus
-              placeholder="Try: May 2027, Q4, 05/20/2027"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") e.preventDefault();
-              }}
-              className="w-full bg-transparent border-none text-[12px] text-zinc-900 dark:text-white focus:outline-none placeholder:text-zinc-400 dark:placeholder:text-[#55565a]"
-            />
-          )}
-        </div>
-
-        <div className="flex items-center p-0.5 rounded-full bg-black/[0.04] dark:bg-white/[0.04] border border-black/[0.06] dark:border-white/[0.06] mt-2.5">
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab;
-            return (
-              <button
-                type="button"
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={`relative flex-1 py-1 text-center rounded-full text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer select-none ${
-                  isActive
-                    ? "text-zinc-900 dark:text-white"
-                    : "text-zinc-600 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white"
-                }`}
-              >
-                {isActive && (
-                  <motion.div
-                    layoutId="datePickerActiveTab"
-                    className="absolute inset-0 bg-white dark:bg-white/[0.12] border border-black/10 dark:border-white/10 rounded-full shadow-xs pointer-events-none"
-                    transition={{
-                      type: "spring",
-                      stiffness: 450,
-                      damping: 35,
-                    }}
-                  />
-                )}
-                <span className="relative z-10">{tab}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="p-2.5 sm:p-3 flex-1 overflow-y-auto max-h-[240px] custom-scrollbar">
-        {activeTab === "Day" && (
-          <div>
-            <div className="flex items-center justify-between mb-3 text-[13px]">
-              <span className="font-medium text-zinc-900 dark:text-white">
-                {monthName} {year}
-              </span>
-              <div className="flex items-center gap-3 text-zinc-500 dark:text-[#85868a]">
-                <button
-                  type="button"
-                  onClick={returnToToday}
-                  className="hover:text-zinc-900 dark:hover:text-white mt-0.5"
-                  title="Return to today"
-                >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                  >
-                    <path d="M9 14L4 9l5-5" />
-                    <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v2.5" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => changeMonth(-1)}
-                  className="hover:text-zinc-900 dark:hover:text-white"
-                >
-                  &lt;
-                </button>
-                <button
-                  type="button"
-                  onClick={() => changeMonth(1)}
-                  className="hover:text-zinc-900 dark:hover:text-white"
-                >
-                  &gt;
-                </button>
-              </div>
-            </div>
-            <div className="grid grid-cols-7 gap-y-1.5 text-center text-[11px] sm:text-[12px]">
-              {((typeof window !== "undefined" ? localStorage.getItem("kriri-first-day") || "monday" : "monday") === "monday"
-                ? ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
-                : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
-              ).map((d) => (
-                <div key={d} className="text-zinc-400 dark:text-[#55565a] font-medium mb-0.5">
-                  {d}
-                </div>
-              ))}
-              {daysGrid.map((dayObj, i) => {
-                const isSelected = dayObj.formatted === selectedFormatted;
-                const isToday = dayObj.formatted === todayFormatted;
-
-                return (
-                  <button
-                    type="button"
-                    key={i}
-                    onClick={() => handleSelect(dayObj.formatted)}
-                    className={`w-6.5 h-6.5 mx-auto rounded-full flex items-center justify-center transition-colors text-[11px] sm:text-[11.5px] ${
-                      isSelected
-                        ? "bg-zinc-900 text-white dark:bg-white/10 dark:text-white border border-zinc-900 dark:border-[#55565a]"
-                        : dayObj.isCurrentMonth
-                          ? "text-zinc-800 hover:bg-black/5 hover:text-zinc-900 dark:text-[#d1d2d5] dark:hover:bg-white/10 dark:hover:text-white"
-                          : "text-zinc-400 hover:bg-black/[0.03] hover:text-zinc-600 dark:text-[#55565a] dark:hover:bg-white/5 dark:hover:text-[#85868a]"
-                    } ${
-                      isToday && !isSelected ? "border border-zinc-300 dark:border-[#55565a]" : ""
-                    }`}
-                  >
-                    {dayObj.dayNumber}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {activeTab === "Month" && (
-          <div className="flex flex-col gap-6">
-            {[2024, 2025, 2026, 2027, 2028, 2029, 2030].map((year) => (
-              <div key={year} className="flex flex-col gap-4">
-                <div className="text-[12px] font-medium text-zinc-500 dark:text-[#85868a]">
-                  {year}
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    "Jan",
-                    "Feb",
-                    "Mar",
-                    "Apr",
-                    "May",
-                    "Jun",
-                    "Jul",
-                    "Aug",
-                    "Sep",
-                    "Oct",
-                    "Nov",
-                    "Dec",
-                  ].map((m) => (
-                    <button
-                      type="button"
-                      key={m}
-                      onClick={() => handleSelect(`${m} ${year}`)}
-                      className="px-2 py-1 rounded-full border border-black/10 dark:border-[#333538] hover:bg-black/5 dark:hover:bg-white/5 text-zinc-700 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white transition-colors"
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {activeTab === "Quarter" && (
-          <div className="flex flex-col gap-6">
-            {[2024, 2025, 2026, 2027, 2028, 2029, 2030].map((year) => (
-              <div key={year}>
-                <div className="text-[12px] font-medium text-zinc-500 dark:text-[#85868a] mb-2">
-                  {year}
-                </div>
-                <div className="grid grid-cols-4 gap-2">
-                  {["Q1", "Q2", "Q3", "Q4"].map((q) => (
-                    <button
-                      type="button"
-                      key={q}
-                      onClick={() => handleSelect(`${q} ${year}`)}
-                      className="px-2 py-1 rounded-full border border-black/10 dark:border-[#333538] hover:bg-black/5 dark:hover:bg-white/5 text-zinc-700 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white transition-colors text-center"
-                    >
-                      {q}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {activeTab === "Half-year" && (
-          <div className="flex flex-col gap-6">
-            {[2024, 2025, 2026, 2027, 2028, 2029, 2030].map((year) => (
-              <div key={year}>
-                <div className="text-[12px] font-medium text-zinc-500 dark:text-[#85868a] mb-2">
-                  {year}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {["H1", "H2"].map((h) => (
-                    <button
-                      type="button"
-                      key={h}
-                      onClick={() => handleSelect(`${h} ${year}`)}
-                      className="px-2 py-1 rounded-full border border-black/10 dark:border-[#333538] hover:bg-black/5 dark:hover:bg-white/5 text-zinc-700 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white transition-colors text-center"
-                    >
-                      {h}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {activeTab === "Year" && (
-          <div className="flex flex-col gap-2">
-            {[2024, 2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032].map(
-              (year) => (
-                <button
-                  type="button"
-                  key={year}
-                  onClick={() => handleSelect(`${year}`)}
-                  className="px-2 py-1.5 rounded-full border border-black/10 dark:border-[#333538] hover:bg-black/5 dark:hover:bg-white/5 text-zinc-700 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white transition-colors text-center font-medium"
-                >
-                  {year}
-                </button>
-              ),
             )}
           </div>
-        )}
+          <div className="relative flex min-h-8 w-full items-center rounded-lg border border-border-button-default bg-background-secondary-default px-2.5 py-1 transition-colors focus-within:border-border-focus-ring">
+            {value ? (
+              <div className="flex w-full items-center justify-between gap-2">
+                <span className="rounded-md bg-accent-500/12 px-2 py-0.5 text-caption-1-medium text-text-primary">
+                  {(() => {
+                    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                      const [y, m, d] = value.split("-");
+                      const dateObj = new Date(y, m - 1, d);
+                      return dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+                    }
+                    const dateObj = new Date(value);
+                    if (!isNaN(dateObj.getTime())) {
+                      return dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+                    }
+                    return value;
+                  })()}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear date"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onChange(null);
+                  }}
+                  className="flex size-5 items-center justify-center rounded-full bg-background-primary-default text-foreground-icon-tertiary transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
+                >
+                  <RiCloseLine className="size-3.5" />
+                </button>
+              </div>
+            ) : (
+              <input
+                autoFocus
+                placeholder="Try: May 2027, Q4, 05/20/2027"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.preventDefault();
+                }}
+                className="w-full border-none bg-transparent text-caption-1-regular text-text-primary outline-none placeholder:text-text-placeholder"
+              />
+            )}
+          </div>
+
+          <div className="mt-2.5 flex items-center justify-between gap-0.5 overflow-x-auto no-scrollbar rounded-full border border-separator-border bg-background-secondary-default p-1">
+            {tabs.map((tab) => {
+              const isActive = activeTab === tab;
+              return (
+                <button
+                  type="button"
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  className={cx(
+                    "relative shrink-0 cursor-pointer select-none whitespace-nowrap rounded-full px-2.5 py-1 text-center text-caption-1-medium transition-colors",
+                    isActive
+                      ? "text-text-primary"
+                      : "text-text-tertiary hover:text-text-primary"
+                  )}
+                >
+                  {isActive && (
+                    <motion.div
+                      layoutId="datePickerActiveTab"
+                      className="pointer-events-none absolute inset-0 rounded-full border border-border-button-default bg-background-primary-default shadow-2xs"
+                      transition={{
+                        type: "spring",
+                        stiffness: 450,
+                        damping: 35,
+                      }}
+                    />
+                  )}
+                  <span className="relative z-10">{tab}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="custom-scrollbar max-h-[256px] flex-1 overflow-y-auto p-3">
+          {activeTab === "Day" && (
+            <div>
+              <div className="mb-3 flex items-center justify-between">
+                <span className="text-body-2-medium text-text-primary">
+                  {monthName} {year}
+                </span>
+                <div className="flex items-center gap-1 text-foreground-icon-tertiary">
+                  <button
+                    type="button"
+                    onClick={returnToToday}
+                    className="flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
+                    title="Return to today"
+                  >
+                    <RiRestartLine className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changeMonth(-1)}
+                    aria-label="Previous month"
+                    className="flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
+                  >
+                    <RiArrowLeftSLine className="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changeMonth(1)}
+                    aria-label="Next month"
+                    className="flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
+                  >
+                    <RiArrowRightSLine className="size-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-7 gap-y-1 text-center">
+                {((typeof window !== "undefined" ? localStorage.getItem("kriri-first-day") || "monday" : "monday") === "monday"
+                  ? ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+                  : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+                ).map((d) => (
+                  <div key={d} className="mb-0.5 text-caption-1-medium text-text-tertiary">
+                    {d}
+                  </div>
+                ))}
+                {daysGrid.map((dayObj, i) => {
+                  const isSelected = dayObj.formatted === selectedFormatted;
+                  const isToday = dayObj.formatted === todayFormatted;
+
+                  return (
+                    <button
+                      type="button"
+                      key={i}
+                      onClick={() => handleSelect(dayObj.formatted)}
+                      className={cx(
+                        "mx-auto flex size-7 cursor-pointer items-center justify-center rounded-full text-caption-1-medium tabular-nums transition-colors",
+                        isSelected
+                          ? "border border-border-focus-ring bg-accent-500 text-white"
+                          : dayObj.isCurrentMonth
+                            ? "text-text-primary hover:bg-dropdown-item-hover-background"
+                            : "text-text-tertiary hover:bg-dropdown-item-hover-background hover:text-text-secondary",
+                        isToday && !isSelected && "border border-border-button-default"
+                      )}
+                    >
+                      {dayObj.dayNumber}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "Month" && (
+            <div className="flex flex-col gap-5">
+              {[2024, 2025, 2026, 2027, 2028, 2029, 2030].map((yr) => (
+                <div key={yr} className="flex flex-col gap-2">
+                  <div className="text-caption-1-medium text-text-tertiary">{yr}</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((m) => (
+                      <button
+                        type="button"
+                        key={m}
+                        onClick={() => handleSelect(`${m} ${yr}`)}
+                        className="cursor-pointer rounded-full border border-border-button-default bg-background-secondary-default px-2 py-1 text-caption-1-medium text-text-secondary transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeTab === "Quarter" && (
+            <div className="flex flex-col gap-5">
+              {[2024, 2025, 2026, 2027, 2028, 2029, 2030].map((yr) => (
+                <div key={yr}>
+                  <div className="mb-2 text-caption-1-medium text-text-tertiary">{yr}</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {["Q1", "Q2", "Q3", "Q4"].map((q) => (
+                      <button
+                        type="button"
+                        key={q}
+                        onClick={() => handleSelect(`${q} ${yr}`)}
+                        className="cursor-pointer rounded-full border border-border-button-default bg-background-secondary-default px-2 py-1 text-center text-caption-1-medium text-text-secondary transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeTab === "Half-year" && (
+            <div className="flex flex-col gap-5">
+              {[2024, 2025, 2026, 2027, 2028, 2029, 2030].map((yr) => (
+                <div key={yr}>
+                  <div className="mb-2 text-caption-1-medium text-text-tertiary">{yr}</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {["H1", "H2"].map((h) => (
+                      <button
+                        type="button"
+                        key={h}
+                        onClick={() => handleSelect(`${h} ${yr}`)}
+                        className="cursor-pointer rounded-full border border-border-button-default bg-background-secondary-default px-2 py-1 text-center text-caption-1-medium text-text-secondary transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
+                      >
+                        {h}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeTab === "Year" && (
+            <div className="flex flex-col gap-1.5">
+              {[2024, 2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032].map((yr) => (
+                <button
+                  type="button"
+                  key={yr}
+                  onClick={() => handleSelect(`${yr}`)}
+                  className="cursor-pointer rounded-full border border-border-button-default bg-background-secondary-default px-2 py-1.5 text-center text-caption-1-medium text-text-secondary transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
+                >
+                  {yr}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </PickerPortal>
   );
-
-  if (isMobile && typeof document !== "undefined") {
-    return createPortal(
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in-0 duration-150">
-        {pickerContent}
-      </div>,
-      document.body
-    );
-  }
-
-  return pickerContent;
 }

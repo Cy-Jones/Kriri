@@ -29,12 +29,19 @@ import {
 import { api } from "../lib/api";
 import { toast } from "../lib/toast";
 import KririPromptInput from "../components/ai/KririPromptInput";
+import RichTokenText from "../components/ui/RichTokenText";
+import { parseAgentSubmission, hasNonEmptyTokenContent } from "../lib/tokenInputs";
 import InlineDecisionCard from "../components/ai/InlineDecisionCard";
 import TodoList from "../components/agents/todo-list";
 import { MessageScroller } from "../components/agents/message-scroller";
 import FormattedAIMessage from "../components/ai/FormattedAIMessage";
 import ExecutiveProjectCard from "../components/ai/ExecutiveProjectCard";
 import { generatePlanForPrompt, startPlanStepper } from "../lib/agentPlanHelper";
+import RoleAccessNotice from "../components/RoleAccessNotice";
+import { useWorkspaceRole } from "../hooks/useWorkspaceRole";
+import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
+import { AlertDialog, Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
+import { Button } from "@/components/base/buttons/button";
 
 const QUICK_EXAMPLES = [
   {
@@ -54,6 +61,13 @@ const QUICK_EXAMPLES = [
 export default function Agent() {
   const { user } = useUser();
   const { organization } = useOrganization();
+  const {
+    role: workspaceRole,
+    isGuest,
+    isViewer,
+    canUseAIReadOnly,
+    canUseAIWrite,
+  } = useWorkspaceRole();
   const firstName = user?.firstName || user?.fullName?.split(" ")[0];
   const [searchParams, setSearchParams] = useSearchParams();
   const outletContext = useOutletContext();
@@ -116,6 +130,7 @@ export default function Agent() {
     }
   });
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
+  const [pendingDeleteChat, setPendingDeleteChat] = useState(null);
   const [renameText, setRenameText] = useState("");
   const [isAtLiveEdge, setIsAtLiveEdge] = useState(true);
   const [accessMode, setAccessMode] = useState(() => {
@@ -126,7 +141,13 @@ export default function Agent() {
     }
   });
 
+  const effectiveAccessMode = canUseAIWrite ? accessMode : "read_only";
+
   const handleAccessModeChange = (mode) => {
+    if (!canUseAIWrite && mode === "read_write") {
+      setAccessMode("read_only");
+      return;
+    }
     setAccessMode(mode);
     try {
       localStorage.setItem("kriri_ai_access_mode", mode);
@@ -145,6 +166,7 @@ export default function Agent() {
   const prevWorkspaceKeyRef = useRef(userScopeKey);
   const currentConvIdRef = useRef(currentConvId);
   const isStartingNewChatRef = useRef(false);
+  const skipUrlSyncForRef = useRef(null);
 
   useEffect(() => {
     currentConvIdRef.current = currentConvId;
@@ -210,6 +232,7 @@ export default function Agent() {
       setConversations((prev) =>
         prev.map((c) => (c.id === currentConvId ? { ...c, title: newTitle } : c))
       );
+      window.dispatchEvent(new CustomEvent("kriri-agent-conversations-changed"));
       toast.success("Chat renamed");
     } catch (err) {
       console.error("Failed to rename conversation:", err);
@@ -229,6 +252,7 @@ export default function Agent() {
       try {
         localStorage.setItem("kriri_pinned_chats", JSON.stringify(next));
       } catch {}
+      window.dispatchEvent(new CustomEvent("kriri-agent-conversations-changed"));
       return next;
     });
   };
@@ -242,21 +266,41 @@ export default function Agent() {
       localStorage.removeItem("kriri_agent_active_input");
     } catch {}
 
+    const wantsNew = searchParams.get("new") === "1";
+    if (wantsNew) {
+      skipUrlSyncForRef.current = null;
+      startNewChat();
+      loadConversations();
+      return;
+    }
+
     if (isStartingNewChatRef.current) {
       isStartingNewChatRef.current = false;
       return;
     }
 
     const urlCid = searchParams.get("conversationId");
+    if (urlCid && skipUrlSyncForRef.current === String(urlCid)) {
+      skipUrlSyncForRef.current = null;
+      return;
+    }
+    skipUrlSyncForRef.current = null;
+
     const savedConvId = localStorage.getItem(convStorageKey);
 
     loadConversations().then((list) => {
       if (urlCid) {
-        selectConversation(urlCid);
+        const matched = Array.isArray(list)
+          ? list.find((c) => String(c.id) === String(urlCid))
+          : null;
+        selectConversation(matched ? matched.id : urlCid);
         return;
       }
       if (savedConvId && savedConvId !== "null" && savedConvId !== "undefined") {
-        selectConversation(savedConvId);
+        const matched = Array.isArray(list)
+          ? list.find((c) => String(c.id) === String(savedConvId))
+          : null;
+        selectConversation(matched ? matched.id : savedConvId);
         return;
       }
       // If user had no active conversation selected in this workspace, restore their most recent conversation
@@ -265,6 +309,14 @@ export default function Agent() {
       }
     });
   }, [userScopeKey, searchParams, convStorageKey]);
+
+  useEffect(() => {
+    const handleNewChatShortcut = () => {
+      startNewChat();
+    };
+    window.addEventListener("kriri-agent-new-chat", handleNewChatShortcut);
+    return () => window.removeEventListener("kriri-agent-new-chat", handleNewChatShortcut);
+  });
 
   // 2. Handle workspace or user switching without losing chats or drafts
   useEffect(() => {
@@ -358,6 +410,7 @@ export default function Agent() {
       const data = await api.get("/ai/conversations");
       const list = Array.isArray(data) ? data : data.data || [];
       setConversations(list);
+      window.dispatchEvent(new CustomEvent("kriri-agent-conversations-changed"));
       return list;
     } catch (err) {
       console.error("Failed to load conversations:", err);
@@ -386,6 +439,10 @@ export default function Agent() {
       localStorage.setItem(convStorageKey, String(convId));
     } catch {}
     setIsDropdownOpen(false);
+    if (convId && searchParams.get("conversationId") !== String(convId)) {
+      skipUrlSyncForRef.current = String(convId);
+      setSearchParams({ conversationId: String(convId) }, { replace: true });
+    }
 
     try {
       const data = await api.get(`/ai/conversations/${convId}/messages`);
@@ -456,19 +513,34 @@ export default function Agent() {
     setSearchParams({}, { replace: true });
   };
 
-  const deleteConversation = async (e, convId) => {
-    e.stopPropagation();
+  const requestDeleteConversation = (e, conv) => {
+    e?.stopPropagation?.();
+    if (!conv?.id) return;
+    setIsDropdownOpen(false);
+    setPendingDeleteChat({
+      id: conv.id,
+      title: conv.title || "Untitled Conversation",
+    });
+  };
+
+  const confirmDeleteConversation = async () => {
+    if (!pendingDeleteChat?.id) return;
+    const convId = pendingDeleteChat.id;
     try {
       await api.delete(`/ai/conversations/${convId}`);
       try {
         localStorage.removeItem(getDraftKey(convId, userScopeKey));
       } catch {}
-      setConversations((prev) => prev.filter((c) => c.id !== convId));
-      if (currentConvId === convId) {
+      setConversations((prev) => prev.filter((c) => String(c.id) !== String(convId)));
+      window.dispatchEvent(new CustomEvent("kriri-agent-conversations-changed"));
+      if (String(currentConvId) === String(convId)) {
         startNewChat();
       }
+      toast.success("Chat deleted");
     } catch (err) {
       console.error("Failed to delete conversation:", err);
+      toast.error(err?.response?.data?.error || err?.message || "Failed to delete chat");
+      throw err;
     }
   };
 
@@ -555,8 +627,8 @@ export default function Agent() {
   };
 
   const handleSend = async (customPrompt = null) => {
-    const textToSend = customPrompt || input;
-    if (!textToSend.trim() || loading) return;
+    const rawToSend = typeof customPrompt === "string" ? customPrompt : input;
+    if (!hasNonEmptyTokenContent(rawToSend) || loading) return;
 
     if (isListening) {
       isListeningRef.current = false;
@@ -564,25 +636,27 @@ export default function Agent() {
       setIsListening(false);
     }
 
-    const userMsg = { id: `user-${Date.now()}`, role: "user", content: textToSend };
+    const {
+      rawMessage,
+      command,
+      projectId: mentionedProjectId,
+      mentions,
+      plainText,
+      isProjectCreate,
+    } = parseAgentSubmission(rawToSend);
+    const userMsg = { id: `user-${Date.now()}`, role: "user", content: rawMessage };
     setMessages((prev) => [...prev, userMsg]);
     try {
       localStorage.removeItem(getDraftKey(currentConvId, userScopeKey));
     } catch {}
     setInput("");
 
-    const lower = textToSend.toLowerCase().trim();
-    const isProjectCreate = (
-      lower.includes("create a project") ||
-      lower.includes("create project") ||
-      lower.includes("create a new project") ||
-      lower.includes("new project")
-    );
+    const lower = plainText.toLowerCase().trim();
 
     // Only start a prompt stepper for truly complex multi-stage operations
     let planItems = [];
     if (!isProjectCreate) {
-      const pItems = generatePlanForPrompt(textToSend);
+      const pItems = generatePlanForPrompt(plainText, command);
       if (pItems && pItems.length > 0) {
         planItems = pItems;
         if (stepperRef.current) stepperRef.current.cancel();
@@ -631,7 +705,7 @@ export default function Agent() {
     }
 
     // 2. Images 3, 4, 5: Inline Multi-Step Project Creation Flow (Populating an entirely new project)
-    if (isProjectCreate) {
+    if (isProjectCreate && canUseAIWrite && effectiveAccessMode === "read_write") {
       setLoading(false);
       if (stepperRef.current) stepperRef.current.cancel();
       setActivePlan(null);
@@ -692,11 +766,13 @@ export default function Agent() {
             });
             activeConvId = convRes.id;
             setCurrentConvId(activeConvId);
+            skipUrlSyncForRef.current = String(activeConvId);
+            setSearchParams({ conversationId: String(activeConvId) }, { replace: true });
             loadConversations();
           }
           await api.post(`/ai/conversations/${activeConvId}/messages`, {
             role: "user",
-            content: textToSend,
+            content: rawMessage,
           });
           await api.post(`/ai/conversations/${activeConvId}/messages`, {
             role: "assistant",
@@ -719,14 +795,19 @@ export default function Agent() {
 
     try {
       const res = await api.post("/ai/chat", {
-        message: textToSend,
+        message: rawMessage,
+        command: command || undefined,
+        mentions,
+        project_id: mentionedProjectId || undefined,
         conversation_id: currentConvId,
-        access_mode: accessMode,
+        access_mode: effectiveAccessMode,
       });
 
       if (res.conversation_id) {
         if (!currentConvId) {
           setCurrentConvId(res.conversation_id);
+          skipUrlSyncForRef.current = String(res.conversation_id);
+          setSearchParams({ conversationId: String(res.conversation_id) }, { replace: true });
           try {
             localStorage.setItem(convStorageKey, String(res.conversation_id));
             localStorage.removeItem(getDraftKey(null, userScopeKey));
@@ -750,6 +831,7 @@ export default function Agent() {
               ...prev,
             ];
           });
+          window.dispatchEvent(new CustomEvent("kriri-agent-conversations-changed"));
         } else {
           loadConversations();
         }
@@ -1210,7 +1292,7 @@ export default function Agent() {
           name: projectName,
           description: projectDescription,
           short_summary: projectSummary,
-          status: "Planning",
+          status: "Planned",
           priority: chosenPriority,
           health: "On Track",
           start_date: startDate,
@@ -1297,6 +1379,16 @@ export default function Agent() {
   const currentTitle =
     conversations.find((c) => c.id === currentConvId)?.title || "New chat";
 
+  if (organization && (isGuest || !canUseAIReadOnly)) {
+    return (
+      <RoleAccessNotice
+        role={workspaceRole}
+        variant="restricted"
+        featureName="KRIRI AI Assistant"
+      />
+    );
+  }
+
   return (
     <div className="flex-1 flex flex-col h-full bg-[var(--card-bg,#fbfbfb)] dark:bg-[var(--card-bg,#0d0d0d)] text-zinc-900 dark:text-zinc-100 select-none overflow-hidden font-sans">
       <input
@@ -1337,7 +1429,7 @@ export default function Agent() {
             </button>
 
             {isDropdownOpen && (
-              <div className="absolute top-full left-0 mt-1.5 w-72 bg-white dark:bg-[#18181b] border border-black/10 dark:border-white/10 rounded-2xl shadow-2xl p-1.5 z-50 text-xs animate-in fade-in slide-in-from-top-1 duration-150 backdrop-blur-xl">
+              <div className="absolute top-full left-0 mt-1.5 w-72 bg-white dark:bg-[#18181b] border border-black/10 dark:border-white/10 rounded-2xl shadow-2xl p-1.5 z-50 text-xs animate-in fade-in slide-in-from-top-1 duration-150">
                 {/* Active Chat Actions (when inside a chat) */}
                 {currentConvId && (
                   <div className="space-y-0.5 pb-1">
@@ -1372,10 +1464,12 @@ export default function Agent() {
                     {/* Delete chat option */}
                     <button
                       type="button"
-                      onClick={(e) => {
-                        deleteConversation(e, currentConvId);
-                        setIsDropdownOpen(false);
-                      }}
+                      onClick={(e) =>
+                        requestDeleteConversation(e, {
+                          id: currentConvId,
+                          title: currentTitle,
+                        })
+                      }
                       className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                     >
                       <Trash2 size={13} strokeWidth={1.8} className="shrink-0" />
@@ -1438,9 +1532,10 @@ export default function Agent() {
                               </button>
                               <button
                                 type="button"
-                                onClick={(e) => deleteConversation(e, c.id)}
-                                className="opacity-0 group-hover:opacity-100 hover:text-rose-500 p-0.5 transition-opacity text-zinc-400 cursor-pointer"
+                                onClick={(e) => requestDeleteConversation(e, c)}
+                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-rose-500 p-0.5 transition-opacity text-zinc-400 cursor-pointer"
                                 title="Delete"
+                                aria-label={`Delete ${c.title || "conversation"}`}
                               >
                                 <Trash2 size={11} />
                               </button>
@@ -1484,35 +1579,45 @@ export default function Agent() {
               </h1>
 
               {/* Dynamic Pill / Auto-expanding Card Input (Image 1 & Image 2) */}
+              {isViewer && (
+                <RoleAccessNotice
+                  role={workspaceRole}
+                  variant="banner"
+                  className="w-full mb-4"
+                />
+              )}
               <div className="w-full">
                 <KririPromptInput
                   value={input}
                   onChange={setInput}
-                  onSubmit={() => handleSend()}
+                  onSubmit={(submittedText) => handleSend(submittedText)}
                   isListening={isListening}
                   onVoiceToggle={handleVoiceToggle}
                   loading={loading}
-                  placeholder="Ask Kriri"
                   variant="default"
+                  members={teamMembers}
                   onAttachFile={(file) => {
                     setInput((prev) => (prev ? `${prev} [Attached: ${file.name}]` : `Analyze file: ${file.name}`));
                   }}
                   onMention={() => {
                     setInput((prev) => (prev ? `${prev} @` : "@"));
                   }}
-                  accessMode={accessMode}
+                  accessMode={effectiveAccessMode}
                   onAccessModeChange={handleAccessModeChange}
+                  disableWriteMode={!canUseAIWrite}
                 />
               </div>
 
               {/* Horizontal Quick Kickstart Examples (Scrollable on mobile, wrapped on desktop) */}
               <div className="w-full mt-4 flex items-center sm:justify-center gap-2 overflow-x-auto no-scrollbar py-1 px-1 sm:px-2 sm:flex-wrap">
-                {QUICK_EXAMPLES.map((example, idx) => (
+                {QUICK_EXAMPLES.filter(
+                  (ex) => canUseAIWrite || ex.label !== "Create a project",
+                ).map((example, idx) => (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => handleSend(example.prompt)}
-                    className="whitespace-nowrap shrink-0 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full bg-white dark:bg-[#212121] hover:bg-zinc-50 dark:hover:bg-[#2a2a2a] border border-black/10 dark:border-white/5 hover:border-black/20 dark:hover:border-white/10 text-[12.5px] sm:text-[13px] text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-all cursor-pointer shadow-xs sm:shadow-sm"
+                    className="whitespace-nowrap shrink-0 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full bg-white dark:bg-[#212121] hover:bg-zinc-50 dark:hover:bg-[#2a2a2a] border border-black/10 dark:border-white/5 hover:border-black/20 dark:hover:border-white/10 text-[12.5px] sm:text-[13px] text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer shadow-xs sm:shadow-sm"
                   >
                     {example.label}
                   </button>
@@ -1532,7 +1637,7 @@ export default function Agent() {
               onFollowChange={(following) => setIsAtLiveEdge(following)}
               className="flex-1 min-h-0 w-full relative"
               viewportClassName="w-full"
-              contentClassName="p-3.5 sm:p-8 space-y-4 sm:space-y-5 max-w-2xl mx-auto w-full"
+              contentClassName="p-3.5 sm:p-8 space-y-4 sm:space-y-5 max-w-4xl 2xl:max-w-5xl mx-auto w-full"
             >
               {messages.map((msg, i) => (
                 <div
@@ -1562,7 +1667,7 @@ export default function Agent() {
                         data-slot="message-bubble-content"
                         className="max-w-[90%] sm:max-w-[85%] rounded-2xl sm:rounded-3xl px-3.5 py-2 sm:px-4 sm:py-2.5 whitespace-pre-wrap text-[13.5px] sm:text-[14px] leading-relaxed bg-zinc-200 dark:bg-[#212121] text-zinc-900 dark:text-zinc-100 font-normal"
                       >
-                        {msg.content}
+                        <RichTokenText content={msg.content} />
                       </div>
                     ) : (
                       <div
@@ -1642,16 +1747,18 @@ export default function Agent() {
                           <div className="text-[12px] text-zinc-600 dark:text-zinc-400 mt-0.5 leading-relaxed">
                             Issues in Kriri must be linked to a project. Create a new project to start organizing tasks and tracking progress.
                           </div>
-                          <div className="mt-3">
-                            <button
-                              type="button"
-                              onClick={() => handleSend("Create a new project")}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-black hover:opacity-90 text-xs font-semibold shadow-sm transition-all cursor-pointer"
-                            >
-                              <Plus size={13} strokeWidth={2.5} />
-                              <span>Create New Project</span>
-                            </button>
-                          </div>
+                          {canUseAIWrite && (
+                            <div className="mt-3">
+                              <button
+                                type="button"
+                                onClick={() => handleSend("Create a new project")}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-black hover:opacity-90 text-xs font-semibold shadow-sm transition-opacity cursor-pointer"
+                              >
+                                <Plus size={13} strokeWidth={2.5} />
+                                <span>Create New Project</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1673,10 +1780,7 @@ export default function Agent() {
                       collapseOnComplete={false}
                     />
                   ) : (
-                    <div className="flex gap-2 items-center text-zinc-500 dark:text-zinc-400 text-xs py-2">
-                      <div className="w-3.5 h-3.5 rounded-full border-2 border-zinc-400/30 dark:border-zinc-500/30 border-t-zinc-700 dark:border-t-zinc-200 animate-spin" />
-                      <span>Thinking...</span>
-                    </div>
+                    <AgentThinking variant="wave" label="Thinking" className="py-2" />
                   )}
                 </div>
               )}
@@ -1692,7 +1796,7 @@ export default function Agent() {
                   transition={{ duration: 0.16 }}
                   type="button"
                   onClick={() => scrollerRef.current?.scrollToBottom?.()}
-                  className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 dark:bg-[#1f1f23]/95 text-zinc-700 dark:text-zinc-200 border border-black/10 dark:border-white/10 shadow-lg hover:bg-zinc-50 dark:hover:bg-[#28282d] text-xs font-medium cursor-pointer transition-colors backdrop-blur-md"
+                  className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-[#1f1f23] text-zinc-700 dark:text-zinc-200 border border-black/10 dark:border-white/10 shadow-lg hover:bg-zinc-50 dark:hover:bg-[#28282d] text-xs font-medium cursor-pointer transition-colors"
                 >
                   <ArrowDown size={12} strokeWidth={2.2} className="text-zinc-500" />
                   <span>Jump to latest</span>
@@ -1703,99 +1807,87 @@ export default function Agent() {
             {/* Bottom Input Bar in Active Chat with Mobile Safe Area */}
             <div
               style={{ paddingBottom: "max(env(safe-area-inset-bottom, 0px), 12px)" }}
-              className="p-3 sm:p-4 max-w-2xl mx-auto w-full shrink-0"
+              className="p-3 sm:p-4 max-w-4xl 2xl:max-w-5xl mx-auto w-full shrink-0"
             >
               <KririPromptInput
                 value={input}
                 onChange={setInput}
-                onSubmit={() => handleSend()}
+                onSubmit={(submittedText) => handleSend(submittedText)}
                 isListening={isListening}
                 onVoiceToggle={handleVoiceToggle}
                 loading={loading}
-                placeholder="Ask Kriri"
                 variant="default"
+                members={teamMembers}
                 onAttachFile={(file) => {
                   setInput((prev) => (prev ? `${prev} [Attached: ${file.name}]` : `Analyze file: ${file.name}`));
                 }}
                 onMention={() => {
                   setInput((prev) => (prev ? `${prev} @` : "@"));
                 }}
-                accessMode={accessMode}
+                accessMode={effectiveAccessMode}
                 onAccessModeChange={handleAccessModeChange}
+                disableWriteMode={!canUseAIWrite}
               />
             </div>
           </div>
         )}
       </div>
 
-      {/* Image 2: Rename Chat Modal Popup */}
-      <AnimatePresence>
-        {isRenameModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
-              onClick={() => setIsRenameModalOpen(false)}
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 8 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              className="relative w-full max-w-sm sm:max-w-md bg-white dark:bg-[#1f1f23] border border-black/10 dark:border-white/10 rounded-2xl p-5 shadow-2xl z-10 font-sans"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="text-[15px] font-semibold text-zinc-900 dark:text-white">
-                  Rename chat
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setIsRenameModalOpen(false)}
-                  className="p-1 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                  title="Close"
-                >
-                  <X size={16} />
-                </button>
-              </div>
+      {/* Rename Chat Modal */}
+      <Modal
+        size="sm"
+        isOpen={isRenameModalOpen}
+        onOpenChange={setIsRenameModalOpen}
+      >
+        <ModalHeader title="Rename chat" />
+        <ModalBody>
+          <input
+            type="text"
+            value={renameText}
+            onChange={(e) => setRenameText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && renameText.trim()) {
+                e.preventDefault();
+                saveRename();
+              }
+            }}
+            autoFocus
+            placeholder="Chat title"
+            className="h-9 w-full rounded-xl border border-border-button-default bg-background-secondary-default px-3 text-body-2-regular text-text-primary placeholder:text-text-tertiary focus:border-border-focus-ring focus:outline-none"
+          />
+        </ModalBody>
+        <ModalFooter>
+          <Button
+            variant="secondary"
+            size="small"
+            onClick={() => setIsRenameModalOpen(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            size="small"
+            onClick={saveRename}
+            disabled={!renameText.trim()}
+          >
+            Save
+          </Button>
+        </ModalFooter>
+      </Modal>
 
-              <div className="mt-4">
-                <input
-                  type="text"
-                  value={renameText}
-                  onChange={(e) => setRenameText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") saveRename();
-                    if (e.key === "Escape") setIsRenameModalOpen(false);
-                  }}
-                  autoFocus
-                  placeholder="Chat title"
-                  className="w-full px-3 py-2 bg-black/[0.02] dark:bg-black/30 border border-black/15 dark:border-white/15 focus:border-zinc-900 dark:focus:border-white rounded-xl text-sm outline-none text-zinc-900 dark:text-white transition-colors"
-                />
-              </div>
-
-              <div className="mt-5 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsRenameModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={saveRename}
-                  disabled={!renameText.trim()}
-                  className="px-4 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 dark:bg-white text-white dark:text-black hover:opacity-90 disabled:opacity-40 transition-opacity cursor-pointer shadow-sm"
-                >
-                  Save
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      <AlertDialog
+        isOpen={Boolean(pendingDeleteChat)}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeleteChat(null);
+        }}
+        variant="danger"
+        title="Delete chat?"
+        description={`This will permanently delete "${pendingDeleteChat?.title || "Untitled Conversation"}" and all messages in it. This action cannot be undone.`}
+        confirmLabel="Delete"
+        pendingLabel="Deleting..."
+        cancelLabel="Cancel"
+        onConfirm={confirmDeleteConversation}
+      />
     </div>
   );
 }

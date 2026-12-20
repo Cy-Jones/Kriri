@@ -89,8 +89,8 @@
 .icon {
   flex: none;
   color: var(--text-muted);
-  transition: transform var(--duration-spring, 0.4s) var(--ease-spring, cubic-bezier(0.16, 1, 0.3, 1)),
-    color var(--duration-fast, 0.15s) var(--ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+  transition: transform var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    color var(--duration-quick, 150ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .item[data-open] .icon {
@@ -179,7 +179,9 @@
 .contactArrow {
   flex: none;
   color: #71717a;
-  transition: transform var(--duration-fast, 0.15s) var(--ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+  transition:
+    transform var(--duration-quick, 150ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    color var(--duration-quick, 150ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 @media (hover: hover) and (pointer: fine) {

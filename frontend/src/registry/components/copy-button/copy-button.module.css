@@ -23,17 +23,17 @@
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
   transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard),
-    transform var(--duration-spring) var(--ease-spring);
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    border-color var(--duration-quick) var(--ease-smooth-out),
+    color var(--duration-quick) var(--ease-smooth-out),
+    transform var(--duration-fast) var(--ease-smooth-out);
 }
 .button:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(var(--scale-medium));
   transition-duration:
-    var(--duration-fast), var(--duration-fast), var(--duration-fast),
-    var(--duration-instant);
-  transition-timing-function: var(--ease-standard);
+    var(--duration-quick), var(--duration-quick), var(--duration-quick),
+    var(--duration-micro);
+  transition-timing-function: var(--ease-smooth-out);
 }
 .iconOnly:active:not(:disabled) {
   transform: scale(0.96);
@@ -111,6 +111,10 @@
   border-color: transparent;
   background: transparent;
   color: var(--text-secondary);
+  transition:
+    border-color var(--duration-quick) var(--ease-smooth-out),
+    background var(--duration-quick) var(--ease-smooth-out),
+    color var(--duration-quick) var(--ease-smooth-out);
 }
 .srOnly {
   position: absolute;

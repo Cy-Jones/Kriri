@@ -12,6 +12,15 @@
  */
 
 import { useState, useEffect } from "react";
+import { playUiSound, setSoundEffectsEnabled } from "./sound";
+import {
+  adjustBrightness,
+  applyAccentRampToElement,
+  getLuminance as engineGetLuminance,
+  getOnAccentColor,
+  isColorDark as engineIsColorDark,
+  normalizeHex,
+} from "./themeEngine";
 
 export const ACCENT_PRESETS = [
   { id: "indigo", name: "Linear Indigo", hex: "#5e6ad2", hover: "#4f5ac0", rgb: "94, 106, 210" },
@@ -178,67 +187,84 @@ export function getPreferences() {
   };
 }
 
+export function resolveAccentSelection(rawHex) {
+  const normalized = normalizeHex(rawHex || "#5e6ad2");
+  const matched = ACCENT_PRESETS.find((c) => c.hex.toLowerCase() === normalized);
+  return matched
+    ? { accentColor: matched.id, customAccentHex: matched.hex, hex: matched.hex }
+    : { accentColor: "custom", customAccentHex: normalized, hex: normalized };
+}
+
+export function syncStandardAccentFromHex(rawHex) {
+  const resolved = resolveAccentSelection(rawHex);
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem("kriri-accent-color", resolved.accentColor);
+      localStorage.setItem("kriri-custom-accent-hex", resolved.customAccentHex);
+      localStorage.setItem("kriri-custom-theme-accent", resolved.hex);
+    } catch {}
+  }
+  return resolved;
+}
+
+export function resolveAccentHex(accentColor, customAccentHex) {
+  if (accentColor === "custom") {
+    return normalizeHex(customAccentHex || "#5e6ad2");
+  }
+  if (typeof accentColor === "string" && accentColor.startsWith("#")) {
+    return normalizeHex(accentColor);
+  }
+  const preset = ACCENT_PRESETS.find((c) => c.id === accentColor);
+  return preset ? preset.hex : ACCENT_PRESETS[0].hex;
+}
+
 export function getLuminance(hex) {
-  let c = (hex || "#000000").replace("#", "").trim();
-  if (c.length === 3) c = c.split("").map((x) => x + x).join("");
-  const num = parseInt(c, 16);
-  if (isNaN(num)) return 0;
-  const r = ((num >> 16) & 255) / 255;
-  const g = ((num >> 8) & 255) / 255;
-  const b = (num & 255) / 255;
-  const a = [r, g, b].map((v) =>
-    v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
-  );
-  return a[0] * 0.2126 + a[1] * 0.7152 + a[2] * 0.0722;
+  return engineGetLuminance(hex);
 }
 
 export function isColorDark(hex) {
-  return getLuminance(hex) < 0.08;
+  return engineIsColorDark(hex);
 }
 
 /**
  * Apply CSS variables and dataset attributes to document.documentElement
  */
-export function applyPreferencesToDom() {
+export function applyPreferencesToDom(themeModeOverride) {
   if (typeof document === "undefined") return;
 
   const prefs = getPreferences();
   const root = document.documentElement;
 
-  // If in custom theme mode, applyCustomThemeToRoot manages accent tokens
-  const activeTheme = localStorage.getItem("arc-theme") || "dark";
+  const activeTheme =
+    themeModeOverride || localStorage.getItem("arc-theme") || "dark";
   if (activeTheme !== "custom") {
-    // 1. Accent color
-    if (prefs.accentColor === "custom") {
-      const customHex = prefs.customAccentHex || "#5e6ad2";
-      const rgb = hexToRgb(customHex);
-      const isDark = isColorDark(customHex);
-      const fg = isDark ? "#ffffff" : "#09090b";
-      root.setAttribute("data-accent", "custom");
-      root.style.setProperty("--kriri-accent", customHex);
-      root.style.setProperty("--kriri-accent-hover", customHex);
-      root.style.setProperty("--kriri-accent-rgb", rgb);
-      root.style.setProperty("--ring", customHex);
-      root.style.setProperty("--accent", customHex);
-      root.style.setProperty("--accent-foreground", fg);
-      root.style.setProperty("--primary", customHex);
-      root.style.setProperty("--primary-foreground", fg);
-      root.style.setProperty("--primary-border", isDark ? "rgba(255, 255, 255, 0.18)" : "rgba(0, 0, 0, 0.14)");
-    } else {
-      const accent = ACCENT_PRESETS.find((c) => c.id === prefs.accentColor) || ACCENT_PRESETS[0];
-      const isDark = isColorDark(accent.hex);
-      const fg = isDark ? "#ffffff" : "#09090b";
-      root.setAttribute("data-accent", accent.id);
-      root.style.setProperty("--kriri-accent", accent.hex);
-      root.style.setProperty("--kriri-accent-hover", accent.hover);
-      root.style.setProperty("--kriri-accent-rgb", accent.rgb);
-      root.style.setProperty("--ring", accent.hex);
-      root.style.setProperty("--accent", accent.hex);
-      root.style.setProperty("--accent-foreground", fg);
-      root.style.setProperty("--primary", accent.hex);
-      root.style.setProperty("--primary-foreground", fg);
-      root.style.setProperty("--primary-border", isDark ? "rgba(255, 255, 255, 0.18)" : "rgba(0, 0, 0, 0.14)");
-    }
+    // 1. Accent color (single unified path for presets & custom hex)
+    const isCustom = prefs.accentColor === "custom";
+    const preset = ACCENT_PRESETS.find((c) => c.id === prefs.accentColor) || ACCENT_PRESETS[0];
+    const activeHex = normalizeHex(isCustom ? (prefs.customAccentHex || "#5e6ad2") : preset.hex);
+    const isDark = engineIsColorDark(activeHex);
+    const hoverHex = isCustom ? adjustBrightness(activeHex, isDark ? 14 : -14) : preset.hover;
+    const rgb = isCustom ? hexToRgb(activeHex) : preset.rgb;
+    const fg = getOnAccentColor(activeHex);
+
+    root.setAttribute("data-accent", isCustom ? "custom" : preset.id);
+    root.style.setProperty("--kriri-accent", activeHex);
+    root.style.setProperty("--kriri-accent-hover", hoverHex);
+    root.style.setProperty("--kriri-accent-rgb", rgb);
+    root.style.setProperty("--ring", activeHex);
+    root.style.setProperty("--accent", activeHex);
+    root.style.setProperty("--accent-hover", hoverHex);
+    root.style.setProperty("--accent-foreground", fg);
+    root.style.setProperty("--primary", activeHex);
+    root.style.setProperty("--primary-foreground", fg);
+    root.style.setProperty("--primary-border", isDark ? "rgba(255, 255, 255, 0.18)" : "rgba(0, 0, 0, 0.14)");
+    applyAccentRampToElement(activeHex, root);
+  } else {
+    const customHex =
+      localStorage.getItem("kriri-custom-theme-accent") ||
+      resolveAccentHex(prefs.accentColor, prefs.customAccentHex);
+    const resolved = resolveAccentSelection(customHex);
+    root.setAttribute("data-accent", resolved.accentColor);
   }
 
   // 2. Density
@@ -316,6 +342,108 @@ export function usePreferences() {
   };
 
   return { ...prefs, setPreference };
+}
+
+export const OPEN_PREFERENCES_EVENT = "open-preferences";
+
+export function openPreferencesModal(page = "general") {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent(OPEN_PREFERENCES_EVENT, { detail: { page } }),
+  );
+}
+
+const EXTENDED_PREF_STORAGE_MAP = {
+  density: { key: "kriri-density", defaultVal: "comfortable" },
+  nameFormat: { key: "kriri-name-format", defaultVal: "full" },
+  firstDayOfWeek: { key: "kriri-first-day", defaultVal: "monday" },
+  timeFormat: { key: "kriri-time-format", defaultVal: "12h" },
+  dateFormat: { key: "kriri-date-format", defaultVal: "relative" },
+  calendarDateOrder: { key: "kriri-calendar-date-order", defaultVal: "dd/mm/yyyy" },
+  soundEffects: { key: "kriri-sound-effects", defaultVal: true, type: "boolean_true_default" },
+  fluidAnimations: { key: "kriri-animations", defaultVal: true, type: "boolean_true_default" },
+  defaultView: { key: "kriri-default-view", defaultVal: "dashboard" },
+  enhancedFocus: { key: "kriri-enhanced-focus", defaultVal: false, type: "boolean_false_default" },
+  interfaceScale: { key: "kriri-interface-scale", defaultVal: "100%" },
+  openLinksInNewTab: { key: "kriri-open-links-new-tab", defaultVal: false, type: "boolean_false_default" },
+};
+
+const NOTIFICATION_STORAGE_MAP = {
+  desktopAlerts: { key: "kriri-notif-desktop", defaultVal: true },
+  emailNotifications: { key: "kriri-notif-email", defaultVal: true },
+  emailOnlyInactive: { key: "kriri-notif-email-inactive", defaultVal: true },
+  notifyAssignments: { key: "kriri-notif-assignments", defaultVal: true },
+  notifyMentions: { key: "kriri-notif-mentions", defaultVal: true },
+  notifyStatusChanges: { key: "kriri-notif-status", defaultVal: true },
+  notifyMilestones: { key: "kriri-notif-milestones", defaultVal: false },
+};
+
+export function getExtendedPreferences() {
+  const result = {};
+  for (const [field, cfg] of Object.entries(EXTENDED_PREF_STORAGE_MAP)) {
+    if (typeof window === "undefined") {
+      result[field] = cfg.defaultVal;
+      continue;
+    }
+    const raw = localStorage.getItem(cfg.key);
+    if (cfg.type === "boolean_true_default") {
+      result[field] = raw !== "false";
+    } else if (cfg.type === "boolean_false_default") {
+      result[field] = raw === "true";
+    } else {
+      result[field] = raw || cfg.defaultVal;
+    }
+  }
+  return result;
+}
+
+export function setExtendedPreference(field, value) {
+  const cfg = EXTENDED_PREF_STORAGE_MAP[field];
+  if (!cfg || typeof window === "undefined") return getExtendedPreferences();
+  if (field === "soundEffects") {
+    setSoundEffectsEnabled(Boolean(value), { chimeOnEnable: Boolean(value) });
+  } else {
+    localStorage.setItem(cfg.key, String(value));
+    playUiSound("toggle");
+  }
+  applyPreferencesToDom();
+  return getExtendedPreferences();
+}
+
+export function resetExtendedPreferences() {
+  if (typeof window === "undefined") return getExtendedPreferences();
+  for (const [field, cfg] of Object.entries(EXTENDED_PREF_STORAGE_MAP)) {
+    if (field === "soundEffects") {
+      setSoundEffectsEnabled(true, { chimeOnEnable: false });
+    } else {
+      localStorage.setItem(cfg.key, String(cfg.defaultVal));
+    }
+  }
+  applyPreferencesToDom();
+  playUiSound("toggle");
+  return getExtendedPreferences();
+}
+
+export function getNotificationPreferences() {
+  const result = {};
+  for (const [field, cfg] of Object.entries(NOTIFICATION_STORAGE_MAP)) {
+    if (typeof window === "undefined") {
+      result[field] = cfg.defaultVal;
+      continue;
+    }
+    const raw = localStorage.getItem(cfg.key);
+    result[field] = cfg.defaultVal ? raw !== "false" : raw === "true";
+  }
+  return result;
+}
+
+export function setNotificationPreference(field, value) {
+  const cfg = NOTIFICATION_STORAGE_MAP[field];
+  if (!cfg || typeof window === "undefined") return getNotificationPreferences();
+  localStorage.setItem(cfg.key, String(Boolean(value)));
+  playUiSound("toggle");
+  window.dispatchEvent(new CustomEvent("kriri-notifications-changed"));
+  return getNotificationPreferences();
 }
 
 /**

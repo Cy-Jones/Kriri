@@ -146,11 +146,12 @@ export function useCopyFeedback(duration = 1900) {
       setActiveKey(key);
       const success = await copyTextToClipboard(value);
       if (success) {
-        playUiSound("chime");
+        playUiSound("copy");
         setState("copied");
         timeout.current = setTimeout(reset, duration);
         return true;
       } else {
+        playUiSound("error");
         setState("error");
         timeout.current = setTimeout(reset, duration);
         return false;

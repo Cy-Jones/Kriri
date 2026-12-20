@@ -8,7 +8,11 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import PriorityPicker, { getPriorityIcon } from "../PriorityPicker";
-import StatusPicker, { getStatusIcon } from "../StatusPicker";
+import StatusPicker, {
+  getStatusIcon,
+  PROJECT_STATUS_OPTIONS,
+  normalizeProjectStatus,
+} from "../StatusPicker";
 import HealthPicker, { getHealthIcon } from "../HealthPicker";
 import LeadPicker from "../LeadPicker";
 import DatePicker from "../DatePicker";
@@ -89,7 +93,7 @@ export default function ExecutiveProjectCard({
     (project.lead_id && currentUser ? currentUser.fullName || "Assigned" : "Unassigned");
 
   return (
-    <div className="w-full max-w-xl my-3 p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#18181b] border border-black/10 dark:border-white/10 shadow-sm dark:shadow-xl font-sans select-none transition-all">
+    <div className="w-full max-w-xl my-3 p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#18181b] border border-black/10 dark:border-white/10 shadow-sm dark:shadow-xl font-sans select-none transition-colors">
       {/* Top Header Row */}
       <div className="flex items-center justify-between gap-3 pb-3 border-b border-black/[0.06] dark:border-white/[0.08]">
         <div className="flex items-center gap-2 flex-wrap">
@@ -102,19 +106,20 @@ export default function ExecutiveProjectCard({
             <button
               type="button"
               onClick={() => setActivePicker(activePicker === "status" ? null : "status")}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium border transition-all cursor-pointer hover:opacity-90 active:scale-95 ${getStatusBadgeStyle(
-                project.status
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium border transition-[opacity,background-color] cursor-pointer hover:opacity-90 active:scale-95 ${getStatusBadgeStyle(
+                normalizeProjectStatus(project.status)
               )}`}
               title="Click to change status"
             >
-              {getStatusIcon(project.status || "Planning")}
-              <span>{project.status || "Planning"}</span>
+              {getStatusIcon(normalizeProjectStatus(project.status))}
+              <span>{normalizeProjectStatus(project.status)}</span>
               <ChevronDown size={11} className="opacity-60 shrink-0" />
             </button>
             {activePicker === "status" && (
               <StatusPicker
                 align="left"
-                value={project.status || "Planning"}
+                value={normalizeProjectStatus(project.status)}
+                options={PROJECT_STATUS_OPTIONS}
                 onChange={(val) => handleUpdate("status", val)}
                 onClose={() => setActivePicker(null)}
               />
@@ -125,7 +130,7 @@ export default function ExecutiveProjectCard({
         {/* Open Project CTA */}
         <a
           href={`/projects/${project.slug || project.id}`}
-          className="px-3.5 py-1.5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-black hover:opacity-90 active:scale-95 text-xs font-semibold transition-all inline-flex items-center gap-1.5 shrink-0 shadow-sm cursor-pointer"
+          className="px-3.5 py-1.5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-black hover:opacity-90 active:scale-95 text-xs font-semibold transition-opacity inline-flex items-center gap-1.5 shrink-0 shadow-sm cursor-pointer"
         >
           <span>Open Project</span>
           <ArrowRight size={13} strokeWidth={2.2} />

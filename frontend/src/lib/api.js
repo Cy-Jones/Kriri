@@ -110,41 +110,51 @@ const getToken = async (forceRefresh = false) => {
 const apiCache = new Map();
 const inFlightRequests = new Map();
 
-export const clearApiCache = (pattern = "") => {
+const purgeStoredCacheEntries = (pattern = "") => {
   if (!pattern) {
     apiCache.clear();
-    for (const entry of inFlightRequests.values()) {
-      entry?.controller?.abort?.();
-    }
-    inFlightRequests.clear();
   } else {
     for (const key of apiCache.keys()) {
       if (key.includes(pattern)) {
         apiCache.delete(key);
       }
     }
+  }
+
+  if (typeof window !== "undefined") {
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith("kriri:cache:")) continue;
+        if (!pattern || k.includes(pattern)) {
+          localStorage.removeItem(k);
+        }
+      }
+    } catch {}
+  }
+};
+
+/**
+ * Invalidates cached endpoint responses without aborting active in-flight fetches.
+ */
+export const invalidateApiCacheEntries = (pattern = "") => {
+  purgeStoredCacheEntries(pattern);
+};
+
+export const clearApiCache = (pattern = "") => {
+  purgeStoredCacheEntries(pattern);
+  if (!pattern) {
+    for (const entry of inFlightRequests.values()) {
+      entry?.controller?.abort?.();
+    }
+    inFlightRequests.clear();
+  } else {
     for (const [key, entry] of inFlightRequests.entries()) {
       if (key.includes(pattern)) {
         entry?.controller?.abort?.();
         inFlightRequests.delete(key);
       }
     }
-  }
-
-  if (typeof window !== "undefined") {
-    try {
-      if (!pattern) {
-        for (let i = localStorage.length - 1; i >= 0; i--) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith("kriri:cache:")) localStorage.removeItem(k);
-        }
-      } else {
-        for (let i = localStorage.length - 1; i >= 0; i--) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith("kriri:cache:") && k.includes(pattern)) localStorage.removeItem(k);
-        }
-      }
-    } catch {}
   }
 };
 
@@ -237,6 +247,9 @@ const invalidateMutationCache = (endpoint) => {
     clearApiCache("/workspaces/current/summary");
     clearApiCache("/workspaces/current/analytics");
   }
+  if (prefix === "/tasks" || prefix === "/projects" || prefix === "/comments") {
+    clearApiCache("/workspaces/current/notifications");
+  }
 };
 
 export const api = {
@@ -319,13 +332,16 @@ export const api = {
       });
     };
 
-    if (!options.noCache && inFlightRequests.has(cacheKey)) {
-      const entry = inFlightRequests.get(cacheKey);
-      entry.consumers.add(callerSignal);
-      return attachCallerSignal(entry.promise, callerSignal, () => {
-        entry.consumers.delete(callerSignal);
-        if (entry.consumers.size === 0) {
-          entry.controller.abort();
+    const existingEntry = !options.noCache ? inFlightRequests.get(cacheKey) : null;
+    if (existingEntry && !existingEntry.controller.signal.aborted) {
+      existingEntry.consumers.add(callerSignal);
+      return attachCallerSignal(existingEntry.promise, callerSignal, () => {
+        existingEntry.consumers.delete(callerSignal);
+        if (existingEntry.consumers.size === 0) {
+          if (inFlightRequests.get(cacheKey) === existingEntry) {
+            inFlightRequests.delete(cacheKey);
+          }
+          existingEntry.controller.abort();
         }
       });
     }
@@ -353,7 +369,9 @@ export const api = {
         apiCache.set(cacheKey, { timestamp: Date.now(), data });
         return data;
       } finally {
-        inFlightRequests.delete(cacheKey);
+        if (inFlightRequests.get(cacheKey) === entry) {
+          inFlightRequests.delete(cacheKey);
+        }
       }
     })();
 
@@ -366,6 +384,9 @@ export const api = {
     return attachCallerSignal(fetchPromise, callerSignal, () => {
       entry.consumers.delete(callerSignal);
       if (entry.consumers.size === 0) {
+        if (inFlightRequests.get(cacheKey) === entry) {
+          inFlightRequests.delete(cacheKey);
+        }
         internalController.abort();
       }
     });

@@ -1,16 +1,21 @@
-import { useState, useRef, useEffect } from "react";
-import { createPortal } from "react-dom";
+import { useState, useEffect } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { useUser, useOrganization } from "@clerk/react";
 import {
-  XSquare,
-  LayoutGrid,
-  Calendar,
-  User,
-  Activity,
-  Bookmark,
-  Star,
-  Info,
-} from "lucide-react";
+  RiAddLine,
+  RiArrowRightLine,
+  RiCalendarCheckLine,
+  RiCalendarEventLine,
+  RiCloseLine,
+  RiFlag2Line,
+  RiFolder3Line,
+  RiGroupLine,
+  RiPriceTag3Line,
+  RiUserStarLine,
+} from "@remixicon/react";
+import { CloseButton } from "@/components/base/buttons/close-button";
+import { Button } from "@/components/base/buttons/button";
+import { Modal } from "@/components/base/modal/modal";
 import { api } from "../lib/api";
 import posthog from "../lib/posthog";
 import { sileo } from "sileo";
@@ -20,27 +25,65 @@ import LabelPicker from "./LabelPicker";
 import LeadPicker from "./LeadPicker";
 import MemberPicker from "./MemberPicker";
 import PriorityPicker, { getPriorityIcon } from "./PriorityPicker";
-import StatusPicker, { getStatusIcon } from "./StatusPicker";
-import SelectPicker from "./SelectPicker";
+import HealthPicker, { getHealthIcon } from "./HealthPicker";
+import StatusPicker, {
+  getStatusIcon,
+  PROJECT_STATUS_OPTIONS,
+} from "./StatusPicker";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/registry/components/breadcrumb/breadcrumb";
+import { cx } from "@/utils/cx";
 
-const PillTooltip = ({ text, show, children }) => (
-  <div className="relative flex group/tooltip">
-    {children}
-    {show && (
-      <div className="absolute top-[calc(100%+6px)] left-1/2 -translate-x-1/2 px-2.5 py-1 bg-zinc-900 dark:bg-[#25272a] border border-black/10 dark:border-[#333538] rounded-md text-[12px] text-zinc-100 dark:text-[#d1d2d5] opacity-0 invisible group-hover/tooltip:opacity-100 group-hover/tooltip:visible transition-all duration-200 delay-[400ms] pointer-events-none whitespace-nowrap z-[60] shadow-xl font-normal tracking-wide">
-        {text}
-      </div>
-    )}
-  </div>
-);
+const PILL_CLASS =
+  "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-button-default bg-background-primary-default px-2.5 text-caption-1-medium text-text-primary shadow-2xs transition-colors hover:bg-background-secondary-hover outline-none";
+
+const PillTooltip = ({ text, show, children }) => {
+  const [hovered, setHovered] = useState(false);
+
+  return (
+    <div
+      className="relative flex"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setHovered(true)}
+      onBlur={() => setHovered(false)}
+    >
+      {children}
+      <AnimatePresence>
+        {show && hovered && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{
+              opacity: 0,
+              scale: 0.96,
+              transition: { duration: 0.08, ease: "easeOut" },
+            }}
+            transition={{ duration: 0.14, delay: 0.12, ease: "easeOut" }}
+            style={{ transformOrigin: "top center" }}
+            className="pointer-events-none absolute top-[calc(100%+6px)] left-1/2 z-[60] -translate-x-1/2 whitespace-nowrap rounded-md border border-border-button-default bg-background-primary-default px-2 py-1 text-caption-1-regular text-text-secondary shadow-dropdown"
+          >
+            {text}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
 
 const loadDraft = () => {
   try {
     const saved = localStorage.getItem("kriri_project_draft");
-    return saved ? JSON.parse(saved) : null;
-  } catch {
-    return null;
+    if (saved) return JSON.parse(saved);
+  } catch (e) {
+    console.error("Failed to load project draft", e);
   }
+  return null;
 };
 
 export default function CreateProjectModal({
@@ -49,24 +92,22 @@ export default function CreateProjectModal({
   onProjectCreated,
 }) {
   const { user } = useUser();
-  const userName = user?.fullName || "";
-  const firstName = userName ? userName.split(" ")[0] : "there";
+  const { organization } = useOrganization();
 
   const draft = loadDraft();
 
   const [name, setName] = useState(draft?.name ?? "");
   const [description, setDescription] = useState(draft?.description ?? "");
   const [shortSummary, setShortSummary] = useState(draft?.shortSummary ?? "");
-
-  const { organization } = useOrganization();
   const [availableMembers, setAvailableMembers] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       if (organization?.id) {
         api
           .get(`/workspaces/${organization.id}/members`)
-          .then((data) => setAvailableMembers(data))
+          .then((data) => setAvailableMembers(Array.isArray(data) ? data : []))
           .catch((err) => console.error("Failed to load members", err));
       } else if (user) {
         setAvailableMembers([
@@ -87,7 +128,7 @@ export default function CreateProjectModal({
   const [priority, setPriority] = useState(draft?.priority ?? "No priority");
   const [health, setHealth] = useState(draft?.health ?? "On Track");
 
-  // Project filter pills
+  // Project metadata pills
   const [lead, setLead] = useState(draft?.lead ?? null);
   const [members, setMembers] = useState(draft?.members ?? []);
   const [startDate, setStartDate] = useState(draft?.startDate ?? null);
@@ -96,9 +137,9 @@ export default function CreateProjectModal({
   const [milestones, setMilestones] = useState(draft?.milestones ?? []);
 
   // Popovers
-  const [activePicker, setActivePicker] = useState(null); // 'lead', 'members', 'start', 'target', 'labels', 'dependencies', 'milestoneTarget'
+  const [activePicker, setActivePicker] = useState(null);
 
-  // Milestone
+  // Milestone composer
   const [isCreatingMilestone, setIsCreatingMilestone] = useState(false);
   const [milestoneName, setMilestoneName] = useState("");
   const [milestoneDesc, setMilestoneDesc] = useState("");
@@ -136,7 +177,7 @@ export default function CreateProjectModal({
   ]);
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
+    e?.preventDefault?.();
     if (!name.trim()) {
       sileo.warning({
         title: "Project name required",
@@ -144,6 +185,7 @@ export default function CreateProjectModal({
       });
       return;
     }
+    setSubmitting(true);
     try {
       const finalDescription = shortSummary
         ? `${shortSummary}\n\n${description}`.trim()
@@ -162,11 +204,10 @@ export default function CreateProjectModal({
         members,
         milestones,
       });
-      // In a real app we'd save milestones too.
+
       onProjectCreated(data);
       posthog.capture("project_created", { project_id: data.id });
 
-      // Clear draft on successful save
       localStorage.removeItem("kriri_project_draft");
       setName("");
       setDescription("");
@@ -193,788 +234,566 @@ export default function CreateProjectModal({
         title: "Failed to create project",
         description: err.message || "An unexpected error occurred.",
       });
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleAddMilestone = () => {
-    if (milestoneName) {
-      setMilestones([
-        ...milestones,
-        { name: milestoneName, desc: milestoneDesc, date: milestoneTargetDate },
-      ]);
-      setMilestoneName("");
-      setMilestoneDesc("");
-      setMilestoneTargetDate(null);
-      setIsCreatingMilestone(false);
-    }
+    if (!milestoneName.trim()) return;
+    setMilestones([
+      ...milestones,
+      {
+        name: milestoneName.trim(),
+        desc: milestoneDesc.trim(),
+        date: milestoneTargetDate,
+      },
+    ]);
+    setMilestoneName("");
+    setMilestoneDesc("");
+    setMilestoneTargetDate(null);
+    setIsCreatingMilestone(false);
+  };
+
+  const handleRemoveMilestone = (idx) => {
+    setMilestones(milestones.filter((_, i) => i !== idx));
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !activePicker) return;
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        e.stopPropagation();
+        setActivePicker(null);
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [isOpen, activePicker]);
 
-  if (!isOpen) return null;
+  const hasDraftContent = Boolean(
+    name.trim() ||
+      description.trim() ||
+      shortSummary.trim() ||
+      labels.length > 0 ||
+      members.length > 0 ||
+      startDate ||
+      targetDate ||
+      milestones.length > 0
+  );
 
-  return createPortal(
-    <div className="fixed inset-0 bg-black/60 z-[9999] flex items-center justify-center p-3 sm:p-4 md:p-6 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-surface-elevated text-foreground w-full max-w-[95vw] md:max-w-3xl lg:max-w-4xl max-h-[90vh] md:h-[85vh] rounded-2xl flex flex-col shadow-2xl overflow-hidden border border-border">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 shrink-0 border-b border-black/[0.06] dark:border-transparent">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center justify-center text-zinc-400 dark:text-[#85868a]">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
-              </svg>
-            </div>
-            <div className="text-zinc-500 dark:text-[#85868a] text-[14px] flex items-center gap-1.5 font-medium">
-              <span>Workspace</span>
-              <span className="text-zinc-400 dark:text-[#55565a]">›</span>
-              <span className="text-zinc-900 dark:text-[#d1d2d5]">New project</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            {name ||
-            description ||
-            shortSummary ||
-            labels.length > 0 ||
-            members.length > 0 ||
-            startDate ||
-            targetDate ? (
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-7 px-3 bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 text-zinc-700 hover:text-zinc-900 dark:text-[#d1d2d5] dark:hover:text-white text-[12px] font-medium rounded-full transition-all active:scale-[0.98] border border-black/5 dark:border-white/5 flex items-center"
-              >
-                Save as draft
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-6 h-6 rounded flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:text-[#a1a1aa] dark:hover:text-white transition-colors"
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
+  return (
+    <Modal
+      size="2xl"
+      isOpen={Boolean(isOpen)}
+      onOpenChange={(open) => {
+        if (!open) {
+          setActivePicker(null);
+          onClose?.();
+        }
+      }}
+      isKeyboardDismissDisabled={Boolean(activePicker)}
+      aria-label="New project"
+      className="max-h-[calc(100vh-3rem)] md:h-[85vh] gap-0 py-0 text-text-primary"
+    >
+      {/* Header */}
+      <div className="flex shrink-0 items-center justify-between border-b border-separator-border px-5 py-3.5">
+        <Breadcrumb className="-ml-1.5">
+          <BreadcrumbList maxItems={4} className="flex-nowrap">
+            <BreadcrumbItem key="workspace">
+              <span className="inline-flex min-h-6 items-center gap-1.5 rounded-full px-1.5 text-caption-1-medium text-text-secondary">
+                <RiFolder3Line className="size-3.5 text-foreground-icon-tertiary" />
+                <span>Workspace</span>
+              </span>
+            </BreadcrumbItem>
+            <BreadcrumbItem key="new-project">
+              <BreadcrumbSeparator />
+              <BreadcrumbPage className="text-caption-1-semibold text-text-primary">
+                New project
+              </BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+
+        <div className="flex items-center gap-2">
+          <CloseButton size="sm" aria-label="Close" onClick={onClose} />
         </div>
+      </div>
 
-        {/* Main Content Area */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar px-4 sm:px-8 md:px-10 pt-4 sm:pt-6">
-          <form
-            id="create-project-form"
-            onSubmit={handleSubmit}
-            className="h-full flex flex-col"
-          >
+      {/* Main Content Area */}
+      <div className="custom-scrollbar flex-1 overflow-y-auto overflow-x-hidden px-6 py-5">
+        <form
+          id="create-project-form"
+          onSubmit={handleSubmit}
+          className="flex min-h-full flex-col gap-3"
+        >
+          <div className="flex flex-col gap-1.5">
             <input
               autoFocus
               type="text"
-              placeholder="Project Title"
+              placeholder="Project title"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full bg-transparent border-none text-2xl sm:text-[32px] font-bold text-zinc-900 dark:text-white focus:outline-none placeholder:text-text-muted mb-2"
+              className="w-full border-none bg-transparent text-title-1-semibold text-text-primary outline-none placeholder:text-text-placeholder"
             />
-
             <input
               type="text"
               placeholder="Add a brief summary of this project..."
               value={shortSummary}
               onChange={(e) => setShortSummary(e.target.value)}
-              className="w-full bg-transparent border-none text-[15px] text-zinc-700 dark:text-[#d1d2d5] focus:outline-none placeholder:text-text-muted mb-4"
+              className="w-full border-none bg-transparent text-body-2-regular text-text-secondary outline-none placeholder:text-text-placeholder"
             />
+          </div>
 
-            {/* Top Pills Row */}
-            <div className="flex flex-wrap items-center gap-2.5 mb-4">
-              {/* Status Pill */}
-              <div className="relative">
-                <PillTooltip
-                  text="Set project status"
-                  show={activePicker !== "status"}
+          {/* Metadata Pills Row */}
+          <div className="flex flex-wrap items-center gap-2 py-1">
+            {/* Status Pill */}
+            <div className="relative">
+              <PillTooltip
+                text="Set project status"
+                show={activePicker !== "status"}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePicker(activePicker === "status" ? null : "status")
+                  }
+                  className={cx(
+                    PILL_CLASS,
+                    activePicker === "status" && "bg-background-secondary-hover"
+                  )}
                 >
-                  <div
-                    onClick={() =>
-                      setActivePicker(
-                        activePicker === "status" ? null : "status",
-                      )
-                    }
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border bg-surface hover:bg-surface-hover cursor-pointer transition-colors text-foreground text-[13px] font-medium shadow-2xs"
-                  >
-                    {getStatusIcon(status)}
-                    <span>{status}</span>
-                  </div>
-                </PillTooltip>
-                {activePicker === "status" && (
-                  <StatusPicker
-                    value={status}
-                    onChange={setStatus}
-                    onClose={() => setActivePicker(null)}
-                  />
-                )}
-              </div>
-
-              {/* Priority Pill */}
-              <div className="relative">
-                <PillTooltip
-                  text="Set project priority"
-                  show={activePicker !== "priority"}
-                >
-                  <div
-                    onClick={() =>
-                      setActivePicker(
-                        activePicker === "priority" ? null : "priority",
-                      )
-                    }
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border bg-surface hover:bg-surface-hover cursor-pointer transition-colors text-foreground text-[13px] font-medium shadow-2xs"
-                  >
-                    {getPriorityIcon(priority)}
-                    <span>
-                      {priority === "No priority" ? "Priority" : priority}
-                    </span>
-                  </div>
-                </PillTooltip>
-                {activePicker === "priority" && (
-                  <PriorityPicker
-                    value={priority}
-                    onChange={setPriority}
-                    onClose={() => setActivePicker(null)}
-                  />
-                )}
-              </div>
-
-              {/* Lead Pill */}
-              <div className="relative">
-                <PillTooltip
-                  text="Set project lead"
-                  show={activePicker !== "lead"}
-                >
-                  <div
-                    onClick={() =>
-                      setActivePicker(activePicker === "lead" ? null : "lead")
-                    }
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border bg-surface hover:bg-surface-hover cursor-pointer transition-colors text-foreground text-[13px] font-medium shadow-2xs"
-                  >
-                    {lead ? (
-                      <>
-                        {lead.avatar_url ? (
-                          <img
-                            src={lead.avatar_url}
-                            alt={lead.name}
-                            className="w-3.5 h-3.5 rounded-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-3.5 h-3.5 rounded-full bg-[#ff7b93] text-white flex items-center justify-center text-[7px] font-medium">
-                            {lead.name
-                              ? lead.name[0].toUpperCase()
-                              : lead.email
-                                ? lead.email[0].toUpperCase()
-                                : "U"}
-                          </div>
-                        )}
-                        <span>{lead.name || lead.email?.split("@")[0]}</span>
-                      </>
-                    ) : (
-                      <>
-                        <svg
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          className="text-zinc-400 dark:text-[#85868a]"
-                        >
-                          <circle
-                            cx="12"
-                            cy="11"
-                            r="3"
-                            stroke="currentColor"
-                            strokeWidth="2.5"
-                          />
-                          <path
-                            d="M6 21v-2a6 6 0 0 1 12 0v2"
-                            stroke="currentColor"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                          />
-                          <circle cx="12" cy="3" r="1.5" fill="currentColor" />
-                          <circle
-                            cx="6.5"
-                            cy="5.5"
-                            r="1.5"
-                            fill="currentColor"
-                          />
-                          <circle
-                            cx="17.5"
-                            cy="5.5"
-                            r="1.5"
-                            fill="currentColor"
-                          />
-                          <circle
-                            cx="3.5"
-                            cy="10.5"
-                            r="1.5"
-                            fill="currentColor"
-                          />
-                          <circle
-                            cx="20.5"
-                            cy="10.5"
-                            r="1.5"
-                            fill="currentColor"
-                          />
-                        </svg>
-                        <span>Lead</span>
-                      </>
-                    )}
-                  </div>
-                </PillTooltip>
-                {activePicker === "lead" && (
-                  <LeadPicker
-                    onClose={() => setActivePicker(null)}
-                    onChange={setLead}
-                    value={lead}
-                    availableMembers={availableMembers}
-                  />
-                )}
-              </div>
-
-              {/* Members Pill */}
-              <div className="relative">
-                <PillTooltip
-                  text="Add project members"
-                  show={activePicker !== "members"}
-                >
-                  <div
-                    onClick={() =>
-                      setActivePicker(
-                        activePicker === "members" ? null : "members",
-                      )
-                    }
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border bg-surface hover:bg-surface-hover cursor-pointer transition-colors text-foreground text-[13px] font-medium shadow-2xs"
-                  >
-                    {members.length > 0 ? (
-                      <>
-                        {members[0].avatar_url ? (
-                          <img
-                            src={members[0].avatar_url}
-                            alt={members[0].name}
-                            className="w-3.5 h-3.5 rounded-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-3.5 h-3.5 rounded-full bg-[#ff7b93] text-white flex items-center justify-center text-[7px] font-medium">
-                            {members[0].name
-                              ? members[0].name[0].toUpperCase()
-                              : members[0].email
-                                ? members[0].email[0].toUpperCase()
-                                : "U"}
-                          </div>
-                        )}
-                        <span>
-                          {members.length}{" "}
-                          {members.length === 1 ? "member" : "members"}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <svg
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          className="text-zinc-400 dark:text-[#85868a]"
-                        >
-                          <circle
-                            cx="9"
-                            cy="7"
-                            r="4"
-                            stroke="currentColor"
-                            strokeWidth="2.5"
-                          />
-                          <path
-                            d="M16 21v-2a4 4 0 0 0-4-4H4a4 4 0 0 0-4 4v2"
-                            stroke="currentColor"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                          />
-                          <path
-                            d="M22 21v-2a4 4 0 0 0-3-3.87"
-                            stroke="currentColor"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                          />
-                          <path
-                            d="M16 3.13a4 4 0 0 1 0 7.75"
-                            stroke="currentColor"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                          />
-                        </svg>
-                        <span>Members</span>
-                      </>
-                    )}
-                  </div>
-                </PillTooltip>
-                {activePicker === "members" && (
-                  <MemberPicker
-                    onClose={() => setActivePicker(null)}
-                    onSelect={setMembers}
-                    currentMembers={members}
-                    availableMembers={availableMembers}
-                  />
-                )}
-              </div>
-
-              {/* Start Date Pill */}
-              <div className="relative">
-                <PillTooltip
-                  text="Set project start date"
-                  show={activePicker !== "start"}
-                >
-                  <div
-                    onClick={() =>
-                      setActivePicker(activePicker === "start" ? null : "start")
-                    }
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border bg-surface hover:bg-surface-hover cursor-pointer transition-colors text-foreground text-[13px] font-medium shadow-2xs"
-                  >
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      className="text-zinc-400 dark:text-[#85868a]"
-                    >
-                      <path
-                        d="M18 4H6C4.895 4 4 4.895 4 6V11"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                      />
-                      <path
-                        d="M4 17V20C4 21.105 4.895 22 6 22H18C19.105 22 20 21.105 20 20V6C20 4.895 19.105 4 18 4Z"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                      />
-                      <path
-                        d="M4 10H20V6C20 4.895 19.105 4 18 4H6C4.895 4 4 4.895 4 6V10Z"
-                        fill="currentColor"
-                      />
-                      <path
-                        d="M2 14.5H10"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                      />
-                      <path d="M9 10.5L15 14.5L9 18.5Z" fill="currentColor" />
-                    </svg>
-                    <span>{startDate || "Start"}</span>
-                  </div>
-                </PillTooltip>
-                {activePicker === "start" && (
-                  <DatePicker
-                    placeholder="Start date"
-                    value={startDate}
-                    onChange={setStartDate}
-                    onClose={() => setActivePicker(null)}
-                  />
-                )}
-              </div>
-
-              {/* Target Date Pill */}
-              <div className="relative">
-                <PillTooltip
-                  text="Set project target date"
-                  show={activePicker !== "target"}
-                >
-                  <div
-                    onClick={() =>
-                      setActivePicker(
-                        activePicker === "target" ? null : "target",
-                      )
-                    }
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border bg-surface hover:bg-surface-hover cursor-pointer transition-colors text-foreground text-[13px] font-medium shadow-2xs"
-                  >
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      className="text-zinc-400 dark:text-[#85868a]"
-                    >
-                      <path
-                        d="M18 4H6C4.895 4 4 4.895 4 6V20C4 21.105 4.895 22 6 22H18C19.105 22 20 21.105 20 20V6C20 4.895 19.105 4 18 4Z"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                      />
-                      <path
-                        d="M4 10H20V6C20 4.895 19.105 4 18 4H6C4.895 4 4 4.895 4 6V10Z"
-                        fill="currentColor"
-                      />
-                    </svg>
-                    <span>{targetDate || "Target"}</span>
-                  </div>
-                </PillTooltip>
-                {activePicker === "target" && (
-                  <DatePicker
-                    align="right"
-                    placeholder="Target date"
-                    value={targetDate}
-                    onChange={setTargetDate}
-                    onClose={() => setActivePicker(null)}
-                  />
-                )}
-              </div>
-
-              {/* Labels Pill */}
-              <div className="relative">
-                <PillTooltip text="Add labels" show={activePicker !== "labels"}>
-                  <div
-                    onClick={() =>
-                      setActivePicker(
-                        activePicker === "labels" ? null : "labels",
-                      )
-                    }
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border bg-surface hover:bg-surface-hover cursor-pointer transition-colors text-foreground text-[13px] font-medium shadow-2xs"
-                  >
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      className="text-zinc-400 dark:text-[#85868a]"
-                    >
-                      <path
-                        d="M4 12L10 6H20C21.1046 6 22 6.89543 22 8V16C22 17.1046 21.1046 18 20 18H10L4 12Z"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      <circle cx="10" cy="12" r="2" fill="currentColor" />
-                    </svg>
-                    <span>
-                      {labels.length > 0
-                        ? labels.length === 1
-                          ? labels[0]
-                          : `${labels.length} labels`
-                        : "Labels"}
-                    </span>
-                  </div>
-                </PillTooltip>
-                {activePicker === "labels" && (
-                  <LabelPicker
-                    selectedLabels={labels}
-                    onChange={setLabels}
-                    onClose={() => setActivePicker(null)}
-                  />
-                )}
-              </div>
-
-              {/* Health Pill */}
-              <div className="relative">
-                <PillTooltip
-                  text="Set project health"
-                  show={activePicker !== "health"}
-                >
-                  <div
-                    onClick={() =>
-                      setActivePicker(
-                        activePicker === "health" ? null : "health",
-                      )
-                    }
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border bg-surface hover:bg-surface-hover cursor-pointer transition-colors text-foreground text-[13px] font-medium shadow-2xs"
-                  >
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="3"
-                      className={
-                        health === "On Track"
-                          ? "text-[#4caf50]"
-                          : health === "At Risk"
-                            ? "text-[#f5a623]"
-                            : "text-[#e53935]"
-                      }
-                    >
-                      <circle cx="12" cy="12" r="8" />
-                    </svg>
-                    <span>{health}</span>
-                  </div>
-                </PillTooltip>
-                {activePicker === "health" && (
-                  <SelectPicker
-                    value={health}
-                    onChange={setHealth}
-                    onClose={() => setActivePicker(null)}
-                    options={[
-                      {
-                        value: "On Track",
-                        icon: (
-                          <svg
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3"
-                            className="text-[#4caf50]"
-                          >
-                            <circle cx="12" cy="12" r="8" />
-                          </svg>
-                        ),
-                      },
-                      {
-                        value: "At Risk",
-                        icon: (
-                          <svg
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3"
-                            className="text-[#f5a623]"
-                          >
-                            <circle cx="12" cy="12" r="8" />
-                          </svg>
-                        ),
-                      },
-                      {
-                        value: "Off Track",
-                        icon: (
-                          <svg
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3"
-                            className="text-[#e53935]"
-                          >
-                            <circle cx="12" cy="12" r="8" />
-                          </svg>
-                        ),
-                      },
-                    ]}
-                  />
-                )}
-              </div>
+                  {getStatusIcon(status)}
+                  <span>{status}</span>
+                </button>
+              </PillTooltip>
+              {activePicker === "status" && (
+                <StatusPicker
+                  value={status}
+                  options={PROJECT_STATUS_OPTIONS}
+                  onChange={setStatus}
+                  onClose={() => setActivePicker(null)}
+                />
+              )}
             </div>
 
-            <textarea
-              placeholder="What are you building? Add context, goals, and key details here..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full flex-1 bg-transparent border-none text-[15px] text-zinc-800 dark:text-[#d1d2d5] focus:outline-none placeholder:text-zinc-400 dark:placeholder:text-[#85868a] resize-none min-h-[120px]"
-            />
+            {/* Priority Pill */}
+            <div className="relative">
+              <PillTooltip
+                text="Set project priority"
+                show={activePicker !== "priority"}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePicker(
+                      activePicker === "priority" ? null : "priority"
+                    )
+                  }
+                  className={cx(
+                    PILL_CLASS,
+                    activePicker === "priority" &&
+                      "bg-background-secondary-hover"
+                  )}
+                >
+                  {getPriorityIcon(priority)}
+                  <span>
+                    {priority === "No priority" ? "Priority" : priority}
+                  </span>
+                </button>
+              </PillTooltip>
+              {activePicker === "priority" && (
+                <PriorityPicker
+                  value={priority}
+                  onChange={setPriority}
+                  onClose={() => setActivePicker(null)}
+                />
+              )}
+            </div>
 
-            {/* Added Milestones list */}
-            {milestones.length > 0 && (
-              <div className="mt-4 mb-4">
+            {/* Lead Pill */}
+            <div className="relative">
+              <PillTooltip
+                text="Assign project lead"
+                show={activePicker !== "lead"}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePicker(activePicker === "lead" ? null : "lead")
+                  }
+                  className={cx(
+                    PILL_CLASS,
+                    activePicker === "lead" && "bg-background-secondary-hover"
+                  )}
+                >
+                  {lead ? (
+                    <>
+                      {lead.avatar_url ? (
+                        <img
+                          src={lead.avatar_url}
+                          alt={lead.name || lead.email || "Lead"}
+                          className="size-4 shrink-0 rounded-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex size-4 shrink-0 items-center justify-center rounded-full bg-accent-500 text-[9px] font-semibold text-white">
+                          {(lead.name || lead.email || "U")[0].toUpperCase()}
+                        </div>
+                      )}
+                      <span>
+                        {lead.name || lead.email?.split("@")[0] || "Lead"}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <RiUserStarLine className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
+                      <span>Lead</span>
+                    </>
+                  )}
+                </button>
+              </PillTooltip>
+              {activePicker === "lead" && (
+                <LeadPicker
+                  value={lead}
+                  onChange={setLead}
+                  onClose={() => setActivePicker(null)}
+                  availableMembers={availableMembers}
+                />
+              )}
+            </div>
+
+            {/* Members Pill */}
+            <div className="relative">
+              <PillTooltip
+                text="Add project members"
+                show={activePicker !== "members"}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePicker(
+                      activePicker === "members" ? null : "members"
+                    )
+                  }
+                  className={cx(
+                    PILL_CLASS,
+                    activePicker === "members" &&
+                      "bg-background-secondary-hover"
+                  )}
+                >
+                  <RiGroupLine className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
+                  <span>
+                    {members.length > 0
+                      ? `${members.length} member${members.length === 1 ? "" : "s"}`
+                      : "Members"}
+                  </span>
+                </button>
+              </PillTooltip>
+              {activePicker === "members" && (
+                <MemberPicker
+                  onClose={() => setActivePicker(null)}
+                  onSelect={setMembers}
+                  currentMembers={members}
+                  availableMembers={availableMembers}
+                />
+              )}
+            </div>
+
+            {/* Start Date Pill */}
+            <div className="relative">
+              <PillTooltip
+                text="Set start date"
+                show={activePicker !== "start"}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePicker(activePicker === "start" ? null : "start")
+                  }
+                  className={cx(
+                    PILL_CLASS,
+                    activePicker === "start" && "bg-background-secondary-hover"
+                  )}
+                >
+                  <RiCalendarEventLine className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
+                  <span className="tabular-nums">{startDate || "Start"}</span>
+                </button>
+              </PillTooltip>
+              {activePicker === "start" && (
+                <DatePicker
+                  placeholder="Start date"
+                  value={startDate}
+                  onChange={setStartDate}
+                  onClose={() => setActivePicker(null)}
+                />
+              )}
+            </div>
+
+            {/* Target Date Pill */}
+            <div className="relative">
+              <PillTooltip
+                text="Set target date"
+                show={activePicker !== "target"}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePicker(activePicker === "target" ? null : "target")
+                  }
+                  className={cx(
+                    PILL_CLASS,
+                    activePicker === "target" && "bg-background-secondary-hover"
+                  )}
+                >
+                  <RiCalendarCheckLine className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
+                  <span className="tabular-nums">{targetDate || "Target"}</span>
+                </button>
+              </PillTooltip>
+              {activePicker === "target" && (
+                <DatePicker
+                  placeholder="Target date"
+                  value={targetDate}
+                  onChange={setTargetDate}
+                  onClose={() => setActivePicker(null)}
+                />
+              )}
+            </div>
+
+            {/* Labels Pill */}
+            <div className="relative">
+              <PillTooltip
+                text="Add project labels"
+                show={activePicker !== "labels"}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePicker(activePicker === "labels" ? null : "labels")
+                  }
+                  className={cx(
+                    PILL_CLASS,
+                    activePicker === "labels" && "bg-background-secondary-hover"
+                  )}
+                >
+                  <RiPriceTag3Line className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
+                  <span>
+                    {labels.length > 0
+                      ? labels.length === 1
+                        ? labels[0]
+                        : `${labels.length} labels`
+                      : "Labels"}
+                  </span>
+                </button>
+              </PillTooltip>
+              {activePicker === "labels" && (
+                <LabelPicker
+                  selectedLabels={labels}
+                  onChange={setLabels}
+                  onClose={() => setActivePicker(null)}
+                />
+              )}
+            </div>
+
+            {/* Health Pill */}
+            <div className="relative">
+              <PillTooltip
+                text="Set project health"
+                show={activePicker !== "health"}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePicker(activePicker === "health" ? null : "health")
+                  }
+                  className={cx(
+                    PILL_CLASS,
+                    activePicker === "health" && "bg-background-secondary-hover"
+                  )}
+                >
+                  {getHealthIcon(health, "shrink-0")}
+                  <span>{health}</span>
+                </button>
+              </PillTooltip>
+              {activePicker === "health" && (
+                <HealthPicker
+                  value={health}
+                  onChange={setHealth}
+                  onClose={() => setActivePicker(null)}
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Description */}
+          <textarea
+            placeholder="What are you building? Add context, goals, and key details here..."
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            className="min-h-[140px] w-full flex-1 resize-none border-none bg-transparent pt-1 text-body-2-regular text-text-primary outline-none placeholder:text-text-placeholder"
+          />
+
+          {/* Added Milestones */}
+          {milestones.length > 0 && (
+            <div className="flex flex-col gap-1.5 pt-2">
+              <span className="text-caption-1-medium text-text-tertiary">
+                Milestones ({milestones.length})
+              </span>
+              <div className="flex flex-col gap-1.5">
                 {milestones.map((m, i) => (
                   <div
-                    key={i}
-                    className="flex items-center gap-2 mb-2 text-[13px] text-zinc-800 dark:text-[#d1d2d5]"
+                    key={`${m.name}-${i}`}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border-button-default bg-background-secondary-default px-3 py-2"
                   >
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
+                    <div className="flex min-w-0 items-center gap-2">
+                      <RiFlag2Line className="size-4 shrink-0 text-foreground-icon-tertiary" />
+                      <span className="truncate text-body-2-medium text-text-primary">
+                        {m.name}
+                      </span>
+                      {m.date && (
+                        <span className="shrink-0 text-caption-1-regular text-text-tertiary tabular-nums">
+                          Target: {m.date}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveMilestone(i)}
+                      aria-label={`Remove ${m.name}`}
+                      className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-icon-tertiary transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
                     >
-                      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-                    </svg>
-                    <span className="font-medium">{m.name}</span>
-                    {m.date && (
-                      <span className="text-zinc-500 dark:text-[#85868a]">Target: {m.date}</span>
-                    )}
+                      <RiCloseLine className="size-3.5" />
+                    </button>
                   </div>
                 ))}
               </div>
-            )}
-          </form>
-        </div>
-
-        {/* Footer Area */}
-        <div className="mt-auto px-5 py-4 border-t border-black/[0.08] dark:border-[var(--border,rgba(255,255,255,0.08))] shrink-0">
-          {isCreatingMilestone ? (
-            <div className="bg-zinc-50 dark:bg-[var(--surface,#202225)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl p-4 mb-4 shadow-lg relative">
-              <div className="text-[13px] text-zinc-900 dark:text-[#d1d2d5] font-medium mb-3">
-                Create milestone
-              </div>
-
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2 flex-1">
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    className="text-zinc-400 dark:text-[#85868a]"
-                  >
-                    <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
-                  </svg>
-                  <input
-                    autoFocus
-                    placeholder="Milestone name"
-                    value={milestoneName}
-                    onChange={(e) => setMilestoneName(e.target.value)}
-                    className="bg-transparent border-none text-[14px] text-zinc-900 dark:text-white focus:outline-none placeholder:text-zinc-400 dark:placeholder:text-[#55565a] w-full"
-                  />
-                </div>
-                <div className="relative">
-                  <div
-                    onClick={() =>
-                      setActivePicker(
-                        activePicker === "milestoneTarget"
-                          ? null
-                          : "milestoneTarget",
-                      )
-                    }
-                    className={`cursor-pointer flex items-center gap-1.5 ${milestoneTargetDate ? "text-zinc-900 dark:text-[#d1d2d5] bg-black/[0.04] dark:bg-white/[0.04] px-2 py-1 rounded-md" : "text-zinc-400 dark:text-[#85868a] hover:text-zinc-900 dark:hover:text-white"}`}
-                  >
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                    >
-                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                      <line x1="16" y1="2" x2="16" y2="6" />
-                      <line x1="8" y1="2" x2="8" y2="6" />
-                      <line x1="3" y1="10" x2="21" y2="10" />
-                      <path d="M12 14v4M10 16h4" />
-                    </svg>
-                    {milestoneTargetDate && (
-                      <span className="text-[13px] font-medium">
-                        {milestoneTargetDate}
-                      </span>
-                    )}
-                  </div>
-                  {activePicker === "milestoneTarget" && (
-                    <DatePicker
-                      placement="top"
-                      align="right"
-                      placeholder="Target date"
-                      value={milestoneTargetDate}
-                      onChange={setMilestoneTargetDate}
-                      onClose={() => setActivePicker(null)}
-                    />
-                  )}
-                </div>
-              </div>
-
-              <textarea
-                placeholder="Add a description..."
-                value={milestoneDesc}
-                onChange={(e) => setMilestoneDesc(e.target.value)}
-                className="w-full bg-transparent border-none text-[13px] text-zinc-600 dark:text-[#85868a] focus:outline-none placeholder:text-zinc-400 dark:placeholder:text-[#55565a] resize-none h-16 mb-2 ml-6"
-              />
-
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsCreatingMilestone(false)}
-                  className="h-7 px-3 bg-black/[0.04] hover:bg-black/[0.08] dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-zinc-900 dark:text-white text-[12px] font-medium rounded-full transition-all active:scale-[0.98] flex items-center"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAddMilestone}
-                  className="kriri-primary-btn h-7 px-3.5 text-[12px] font-medium rounded-full transition-all active:scale-[0.98] shadow-sm flex items-center"
-                >
-                  Add milestone
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div
-              onClick={() => setIsCreatingMilestone(true)}
-              className="bg-zinc-50 dark:bg-[var(--surface,#202225)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl px-4 py-3 flex items-center justify-between cursor-pointer hover:bg-zinc-100 dark:hover:bg-[var(--surface-hover,#25272a)] transition-colors mb-4"
-            >
-              <div className="flex flex-col gap-0.5">
-                <span className="text-zinc-900 dark:text-white text-[13px] font-medium">
-                  Milestones +
-                </span>
-                <span className="text-zinc-500 dark:text-[#85868a] text-[12px]">
-                  Use milestones to track progress
-                </span>
-              </div>
-              <div className="text-zinc-400 dark:text-[#55565a]">
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M5 12h14" />
-                  <path d="M12 5l7 7-7 7" />
-                </svg>
-              </div>
             </div>
           )}
-
-          <div className="flex items-center justify-end gap-2.5 border-t border-black/[0.08] dark:border-[var(--border,rgba(255,255,255,0.08))] pt-4">
-            {(name.trim() || description.trim() || shortSummary.trim()) && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-8 px-4 bg-black/5 hover:bg-black/10 dark:bg-[var(--surface,#25272a)] dark:hover:bg-[var(--surface-hover,#333538)] text-zinc-700 hover:text-zinc-900 dark:text-white text-[12.5px] font-medium rounded-full transition-all active:scale-[0.98] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] flex items-center"
-              >
-                Save as draft
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleSubmit}
-              className="kriri-primary-btn h-8 px-5 text-[12.5px] font-medium rounded-full transition-all duration-300 shadow-sm active:scale-[0.98] flex items-center"
-            >
-              Create project
-            </button>
-          </div>
-        </div>
+        </form>
       </div>
 
+      {/* Footer */}
+      <div className="flex shrink-0 flex-col gap-3.5 border-t border-separator-border px-5 py-3.5">
+        {/* Milestone Composer / Trigger Card */}
+        {isCreatingMilestone ? (
+          <div className="flex flex-col gap-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-caption-1-semibold text-text-primary">
+                New milestone
+              </span>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePicker(
+                      activePicker === "milestoneTarget"
+                        ? null
+                        : "milestoneTarget"
+                    )
+                  }
+                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border-button-default bg-background-primary-default px-2 text-caption-1-medium text-text-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary"
+                >
+                  <RiCalendarEventLine className="size-3.5" />
+                  <span className="tabular-nums">
+                    {milestoneTargetDate || "Target date"}
+                  </span>
+                </button>
+                {activePicker === "milestoneTarget" && (
+                  <DatePicker
+                    placement="top"
+                    align="right"
+                    placeholder="Target date"
+                    value={milestoneTargetDate}
+                    onChange={setMilestoneTargetDate}
+                    onClose={() => setActivePicker(null)}
+                  />
+                )}
+              </div>
+            </div>
 
-    </div>,
-    document.body
+            <input
+              autoFocus
+              placeholder="Milestone name"
+              value={milestoneName}
+              onChange={(e) => setMilestoneName(e.target.value)}
+              className="w-full rounded-xl border border-border-button-default bg-background-primary-default px-3 py-2 text-body-2-medium text-text-primary outline-none transition-colors placeholder:text-text-placeholder focus:border-border-focus-ring"
+            />
+
+            <textarea
+              placeholder="Add milestone details (optional)..."
+              value={milestoneDesc}
+              onChange={(e) => setMilestoneDesc(e.target.value)}
+              className="h-16 w-full resize-none rounded-xl border border-border-button-default bg-background-primary-default px-3 py-2 text-body-2-regular text-text-primary outline-none transition-colors placeholder:text-text-placeholder focus:border-border-focus-ring"
+            />
+
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="small"
+                onClick={() => setIsCreatingMilestone(false)}
+                className="rounded-lg"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="small"
+                disabled={!milestoneName.trim()}
+                onClick={handleAddMilestone}
+                className="rounded-lg"
+              >
+                Add milestone
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setIsCreatingMilestone(true)}
+            className="flex w-full cursor-pointer items-center justify-between rounded-2xl border border-border-button-default bg-background-secondary-default px-4 py-3 text-start transition-colors hover:bg-background-secondary-hover"
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border-button-default bg-background-primary-default text-foreground-icon-secondary">
+                <RiAddLine className="size-4" />
+              </div>
+              <div className="flex flex-col">
+                <span className="text-body-2-medium text-text-primary">
+                  Add milestone
+                </span>
+                <span className="text-caption-1-regular text-text-tertiary">
+                  Break this project into trackable phases and target dates
+                </span>
+              </div>
+            </div>
+            <RiArrowRightLine className="size-4 shrink-0 text-foreground-icon-tertiary" />
+          </button>
+        )}
+
+        <div className="flex items-center justify-end gap-2 border-t border-separator-border pt-3.5">
+          <Button
+            type="button"
+            variant="secondary"
+            size="small"
+            onClick={onClose}
+            className="rounded-lg"
+          >
+            {hasDraftContent ? "Save draft" : "Cancel"}
+          </Button>
+          <Button
+            type="submit"
+            form="create-project-form"
+            variant="primary"
+            size="small"
+            loading={submitting}
+            disabled={submitting || !name.trim()}
+            className="rounded-lg"
+          >
+            {submitting ? "Creating..." : "Create project"}
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }

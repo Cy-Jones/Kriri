@@ -1,9 +1,52 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "@fontsource-variable/plus-jakarta-sans";
+@import "./styles/typography.css";
+@import "./styles/theme.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
 @custom-variant light (&:where([data-theme="light"], [data-theme="light"] *, .light, .light *));
+
+@utility shadow-2xs {
+  &:where(.dark .shadow-2xs) {
+    --tw-shadow: var(--shadow-2xs);
+  }
+}
+@utility shadow-xs {
+  &:where(.dark .shadow-xs) {
+    --tw-shadow: var(--shadow-xs);
+  }
+}
+@utility shadow-sm {
+  &:where(.dark .shadow-sm) {
+    --tw-shadow: var(--shadow-sm);
+  }
+}
+@utility shadow-md {
+  &:where(.dark .shadow-md) {
+    --tw-shadow: var(--shadow-md);
+  }
+}
+@utility shadow-lg {
+  &:where(.dark .shadow-lg) {
+    --tw-shadow: var(--shadow-lg);
+  }
+}
+@utility shadow-card {
+  &:where(.dark .shadow-card) {
+    --tw-shadow: var(--shadow-card);
+  }
+}
+@utility shadow-dropdown {
+  &:where(.dark .shadow-dropdown) {
+    --tw-shadow: var(--shadow-dropdown);
+  }
+}
+@utility shadow-sidebar {
+  &:where(.dark .shadow-sidebar) {
+    --tw-shadow: var(--shadow-sidebar);
+  }
+}
 
 @theme {
   --color-background: var(--background);
@@ -72,17 +115,17 @@
 
   button:not([aria-roledescription="sortable"]):not([data-dnd-kit-drag-overlay]),
   [role="button"]:not([aria-roledescription="sortable"]):not([data-dnd-kit-drag-overlay]) {
-    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.25s ease, opacity 0.15s ease;
+    transition: transform var(--duration-quick) var(--ease-smooth-out), background-color var(--duration-quick) var(--ease-out), border-color var(--duration-quick) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), opacity var(--duration-quick) var(--ease-out);
   }
 
   button:active:not(:disabled):not([aria-roledescription="sortable"]):not([data-dnd-kit-drag-overlay]),
   a:active:not(:disabled),
   [role="button"]:active:not(:disabled):not([aria-roledescription="sortable"]):not([data-dnd-kit-drag-overlay]) {
-    transform: scale(0.98);
-    transition: transform 0.08s cubic-bezier(0.16, 1, 0.3, 1);
+    transform: scale(var(--scale-small));
+    transition: transform var(--duration-micro) var(--ease-smooth-out);
   }
 
-  button:disabled,
+  button:not([data-boardui]):disabled,
   a:disabled {
     cursor: not-allowed !important;
     opacity: 0.6;
@@ -122,6 +165,7 @@
 ::-webkit-scrollbar-thumb {
   background: var(--border);
   border-radius: 3px;
+  transition: background var(--duration-quick) var(--ease-smooth-out);
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -191,8 +235,12 @@
 
 :root,
 [data-theme="light"] {
+  --font-sans: "Plus Jakarta Sans", "Plus Jakarta Sans Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-inter: "Plus Jakarta Sans", "Plus Jakarta Sans Variable";
   --background: #ffffff;
   --foreground: #09090b;
+  --color-text-primary: var(--foreground);
+  --color-text-secondary: var(--text-secondary);
 
   --canvas-pitch: #ffffff;
   --canvas-deep: #fbfbfb;
@@ -237,6 +285,38 @@
   --shadow-resting: 0 1px 2px rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.02);
   --shadow-raised: 0 6px 16px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.03);
   --shadow-floating: 0 16px 36px rgba(0, 0, 0, 0.09), 0 2px 6px rgba(0, 0, 0, 0.04);
+
+  /* Loopo-inspired semantic card, inset well, chart & WCAG status tokens */
+  --kriri-card-bg: #ffffff;
+  --kriri-inset-bg: #fafafa;
+  --kriri-sunken-bg: #f7f7f8;
+  --kriri-card-border: rgba(0, 0, 0, 0.08);
+  --kriri-well-border: rgba(0, 0, 0, 0.075);
+  --kriri-card-shadow: 0 1px 4px rgb(0 0 0 / 0.045);
+  --kriri-well-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.065), 0 1px 2px rgb(0 0 0 / 0.02);
+  --kriri-mix: #ffffff;
+  --kriri-track: #f4f4f5;
+  --kriri-grid: rgba(0, 0, 0, 0.055);
+  --kriri-grid-base: rgba(0, 0, 0, 0.12);
+  --kriri-positive: #18b170;
+  --kriri-positive-soft: #ebf8f2;
+  --kriri-positive-border: rgba(24, 177, 112, 0.22);
+  --kriri-positive-text: #0f7d4f;
+  --kriri-negative: #e5484d;
+  --kriri-negative-soft: #fdeeee;
+  --kriri-negative-border: rgba(229, 72, 77, 0.22);
+  --kriri-negative-text: #c4282e;
+  --kriri-warning: #d99a06;
+  --kriri-warning-soft: #fdf6e3;
+  --kriri-warning-border: rgba(217, 154, 6, 0.24);
+  --kriri-warning-text: #8a6000;
+  --kriri-info: #4d98fe;
+  --kriri-info-text: #1d4ed8;
+  --kriri-indigo-text: #4338ca;
+  --kriri-violet-text: #6d28d9;
+  --kriri-accent-soft: color-mix(in srgb, var(--kriri-accent) 11%, var(--kriri-mix));
+  --kriri-accent-border: color-mix(in srgb, var(--kriri-accent) 24%, transparent);
+  --kriri-accent-text: color-mix(in srgb, var(--kriri-accent) 76%, #000000);
   --control-height-sm: 28px;
   --control-height-md: 32px;
   --control-height-lg: 36px;
@@ -262,6 +342,8 @@
 [data-theme="dark"] {
   --background: #000000;
   --foreground: #f4f4f5;
+  --color-text-primary: var(--foreground);
+  --color-text-secondary: var(--text-secondary);
 
   --canvas-pitch: #000000;
   --canvas-deep: #0a0a0a;
@@ -306,6 +388,38 @@
   --shadow-raised: 0 8px 22px rgba(0, 0, 0, 0.35);
   --shadow-floating: 0 22px 55px rgba(0, 0, 0, 0.50);
 
+  /* Dark mode Loopo-crafted surfaces matching Kriri #111216 cards, outlines, charts & WCAG text pairs */
+  --kriri-card-bg: #111216;
+  --kriri-inset-bg: #15171c;
+  --kriri-sunken-bg: #0c0d10;
+  --kriri-card-border: rgba(255, 255, 255, 0.08);
+  --kriri-well-border: rgba(255, 255, 255, 0.06);
+  --kriri-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --kriri-well-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --kriri-mix: #111216;
+  --kriri-track: rgba(255, 255, 255, 0.055);
+  --kriri-grid: rgba(255, 255, 255, 0.055);
+  --kriri-grid-base: rgba(255, 255, 255, 0.14);
+  --kriri-positive: #1ec47e;
+  --kriri-positive-soft: rgba(30, 196, 126, 0.14);
+  --kriri-positive-border: rgba(30, 196, 126, 0.26);
+  --kriri-positive-text: #4ade80;
+  --kriri-negative: #e56165;
+  --kriri-negative-soft: rgba(229, 97, 101, 0.16);
+  --kriri-negative-border: rgba(229, 97, 101, 0.28);
+  --kriri-negative-text: #f87171;
+  --kriri-warning: #d68a14;
+  --kriri-warning-soft: rgba(214, 138, 20, 0.16);
+  --kriri-warning-border: rgba(214, 138, 20, 0.28);
+  --kriri-warning-text: #f1ad41;
+  --kriri-info: #69a7fb;
+  --kriri-info-text: #93c5fd;
+  --kriri-indigo-text: #a5b4fc;
+  --kriri-violet-text: #c4b5fd;
+  --kriri-accent-soft: color-mix(in srgb, var(--kriri-accent) 16%, var(--kriri-mix));
+  --kriri-accent-border: color-mix(in srgb, var(--kriri-accent) 32%, transparent);
+  --kriri-accent-text: color-mix(in srgb, var(--kriri-accent) 68%, #ffffff);
+
   --sidebar: #0a0a0a;
   --sidebar-foreground: #f4f4f5;
   --sidebar-primary: #ffffff;
@@ -325,6 +439,22 @@
 /* DYNAMIC ACCENT COLOR PREFERENCES                                         */
 /* ========================================================================= */
 :root {
+  --duration-stagger: 40ms;
+  --duration-micro: 80ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  --duration-slow: 400ms;
+  --duration-very-slow: 500ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: ease-in-out;
+  --ease-out: ease-out;
+  --ease-linear: linear;
+  --scale-large: 0.96;
+  --scale-medium: 0.97;
+  --scale-small: 0.98;
+  --scale-tiny: 0.99;
+
   --kriri-accent: #5e6ad2;
   --kriri-accent-hover: #4f5ac0;
   --kriri-accent-rgb: 94, 106, 210;
@@ -388,6 +518,10 @@
 [data-accent="custom"] .bg-\[\#5e6ad2\]\/\[0\.04\] {
   background-color: rgba(var(--kriri-accent-rgb), 0.04) !important;
 }
+[data-accent]:not([data-accent="indigo"]) .hover\:bg-\[\#4f5ac0\],
+[data-accent="custom"] .hover\:bg-\[\#4f5ac0\] {
+  transition: background-color var(--duration-quick) var(--ease-smooth-out);
+}
 [data-accent]:not([data-accent="indigo"]) .hover\:bg-\[\#4f5ac0\]:hover,
 [data-accent="custom"] .hover\:bg-\[\#4f5ac0\]:hover {
   background-color: var(--kriri-accent-hover) !important;
@@ -414,7 +548,7 @@
   background-color: var(--kriri-accent, var(--primary, #5e6ad2)) !important;
   color: var(--primary-foreground, var(--accent-foreground, #ffffff)) !important;
   border-color: var(--primary-border, transparent) !important;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  transition: background-color var(--duration-quick) var(--ease-smooth-out), opacity var(--duration-quick) var(--ease-smooth-out), transform var(--duration-quick) var(--ease-smooth-out) !important;
 }
 .kriri-primary-btn:hover {
   background-color: var(--kriri-accent-hover, #4f5ac0) !important;
@@ -435,6 +569,7 @@
 }
 .kriri-sidebar-inactive-item {
   color: var(--sidebar-muted, #71717a) !important;
+  transition: color var(--duration-quick) var(--ease-smooth-out), background-color var(--duration-quick) var(--ease-smooth-out);
 }
 .dark .kriri-sidebar-inactive-item,
 [data-theme="dark"] .kriri-sidebar-inactive-item {
@@ -448,6 +583,48 @@
 [data-theme="dark"] .kriri-sidebar-inactive-item:hover {
   color: var(--sidebar-foreground, #ffffff) !important;
   background-color: rgba(255, 255, 255, 0.05);
+}
+
+/* Scope independent custom sidebar accent ramp when enabled in Custom Theme */
+[data-custom-sidebar-accent="true"] aside {
+  --color-accent-50: var(--kriri-sidebar-accent-50);
+  --color-accent-100: var(--kriri-sidebar-accent-100);
+  --color-accent-200: var(--kriri-sidebar-accent-200);
+  --color-accent-300: var(--kriri-sidebar-accent-300);
+  --color-accent-400: var(--kriri-sidebar-accent-400);
+  --color-accent-500: var(--kriri-sidebar-accent-500);
+  --color-accent-600: var(--kriri-sidebar-accent-600);
+  --color-accent-700: var(--kriri-sidebar-accent-700);
+  --color-accent-800: var(--kriri-sidebar-accent-800);
+  --color-accent-900: var(--kriri-sidebar-accent-900);
+  --color-accent-950: var(--kriri-sidebar-accent-950);
+  --color-on-accent: var(--kriri-sidebar-on-accent);
+}
+
+/* Scope BoardUI sidebar surface, border, and contrast tokens to the sidebar element in Custom Theme */
+html.theme-custom aside {
+  --color-background-primary-default: var(--kriri-sidebar-surface-primary);
+  --color-background-secondary-default: var(--kriri-sidebar-bg, var(--sidebar));
+  --color-background-full: var(--kriri-sidebar-bg, var(--sidebar));
+  --color-background-primary-hover: var(--kriri-sidebar-hover);
+  --color-background-primary-active: var(--kriri-sidebar-tertiary);
+  --color-background-secondary-hover: var(--kriri-sidebar-hover);
+  --color-background-tertiary-default: var(--kriri-sidebar-tertiary);
+  --color-background-tertiary-hover: var(--kriri-sidebar-tertiary-hover);
+  --color-border-button-default: var(--kriri-sidebar-border);
+  --color-border-button-white: var(--kriri-sidebar-border);
+  --color-border-button-active: var(--kriri-sidebar-border-active);
+  --color-text-primary: var(--sidebar-foreground);
+  --color-text-secondary: var(--kriri-sidebar-text-secondary);
+  --color-text-tertiary: var(--kriri-sidebar-text-tertiary);
+  --color-foreground-icon-primary: var(--sidebar-foreground);
+  --color-foreground-icon-secondary: var(--kriri-sidebar-text-secondary);
+  --color-foreground-icon-tertiary: var(--kriri-sidebar-text-tertiary);
+  --color-kbd-background: var(--kriri-sidebar-kbd-bg);
+  --color-kbd-foreground: var(--kriri-sidebar-kbd-fg);
+  --color-badge-neutral-background: var(--kriri-sidebar-kbd-bg);
+  --color-foreground-full: var(--kriri-sidebar-thumb);
+  --color-foreground-icon-sidebar-tab: var(--kriri-sidebar-tab-icon);
 }
 
 /* Sleek Hardware-Grade Range Slider */
@@ -488,7 +665,7 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   margin-top: -5.5px;
   cursor: grab;
-  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform var(--duration-micro) var(--ease-smooth-out), box-shadow var(--duration-micro) var(--ease-smooth-out);
 }
 
 .sleek-slider:hover::-webkit-slider-thumb {
@@ -519,7 +696,7 @@
   border: 2px solid var(--slider-accent, #5e6ad2);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   cursor: grab;
-  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform var(--duration-micro) var(--ease-smooth-out), box-shadow var(--duration-micro) var(--ease-smooth-out);
 }
 
 .sleek-slider:hover::-moz-range-thumb {
@@ -594,7 +771,7 @@ html.reduce-motion-override *::after {
 
 ::view-transition-new(root) {
   z-index: 9999;
-  animation: eclipse-reveal 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: eclipse-reveal var(--duration-very-slow) var(--ease-smooth-out) forwards;
 }
 
 @keyframes eclipse-reveal {
@@ -630,6 +807,7 @@ html.reduce-motion-override *::after {
 .cl-organizationSwitcherTrigger {
   color: var(--sidebar-foreground) !important;
   background-color: var(--sidebar-hover, rgba(255, 255, 255, 0.04)) !important;
+  transition: background-color var(--duration-quick) var(--ease-smooth-out) !important;
 }
 
 .cl-organizationSwitcherTrigger:hover {
@@ -674,6 +852,7 @@ html.reduce-motion-override *::after {
 .cl-organizationSwitcherPopoverActions .cl-organizationSwitcherPopoverActionButton,
 .cl-organizationSwitcherPreviewButton {
   color: var(--popover-foreground) !important;
+  transition: background-color var(--duration-quick) var(--ease-smooth-out) !important;
 }
 
 .cl-organizationSwitcherPopoverActions .cl-organizationSwitcherPopoverActionButton:hover,
@@ -734,7 +913,7 @@ html.reduce-motion-override *::after {
 
 .cl-modalCloseButton {
   border-radius: 9999px !important;
-  transition: all 0.2s ease !important;
+  transition: color var(--duration-quick) var(--ease-smooth-out), background-color var(--duration-quick) var(--ease-smooth-out) !important;
 }
 
 [data-theme="light"] .cl-modalCloseButton,
@@ -825,6 +1004,7 @@ button.cl-formButtonPrimary,
   background-color: var(--kriri-accent, var(--primary, #5e6ad2)) !important;
   color: #ffffff !important;
   border-color: transparent !important;
+  transition: background-color var(--duration-quick) var(--ease-smooth-out), color var(--duration-quick) var(--ease-smooth-out), opacity var(--duration-quick) var(--ease-smooth-out) !important;
 }
 
 .cl-formButtonPrimary:hover,
@@ -863,6 +1043,7 @@ button.cl-formButtonPrimary:hover,
 .cl-userProfile-root [class*="profileSectionAction"] button:not([data-color="danger"]) {
   color: var(--kriri-accent, var(--primary, #5e6ad2)) !important;
   background-color: transparent !important;
+  transition: color var(--duration-quick) var(--ease-smooth-out) !important;
 }
 
 .cl-modalContent .cl-profileSectionPrimaryButton[data-color="primary"]:hover,
@@ -883,6 +1064,7 @@ button.cl-formButtonPrimary:hover,
 .cl-organizationProfile-root [class*="organizationDanger"] {
   color: #ef4444 !important;
   background-color: transparent !important;
+  transition: color var(--duration-quick) var(--ease-smooth-out) !important;
 }
 
 .cl-modalContent button[data-color="danger"]:hover,
@@ -1033,6 +1215,8 @@ html:not(.dark) .cl-footer {
   flex-direction: column !important;
   gap: 0.25rem !important;
   width: 100% !important;
+  height: auto !important;
+  overflow: visible !important;
   padding: 0 !important;
   margin: 0 !important;
 }
@@ -1088,7 +1272,7 @@ html:not(.dark) .cl-footer {
   width: 100% !important;
   box-sizing: border-box !important;
   margin: 0 !important;
-  transition: all 0.15s ease !important;
+  transition: background-color var(--duration-quick) var(--ease-smooth-out), color var(--duration-quick) var(--ease-smooth-out) !important;
 }
 
 .settings-clerk-container .cl-userProfile-root .cl-navbarButton:hover,
@@ -1156,6 +1340,77 @@ html:not(.dark) .cl-footer {
   color: var(--text-muted) !important;
 }
 
+/* Mobile slide-out Organization & Account navbar inside the main card */
+@media (max-width: 639px) {
+  .settings-org-slide-container {
+    position: relative !important;
+    overflow: hidden !important;
+    border-radius: 1rem !important;
+  }
+
+  /* Hide Clerk's built-in mobile header bar since our small opener icon replaces it */
+  .settings-org-slide-container .cl-organizationProfile-root .cl-navbarMobileMenuRow,
+  .settings-org-slide-container .cl-organizationProfile-root [class*="navbarMobileMenuRow"],
+  .settings-org-slide-container .cl-userProfile-root .cl-navbarMobileMenuRow,
+  .settings-org-slide-container .cl-userProfile-root [class*="navbarMobileMenuRow"] {
+    display: none !important;
+  }
+
+  /* Elevate Clerk navbar above the card click-outside backdrop */
+  .settings-org-slide-container .cl-organizationProfile-root .cl-cardBox,
+  .settings-org-slide-container .cl-userProfile-root .cl-cardBox {
+    position: relative !important;
+    z-index: 20 !important;
+    gap: 0 !important;
+    pointer-events: auto !important;
+  }
+
+  .settings-org-slide-container[data-org-nav-open="true"] .cl-organizationProfile-root .cl-cardBox,
+  .settings-org-slide-container[data-org-nav-open="true"] .cl-userProfile-root .cl-cardBox {
+    pointer-events: none !important;
+  }
+
+  .settings-org-slide-container .cl-organizationProfile-root .cl-navbar,
+  .settings-org-slide-container .cl-userProfile-root .cl-navbar {
+    display: flex !important;
+    flex-direction: column !important;
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    z-index: 30 !important;
+    width: 224px !important;
+    min-width: 224px !important;
+    max-width: 82% !important;
+    height: 100% !important;
+    background: var(--surface, var(--color-background-primary-default)) !important;
+    border-right: 1px solid var(--border) !important;
+    padding: 3.5rem 0.75rem 0.75rem 0.75rem !important;
+    transform: translateX(-100%) !important;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+    box-shadow: none !important;
+    overflow-y: auto !important;
+    pointer-events: none !important;
+  }
+
+  .settings-org-slide-container[data-org-nav-open="true"] .cl-organizationProfile-root .cl-navbar,
+  .settings-org-slide-container[data-org-nav-open="true"] .cl-userProfile-root .cl-navbar {
+    transform: translateX(0) !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25) !important;
+    pointer-events: auto !important;
+  }
+
+  .settings-org-slide-container .cl-organizationProfile-root .cl-navbarHeader,
+  .settings-org-slide-container .cl-userProfile-root .cl-navbarHeader {
+    display: none !important;
+  }
+
+  .settings-org-slide-container .cl-organizationProfile-root .cl-pageScrollBox,
+  .settings-org-slide-container .cl-userProfile-root .cl-pageScrollBox {
+    padding: 3.25rem 1rem 1.25rem 1rem !important;
+  }
+}
+
 /* ==========================================================================
    Kriri Bento Grid Architecture & Gauge Styles
    ========================================================================== */
@@ -1213,19 +1468,18 @@ html:not(.dark) .cl-footer {
    Kriri Kinetic Physics & GPU Compositing
    ========================================================================== */
 :root {
-  --kriri-ease-out: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --kriri-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --kriri-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 .kriri-card {
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
-  will-change: transform, box-shadow, border-color;
   transition:
-    transform 0.2s var(--kriri-ease-out),
-    border-color 0.2s var(--kriri-ease-out),
-    box-shadow 0.2s var(--kriri-ease-out),
-    background-color 0.2s var(--kriri-ease-out);
+    transform var(--duration-quick) var(--ease-smooth-out),
+    border-color var(--duration-quick) var(--ease-smooth-out),
+    box-shadow var(--duration-quick) var(--ease-smooth-out),
+    background-color var(--duration-quick) var(--ease-smooth-out);
 }
 
 .kriri-card:hover {
@@ -1237,8 +1491,8 @@ html:not(.dark) .cl-footer {
 }
 
 .kriri-card:active {
-  transform: translate3d(0, -1px, 0) scale(0.988);
-  transition-duration: 0.08s;
+  transform: translate3d(0, -1px, 0) scale(var(--scale-small));
+  transition-duration: var(--duration-micro);
 }
 
 /* Staggered slide-in for items within projects & team lists */
@@ -1246,9 +1500,9 @@ html:not(.dark) .cl-footer {
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
   transition:
-    transform 0.2s var(--kriri-ease-out),
-    background-color 0.2s var(--kriri-ease-out),
-    border-color 0.2s var(--kriri-ease-out);
+    transform var(--duration-quick) var(--ease-smooth-out),
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    border-color var(--duration-quick) var(--ease-smooth-out);
 }
 
 .kriri-list-item:hover {
@@ -1257,9 +1511,9 @@ html:not(.dark) .cl-footer {
 
 .kriri-arrow-spin {
   transition:
-    transform 0.45s var(--kriri-ease-out),
-    background-color 0.3s var(--kriri-ease-out),
-    color 0.3s var(--kriri-ease-out);
+    transform var(--duration-slow) var(--ease-smooth-out),
+    background-color var(--duration-medium) var(--ease-smooth-out),
+    color var(--duration-medium) var(--ease-smooth-out);
 }
 
 .kriri-card:hover .kriri-arrow-spin {
@@ -1282,6 +1536,7 @@ html:not(.dark) .cl-footer {
 .custom-scrollbar::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.1);
   border-radius: 9999px;
+  transition: background var(--duration-quick) var(--ease-smooth-out);
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
@@ -1366,6 +1621,12 @@ html[data-theme="light"] [data-sileo-description] {
 html[data-theme-mode="custom"] {
   background-color: var(--background) !important;
   color: var(--foreground) !important;
+  --kriri-card-bg: var(--surface);
+  --kriri-mix: var(--surface);
+  --kriri-card-border: var(--border);
+  --kriri-inset-bg: color-mix(in srgb, var(--foreground) 3%, var(--surface));
+  --kriri-sunken-bg: color-mix(in srgb, var(--foreground) 2.5%, var(--surface));
+  --kriri-track: color-mix(in srgb, var(--foreground) 6%, var(--surface));
 }
 
 html[data-theme-mode="custom"] body,
@@ -1437,6 +1698,11 @@ html[data-theme-mode="custom"] textarea::placeholder {
   opacity: 0.8 !important;
 }
 
+html[data-theme-mode="custom"] aside input::placeholder {
+  color: var(--kriri-sidebar-text-tertiary) !important;
+  opacity: 0.9 !important;
+}
+
 /* 7. Seamless Borders & Subtle Dividers */
 html[data-theme-mode="custom"] main .divide-y > * + *,
 html[data-theme-mode="custom"] main [class*="divide-black/"],
@@ -1445,18 +1711,246 @@ html[data-theme-mode="custom"] main [class*="dark:divide-white/"] {
 }
 
 /* 8. Subtle Row Hovers & Micro-interaction States */
+html[data-theme-mode="custom"] main .hover\:bg-black\/\[0\.02\],
+html[data-theme-mode="custom"] main .hover\:bg-black\/\[0\.015\],
+html[data-theme-mode="custom"].dark main [class*="bg-white/[0.02]"],
+html[data-theme-mode="custom"][data-theme="dark"] main [class*="bg-white/[0.02]"],
+html[data-theme-mode="custom"].dark main [class*="bg-white/[0.015]"],
+html[data-theme-mode="custom"][data-theme="dark"] main [class*="bg-white/[0.015]"] {
+  transition: background-color var(--duration-quick) var(--ease-smooth-out);
+}
 html[data-theme-mode="custom"] main .hover\:bg-black\/\[0\.02\]:hover,
 html[data-theme-mode="custom"] main .hover\:bg-black\/\[0\.015\]:hover,
-html[data-theme-mode="custom"] main .dark\:hover\:bg-white\/\[0\.02\]:hover,
-html[data-theme-mode="custom"] main .dark\:hover\:bg-white\/\[0\.015\]:hover {
+html[data-theme-mode="custom"].dark main [class*="bg-white/[0.02]"]:hover,
+html[data-theme-mode="custom"][data-theme="dark"] main [class*="bg-white/[0.02]"]:hover,
+html[data-theme-mode="custom"].dark main [class*="bg-white/[0.015]"]:hover,
+html[data-theme-mode="custom"][data-theme="dark"] main [class*="bg-white/[0.015]"]:hover {
   background-color: var(--surface-hover) !important;
 }
 
 
 
 
-/* Enhanced High-Contrast Focus Indicators */
-.enhanced-focus *:focus-visible {
+/* Soft fade applied to animated count-up numbers when targets update */
+@keyframes number-fade {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+.animate-number-fade {
+  animation: number-fade 220ms ease-out;
+}
+
+/* BoardUI Table primitive styling (tuned to Kriri Light / #111216 Dark / Custom surfaces) */
+.bui-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+.bui-table th {
+  padding: 0.5625rem 0.875rem;
+  text-align: start;
+  vertical-align: middle;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #71717a);
+  background-color: var(--kriri-sunken-bg, var(--color-background-secondary-default));
+  border-top: 1px solid var(--kriri-card-border, var(--color-separator-border));
+  border-bottom: 1px solid var(--kriri-card-border, var(--color-separator-border));
+  white-space: nowrap;
+  outline: none;
+}
+.bui-table td {
+  padding: 0.75rem 0.875rem;
+  vertical-align: middle;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  color: var(--foreground, var(--color-text-primary));
+  outline: none;
+}
+.bui-table tbody tr:not(:last-child) {
+  border-bottom: 1px solid var(--kriri-card-border, var(--color-separator-border));
+}
+.bui-table tbody tr {
+  transition: background-color 150ms ease;
+}
+.bui-table tbody tr[data-focus-visible] {
+  outline: 2px solid var(--accent, #5e6ad2);
+  outline-offset: -2px;
+}
+.bui-table.bui-table-sm th {
+  padding: 0.5rem 1rem;
+}
+.bui-table.bui-table-sm td {
+  padding: 0.6875rem 1rem;
+}
+.bui-table-scroller {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.bui-table-scroller::-webkit-scrollbar {
+  display: none;
+}
+[data-overflow] > .bui-table-scroller {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--bui-table-fade-left, 0px),
+    #000 calc(100% - var(--bui-table-fade-right, 0px)),
+    transparent
+  );
+}
+
+/* BoardUI Skeleton primitive sweeping sheen (synced from styles/globals.css) */
+.bui-skeleton {
+  --bui-skeleton-sheen: rgb(255 255 255 / 0.75);
+  overflow: hidden;
+  isolation: isolate;
+  container-type: inline-size;
+}
+:is(.dark, [data-theme="dark"]) .bui-skeleton {
+  --bui-skeleton-sheen: rgb(255 255 255 / 0.075);
+}
+.bui-skeleton::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 600px;
+  background: linear-gradient(
+    90deg in oklab,
+    transparent 0%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 3%, transparent) 10%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 12%, transparent) 20%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 30%, transparent) 29%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 55%, transparent) 37%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 80%, transparent) 44%,
+    var(--bui-skeleton-sheen) 50%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 80%, transparent) 56%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 55%, transparent) 63%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 30%, transparent) 71%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 12%, transparent) 80%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 3%, transparent) 90%,
+    transparent 100%
+  );
+  translate: -600px 0;
+  animation: bui-skeleton-sheen 1.9s linear infinite;
+  will-change: translate;
+}
+.bui-skeleton:dir(rtl)::after {
+  animation-name: bui-skeleton-sheen-rtl;
+}
+@keyframes bui-skeleton-sheen {
+  from {
+    translate: -600px 0;
+  }
+  to {
+    translate: max(100cqw, 640px) 0;
+  }
+}
+@keyframes bui-skeleton-sheen-rtl {
+  from {
+    translate: 600px 0;
+  }
+  to {
+    translate: calc(-1 * max(100cqw, 640px)) 0;
+  }
+}
+@keyframes bui-skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bui-skeleton::after {
+    display: none;
+  }
+  .bui-skeleton {
+    animation: bui-skeleton-pulse 2s ease-in-out infinite;
+  }
+}
+
+/* BoardUI Agent Thinking primitive styles (synced from styles/globals.css) */
+@keyframes ai-chat-text-shimmer {
+  from {
+    background-position: 200% center;
+  }
+  to {
+    background-position: -100% center;
+  }
+}
+.bui-agent-thinking-label {
+  color: transparent;
+  background-image: linear-gradient(
+    100deg,
+    color-mix(in oklab, var(--bui-agent-thinking-tone) 55%, transparent) 30%,
+    var(--bui-agent-thinking-tone) 50%,
+    color-mix(in oklab, var(--bui-agent-thinking-tone) 55%, transparent) 70%
+  );
+  background-position: 200% center;
+  background-size: 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: ai-chat-text-shimmer 2.6s linear infinite;
+  will-change: background-position;
+}
+@keyframes bui-agent-thinking-star {
+  0%,
+  100% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  60% {
+    transform: scale(0.8);
+    opacity: 0.9;
+  }
+}
+.bui-agent-thinking-star {
+  transform: scale(0);
+  animation-name: bui-agent-thinking-star;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+@keyframes bui-agent-thinking-dash {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+.bui-agent-thinking-comet {
+  animation-name: bui-agent-thinking-dash;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bui-agent-thinking-label {
+    color: var(--bui-agent-thinking-tone);
+    background-image: none;
+    animation: none;
+  }
+  .bui-agent-thinking-star {
+    animation: none;
+    transform: none;
+    opacity: 0.7;
+  }
+  .bui-agent-thinking-comet {
+    animation: none;
+  }
+}
+.bui-agent-thinking-stars {
+  color: color-mix(in oklab, currentColor 75%, transparent);
+}
+:is(.dark, [data-theme="dark"]) .bui-agent-thinking-stars {
+  color: inherit;
+}
+
+/* Enhanced High-Contrast Focus Indicators (controls only — never on textboxes) */
+.enhanced-focus :not(input, textarea, [contenteditable="true"], [contenteditable=""]):focus-visible {
   outline: 2px solid var(--accent, #5e6ad2) !important;
   outline-offset: 2px !important;
   box-shadow: 0 0 0 3px rgba(94, 106, 210, 0.35) !important;

@@ -1,4 +1,4 @@
-export function KririAgentIcon({ size = 18, strokeWidth = 1.85, className = "text-current" }) {
+export function KririAgentIcon({ size = 18, strokeWidth = 1.85, className = "text-current", ...rest }) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -11,6 +11,7 @@ export function KririAgentIcon({ size = 18, strokeWidth = 1.85, className = "tex
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
+      {...rest}
     >
       <path d="M12 8V4H8" />
       <rect width="16" height="12" x="4" y="8" rx="2" />

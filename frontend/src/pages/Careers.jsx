@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { Branches } from "@lucasmarkes/hairline/react";
 import { ArrowRight } from "lucide-react";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 
 export default function Careers() {
   return (
@@ -32,13 +32,13 @@ export default function Careers() {
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <Link to="/contact">
-                  <Button variant="primary" size="md" className="flex items-center gap-2">
+                  <Button variant="primary" size="medium">
                     Send feedback or ideas
                     <ArrowRight size={14} />
                   </Button>
                 </Link>
                 <Link to="/features">
-                  <Button variant="secondary" size="md">
+                  <Button variant="secondary" size="medium">
                     Explore features
                   </Button>
                 </Link>

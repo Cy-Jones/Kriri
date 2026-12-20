@@ -1,5 +1,3 @@
-import { matchesShortcut, normalizeShortcut } from "@/registry/components/shortcut-recorder/shortcut-recorder";
-
 const STORAGE_KEY_SHORTCUTS = "kriri_custom_shortcuts";
 const STORAGE_KEY_PLATFORM = "kriri_shortcut_platform";
 
@@ -41,12 +39,24 @@ export function getCustomShortcuts() {
     const saved = localStorage.getItem(STORAGE_KEY_SHORTCUTS);
     if (saved) {
       const parsed = JSON.parse(saved);
-      // Migrate away from old demo shortcuts
-      const createIssue = parsed.createIssue === "alt+n" ? DEFAULT_SHORTCUTS.createIssue : (parsed.createIssue || DEFAULT_SHORTCUTS.createIssue);
-      const toggleSidebar = parsed.toggleSidebar === "mod+." ? DEFAULT_SHORTCUTS.toggleSidebar : (parsed.toggleSidebar || DEFAULT_SHORTCUTS.toggleSidebar);
+      const has = (k) => Object.prototype.hasOwnProperty.call(parsed, k);
+      // Migrate away from old demo shortcuts while preserving explicit clears (null)
+      const createIssue = !has("createIssue")
+        ? DEFAULT_SHORTCUTS.createIssue
+        : parsed.createIssue === "alt+n"
+          ? DEFAULT_SHORTCUTS.createIssue
+          : parsed.createIssue;
+      const toggleSidebar = !has("toggleSidebar")
+        ? DEFAULT_SHORTCUTS.toggleSidebar
+        : parsed.toggleSidebar === "mod+."
+          ? DEFAULT_SHORTCUTS.toggleSidebar
+          : parsed.toggleSidebar;
+      const openCommandMenu = !has("openCommandMenu")
+        ? DEFAULT_SHORTCUTS.openCommandMenu
+        : parsed.openCommandMenu;
 
       return {
-        openCommandMenu: parsed.openCommandMenu || DEFAULT_SHORTCUTS.openCommandMenu,
+        openCommandMenu,
         createIssue,
         toggleSidebar,
       };

@@ -1,6 +1,8 @@
-import { useState, useRef, useEffect } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
+import { RiCheckLine, RiCloseLine, RiUserLine } from "@remixicon/react";
+import PickerPortal from "./PickerPortal";
 import { playUiSound } from "../lib/sound";
+import { cx } from "@/utils/cx";
 
 export default function LeadPicker({
   onClose,
@@ -12,22 +14,17 @@ export default function LeadPicker({
   align = "left",
   title = "Assign to...",
   emptyLabel = "No assignee",
-  roleLabel = "",
 }) {
-  const popoverRef = useRef(null);
   const activeLead = value !== undefined ? value : currentLead;
 
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (popoverRef.current && !popoverRef.current.contains(event.target)) {
-        onClose();
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [onClose]);
+  const handleSelect = (lead) => {
+    playUiSound("toggle");
+    if (onChange) onChange(lead);
+    if (onSelect) onSelect(lead);
+    onClose();
+  };
 
-  // Keyboard shortcut listener for 0, 1, 2... and Escape (Linear Image 3)
+  // Keyboard shortcut listener for 0, 1, 2... and Escape
   useEffect(() => {
     function handleKeyDown(e) {
       if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
@@ -50,13 +47,6 @@ export default function LeadPicker({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [availableMembers, onClose]);
 
-  const handleSelect = (lead) => {
-    playUiSound("toggle");
-    if (onChange) onChange(lead);
-    if (onSelect) onSelect(lead);
-    onClose();
-  };
-
   const getInitial = (name, email) => {
     if (name) return name[0].toUpperCase();
     if (email) return email[0].toUpperCase();
@@ -73,184 +63,139 @@ export default function LeadPicker({
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const alignClass = align === "right" ? "right-0" : "left-0";
-
   const isNoneSelected = !activeLead || (!activeLead.id && !activeLead.name && !activeLead.email);
 
-  const content = (
-    <div
-      ref={popoverRef}
-      className={`${
-        isMobile
-          ? "bg-white dark:bg-[var(--surface-elevated,#1e1f21)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-2xl shadow-2xl w-[280px] max-w-[calc(100vw-32px)] text-zinc-900 dark:text-white text-[12.5px] flex flex-col p-1.5"
-          : `absolute top-full ${alignClass} mt-2 bg-white dark:bg-[var(--surface-elevated,#1e1f21)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl shadow-2xl w-[260px] max-h-[340px] z-50 text-zinc-900 dark:text-white text-[13px] flex flex-col p-1 custom-scrollbar`
-      }`}
-    >
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-black/[0.06] dark:border-[var(--border,rgba(255,255,255,0.08))] mb-1">
-        <span className="text-[12px] font-medium text-zinc-500 dark:text-[#8a8f98]">
-          {title}
-        </span>
-        <div className="flex items-center gap-1.5">
-          <span className="font-mono text-[9px] text-zinc-400 bg-black/[0.06] dark:bg-white/10 px-1.5 py-0.5 rounded border border-black/5 dark:border-white/10 font-semibold">
-            A
-          </span>
-          {isMobile && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-zinc-400 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white p-0.5 rounded transition-colors"
-            >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="flex flex-col p-0.5">
-        {/* No assignee / Unassigned option (Linear Image 3) */}
-        <div
-          onClick={() => handleSelect(null)}
-          className={`flex items-center justify-between px-2.5 py-1.5 cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.06] rounded-md transition-colors m-0.5 select-none ${
-            isNoneSelected ? "bg-black/[0.04] dark:bg-white/[0.04]" : ""
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            <div className="w-5 h-5 rounded-full border border-dashed border-zinc-400/50 dark:border-zinc-600 flex items-center justify-center text-zinc-400 dark:text-[#8a8f98]">
-              <svg
-                width="11"
-                height="11"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-                <circle cx="12" cy="7" r="4" />
-              </svg>
-            </div>
-            <span className="text-[13px] text-zinc-800 dark:text-[#d1d2d5]">
-              {emptyLabel}
+  return (
+    <PickerPortal onClose={onClose} align={align} isMobile={isMobile}>
+      <div
+        className={cx(
+          "flex flex-col overflow-hidden rounded-[14px] border border-border-button-default bg-background-primary-default text-text-primary shadow-dropdown",
+          "animate-in fade-in-0 zoom-in-95 duration-150",
+          isMobile ? "w-[300px] max-w-[calc(100vw-32px)] max-h-[70vh]" : "w-[266px] max-h-[340px]"
+        )}
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-separator-border px-3 py-2">
+          <span className="text-caption-1-medium text-text-secondary">{title}</span>
+          <div className="flex items-center gap-1.5">
+            <span className="rounded-md border border-border-button-default bg-background-secondary-default px-1.5 py-0.5 text-caption-1-medium text-text-tertiary">
+              A
             </span>
-          </div>
-          <div className="flex items-center gap-2">
-            {isNoneSelected && (
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="text-zinc-900 dark:text-[#d1d2d5]"
+            {isMobile && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="flex size-6 items-center justify-center rounded-md text-foreground-icon-tertiary transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
               >
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
+                <RiCloseLine className="size-4" />
+              </button>
             )}
-            <span className="font-mono text-[11px] text-zinc-400 dark:text-[#8a8f98]">
-              0
-            </span>
           </div>
         </div>
 
-        {/* Member options with index number (Linear Image 3) */}
-        {availableMembers.map((member, idx) => {
-          const displayName =
-            member.name || member.email?.split("@")[0] || "User";
-          const initial = getInitial(member.name, member.email);
-          const isSelected = Boolean(
-            activeLead &&
-              (
-                (activeLead.id != null && member.id != null && String(activeLead.id) === String(member.id)) ||
-                (!activeLead.id && activeLead.clerk_user_id && member.clerk_user_id && activeLead.clerk_user_id === member.clerk_user_id) ||
-                (!activeLead.id && !activeLead.clerk_user_id && activeLead.email && member.email && activeLead.email.toLowerCase() === member.email.toLowerCase()) ||
-                (!activeLead.id && !activeLead.clerk_user_id && !activeLead.email && activeLead.username && member.username && activeLead.username.toLowerCase() === member.username.toLowerCase()) ||
-                (!activeLead.id && !activeLead.clerk_user_id && !activeLead.email && !activeLead.username && activeLead.name && activeLead.name === displayName)
-              )
-          );
-          const shortcutNum = idx + 1;
+        <div className="custom-scrollbar flex flex-col gap-0.5 overflow-y-auto p-1">
+          <button
+            type="button"
+            onClick={() => handleSelect(null)}
+            className={cx(
+              "flex w-full cursor-pointer items-center justify-between gap-2 rounded-2lg px-2 py-1.5 text-start transition-colors outline-none",
+              "hover:bg-dropdown-item-hover-background focus-visible:bg-dropdown-item-hover-background",
+              isNoneSelected && "bg-dropdown-item-hover-background"
+            )}
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex size-6 shrink-0 items-center justify-center rounded-full border border-dashed border-border-button-default text-foreground-icon-tertiary">
+                <RiUserLine className="size-3.5" />
+              </div>
+              <span className="truncate text-body-2-medium text-text-primary">{emptyLabel}</span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {isNoneSelected && <RiCheckLine className="size-4 text-foreground-icon-primary" />}
+              <span className="text-caption-1-regular text-text-tertiary tabular-nums">0</span>
+            </div>
+          </button>
 
-          return (
-            <div
-              key={member.id}
-              onClick={() => handleSelect(member)}
-              className={`flex items-center justify-between px-2.5 py-1.5 cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.06] rounded-md transition-colors m-0.5 select-none ${
-                isSelected ? "bg-black/[0.04] dark:bg-white/[0.04]" : ""
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0 pr-1">
-                {member.avatar_url ? (
-                  <img
-                    src={member.avatar_url}
-                    alt={displayName}
-                    className="w-5 h-5 rounded-full object-cover shrink-0"
-                  />
-                ) : (
-                  <div className="w-5 h-5 rounded-full bg-[#ff7b93] text-white flex items-center justify-center text-[9px] font-medium shrink-0">
-                    {initial}
-                  </div>
+          {availableMembers.map((member, idx) => {
+            const displayName = member.name || member.email?.split("@")[0] || "User";
+            const initial = getInitial(member.name, member.email);
+            const isSelected = Boolean(
+              activeLead &&
+                ((activeLead.id != null &&
+                  member.id != null &&
+                  String(activeLead.id) === String(member.id)) ||
+                  (!activeLead.id &&
+                    activeLead.clerk_user_id &&
+                    member.clerk_user_id &&
+                    activeLead.clerk_user_id === member.clerk_user_id) ||
+                  (!activeLead.id &&
+                    !activeLead.clerk_user_id &&
+                    activeLead.email &&
+                    member.email &&
+                    activeLead.email.toLowerCase() === member.email.toLowerCase()) ||
+                  (!activeLead.id &&
+                    !activeLead.clerk_user_id &&
+                    !activeLead.email &&
+                    activeLead.username &&
+                    member.username &&
+                    activeLead.username.toLowerCase() === member.username.toLowerCase()) ||
+                  (!activeLead.id &&
+                    !activeLead.clerk_user_id &&
+                    !activeLead.email &&
+                    !activeLead.username &&
+                    activeLead.name &&
+                    activeLead.name === displayName))
+            );
+            const shortcutNum = idx + 1;
+
+            return (
+              <button
+                type="button"
+                key={member.id ?? `${member.email}-${idx}`}
+                onClick={() => handleSelect(member)}
+                className={cx(
+                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-2lg px-2 py-1.5 text-start transition-colors outline-none",
+                  "hover:bg-dropdown-item-hover-background focus-visible:bg-dropdown-item-hover-background",
+                  isSelected && "bg-dropdown-item-hover-background"
                 )}
-                <div className="flex flex-col min-w-0 leading-tight">
-                  <span className="text-[13px] text-zinc-800 dark:text-[#d1d2d5] truncate font-medium">
-                    {displayName}
-                  </span>
-                  {(member.username || member.email) && (
-                    <span className="text-[10.5px] text-zinc-400 dark:text-[#8a8f98] truncate">
-                      {member.username ? `@${member.username.replace(/^@/, "")}` : member.email}
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {member.avatar_url ? (
+                    <img
+                      src={member.avatar_url}
+                      alt={displayName}
+                      className="size-6 shrink-0 rounded-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-500 text-caption-1-semibold text-white">
+                      {initial}
+                    </div>
+                  )}
+                  <div className="flex min-w-0 flex-col">
+                    <span className="truncate text-body-2-medium text-text-primary">
+                      {displayName}
+                    </span>
+                    {(member.username || member.email) && (
+                      <span className="truncate text-caption-1-regular text-text-tertiary">
+                        {member.username
+                          ? `@${member.username.replace(/^@/, "")}`
+                          : member.email}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {isSelected && <RiCheckLine className="size-4 text-foreground-icon-primary" />}
+                  {shortcutNum <= 9 && (
+                    <span className="text-caption-1-regular text-text-tertiary tabular-nums">
+                      {shortcutNum}
                     </span>
                   )}
                 </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {isSelected && (
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="text-zinc-900 dark:text-[#d1d2d5]"
-                  >
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                )}
-                <span className="font-mono text-[11px] text-zinc-400 dark:text-[#8a8f98]">
-                  {shortcutNum}
-                </span>
-              </div>
-            </div>
-          );
-        })}
+              </button>
+            );
+          })}
+        </div>
       </div>
-    </div>
+    </PickerPortal>
   );
-
-  if (isMobile && typeof document !== "undefined") {
-    return createPortal(
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in-0 duration-150">
-        {content}
-      </div>,
-      document.body
-    );
-  }
-
-  return content;
 }

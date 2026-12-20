@@ -9,7 +9,7 @@ import {
   useReducedMotion,
 } from "motion/react";
 import { ArrowRight, Check, X } from "lucide-react";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import SegmentedControl from "@/registry/components/segmented-control/segmented-control";
 import { motionTokens } from "@/registry/motion-tokens";
 import { ctaCopy, ctaFaces, ctaSetup } from "./cta-section-data";
@@ -24,7 +24,7 @@ function Action({ action, variant, size = "lg", arrow }) {
   if (variant === "primary" && action.href) {
     return (
       <a
-        className="group relative inline-flex items-center justify-center gap-2.5 h-[48px] px-6 rounded-full bg-white text-black font-medium text-sm sm:text-base hover:bg-zinc-100 transition-all duration-300 shadow-[0_0_28px_rgba(255,255,255,0.18)] active:scale-[0.98]"
+        className="group relative inline-flex items-center justify-center gap-2.5 h-[48px] px-6 rounded-full bg-white text-black font-medium text-sm sm:text-base hover:bg-zinc-100 transition-colors shadow-[0_0_28px_rgba(255,255,255,0.18)]"
         href={action.href}
       >
         <span>{action.label}</span>
@@ -55,11 +55,12 @@ function Action({ action, variant, size = "lg", arrow }) {
     );
   }
   const simulated = !action.onClick;
+  const boardSize = size === "sm" || size === "small" ? "small" : size === "xs" ? "xs" : "medium";
   return (
     <Button
       className={styles.action}
       variant={variant}
-      size={size}
+      size={boardSize}
       aria-live={simulated ? "polite" : undefined}
       onClick={() => {
         if (action.onClick) action.onClick();
@@ -369,7 +370,7 @@ export function CtaSectionBlock() {
           <div className={styles.restore}>
             <Button
               variant="secondary"
-              size="sm"
+              size="small"
               onClick={() => setDismissed(false)}
             >
               Show the banner again

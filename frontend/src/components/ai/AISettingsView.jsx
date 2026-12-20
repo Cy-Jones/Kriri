@@ -14,6 +14,8 @@ import {
   Info,
 } from "lucide-react";
 import { api } from "../../lib/api";
+import { Skeleton } from "@/components/base/skeleton/skeleton";
+import { AlertDialog } from "@/components/base/modal/modal";
 
 export default function AISettingsView() {
   const [data, setData] = useState(null);
@@ -22,6 +24,7 @@ export default function AISettingsView() {
   const [isEditingKey, setIsEditingKey] = useState(false);
   const [savingKey, setSavingKey] = useState(false);
   const [keyFeedback, setKeyFeedback] = useState(null); // { type: "success" | "error", message: string }
+  const [isRemoveKeyConfirmOpen, setIsRemoveKeyConfirmOpen] = useState(false);
 
   const fetchStats = async () => {
     setLoading(true);
@@ -70,10 +73,11 @@ export default function AISettingsView() {
     }
   };
 
-  const handleRemoveKey = async () => {
-    if (!window.confirm("Remove custom API key and revert to workspace free allocation?")) {
-      return;
-    }
+  const handleRemoveKey = () => {
+    setIsRemoveKeyConfirmOpen(true);
+  };
+
+  const confirmRemoveKey = async () => {
     setSavingKey(true);
     setKeyFeedback(null);
 
@@ -96,16 +100,16 @@ export default function AISettingsView() {
 
   if (loading && !data) {
     return (
-      <div className="flex flex-col gap-6 animate-pulse">
+      <div aria-busy className="flex flex-col gap-6">
         <div className="p-5 rounded-2xl border border-border bg-surface flex flex-col gap-3">
-          <div className="w-36 h-4 rounded bg-black/[0.08] dark:bg-white/[0.1]" />
-          <div className="w-full h-2 rounded-full bg-black/[0.05] dark:bg-white/[0.07]" />
+          <Skeleton shape="text" className="w-36 h-4" />
+          <Skeleton shape="circle" className="w-full h-2" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {Array.from({ length: 3 }).map((_, i) => (
             <div key={i} className="p-4 rounded-xl border border-border bg-surface flex flex-col gap-2">
-              <div className="w-20 h-3 rounded bg-black/[0.05] dark:bg-white/[0.07]" />
-              <div className="w-14 h-6 rounded bg-black/[0.08] dark:bg-white/[0.1]" />
+              <Skeleton shape="text" className="w-20 h-3" />
+              <Skeleton className="w-14 h-6 rounded-md" />
             </div>
           ))}
         </div>
@@ -209,7 +213,7 @@ export default function AISettingsView() {
           <div className="space-y-1.5">
             <div className="w-full h-2 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
               <div
-                className={`h-full ${quotaColor} transition-all duration-500 rounded-full`}
+                className={`h-full ${quotaColor} transition-[width] duration-300 rounded-full`}
                 style={{ width: `${Math.min(100, Math.max(2, percent))}%` }}
               />
             </div>
@@ -439,6 +443,18 @@ export default function AISettingsView() {
           </div>
         </div>
       )}
+
+      <AlertDialog
+        isOpen={isRemoveKeyConfirmOpen}
+        onOpenChange={setIsRemoveKeyConfirmOpen}
+        variant="danger"
+        title="Remove custom API key?"
+        description="Remove custom API key and revert to workspace free allocation?"
+        confirmLabel="Remove key"
+        pendingLabel="Removing..."
+        cancelLabel="Cancel"
+        onConfirm={confirmRemoveKey}
+      />
     </div>
   );
 }

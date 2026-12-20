@@ -1,22 +1,22 @@
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useState } from "react";
+import { RiCheckLine, RiCloseLine } from "@remixicon/react";
+import PickerPortal from "./PickerPortal";
+import { cx } from "@/utils/cx";
 
 export default function SelectPicker({
   value,
   onChange,
   onClose,
   options,
-  width = "w-[180px]",
+  width = "w-[196px]",
+  align = "left",
 }) {
-  const popoverRef = useRef(null);
-
   useEffect(() => {
-    function handleClickOutside(event) {
-      if (popoverRef.current && !popoverRef.current.contains(event.target)) {
-        onClose();
-      }
+    function handleKeyDown(e) {
+      if (e.key === "Escape") onClose();
     }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
   const [isMobile, setIsMobile] = useState(
@@ -29,83 +29,57 @@ export default function SelectPicker({
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const content = (
-    <div
-      ref={popoverRef}
-      className={`${
-        isMobile
-          ? "bg-white dark:bg-[var(--surface-elevated,#1e1f21)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-2xl shadow-2xl w-[240px] max-w-[calc(100vw-32px)] text-zinc-900 dark:text-white p-1.5 flex flex-col"
-          : `absolute top-full left-0 mt-2 bg-white dark:bg-[var(--surface-elevated,#1e1f21)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl shadow-2xl ${width} z-50 text-zinc-900 dark:text-white overflow-hidden py-1`
-      }`}
-    >
-      {isMobile && (
-        <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] mb-1">
-          <span className="text-[12px] font-medium text-zinc-500 dark:text-[#8a8f98]">Select health</span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white p-0.5 rounded transition-colors"
-          >
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+  return (
+    <PickerPortal onClose={onClose} align={align} isMobile={isMobile}>
+      <div
+        className={cx(
+          "flex flex-col overflow-hidden rounded-[14px] border border-border-button-default bg-background-primary-default text-text-primary shadow-dropdown",
+          "animate-in fade-in-0 zoom-in-95 duration-150",
+          isMobile ? "w-[260px] max-w-[calc(100vw-32px)]" : width
+        )}
+      >
+        {isMobile && (
+          <div className="flex items-center justify-between border-b border-separator-border px-3 py-2">
+            <span className="text-caption-1-medium text-text-secondary">Select option</span>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="flex size-6 items-center justify-center rounded-md text-foreground-icon-tertiary transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
             >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
-      )}
-      {options.map((option) => (
-        <div
-          key={option.value}
-          onClick={() => {
-            onChange(option.value);
-            onClose();
-          }}
-          className={`flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-black/5 dark:hover:bg-white/[0.06] rounded-md transition-colors ${
-            value === option.value ? "bg-black/[0.04] dark:bg-white/[0.04]" : ""
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            {option.icon}
-            <span className="text-[13px] text-zinc-800 dark:text-[#d1d2d5]">{option.value}</span>
+              <RiCloseLine className="size-4" />
+            </button>
           </div>
-          <div className="flex items-center gap-2">
-            {value === option.value && (
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="text-zinc-800 dark:text-[#d1d2d5]"
+        )}
+        <div className="custom-scrollbar flex flex-col gap-0.5 overflow-y-auto p-1">
+          {options.map((option) => {
+            const isSelected = value === option.value;
+            return (
+              <button
+                type="button"
+                key={option.value}
+                onClick={() => {
+                  onChange(option.value);
+                  onClose();
+                }}
+                className={cx(
+                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-2lg px-2 py-1.5 text-start transition-colors outline-none",
+                  "hover:bg-dropdown-item-hover-background focus-visible:bg-dropdown-item-hover-background",
+                  isSelected && "bg-dropdown-item-hover-background"
+                )}
               >
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            )}
-          </div>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {option.icon}
+                  <span className="truncate text-body-2-medium text-text-primary">
+                    {option.value}
+                  </span>
+                </div>
+                {isSelected && <RiCheckLine className="size-4 shrink-0 text-foreground-icon-primary" />}
+              </button>
+            );
+          })}
         </div>
-      ))}
-    </div>
-  );
-
-  if (isMobile) {
-    return (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in-0 duration-150">
-        {content}
       </div>
-    );
-  }
-
-  return content;
+    </PickerPortal>
+  );
 }

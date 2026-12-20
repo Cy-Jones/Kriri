@@ -9,11 +9,11 @@ const {
 // All project routes require authentication
 router.use(verifyToken);
 
-// Viewers and above can view projects
-router.get("/", requireMinimumRole("Viewer"), projectController.getAllProjects);
+// Guests (scoped in controller) and Viewers+ can view projects
+router.get("/", requireMinimumRole("Guest"), projectController.getAllProjects);
 router.get(
   "/:id",
-  requireMinimumRole("Viewer"),
+  requireMinimumRole("Guest"),
   projectController.getProjectById,
 );
 

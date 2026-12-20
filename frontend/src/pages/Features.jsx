@@ -8,7 +8,7 @@ import {
   Hub,
 } from "@lucasmarkes/hairline/react";
 import { ArrowRight } from "lucide-react";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import { useTheme } from "@/contexts/ThemeContext";
 
 export default function Features() {
@@ -67,13 +67,13 @@ export default function Features() {
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link to="/register">
-              <Button variant="primary" size="lg" className="flex items-center gap-2">
+              <Button variant="primary" size="medium" className="h-10 px-4">
                 Start using Kriri
                 <ArrowRight size={15} />
               </Button>
             </Link>
             <Link to="/pricing">
-              <Button variant="secondary" size="lg">
+              <Button variant="secondary" size="medium" className="h-10 px-4">
                 View pricing
               </Button>
             </Link>
@@ -122,13 +122,13 @@ export default function Features() {
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <Link to="/register">
-              <Button variant="primary" size="lg" className="flex items-center gap-2">
+              <Button variant="primary" size="medium" className="h-10 px-4">
                 Get started free
                 <ArrowRight size={15} />
               </Button>
             </Link>
             <Link to="/contact">
-              <Button variant="secondary" size="lg">
+              <Button variant="secondary" size="medium" className="h-10 px-4">
                 Talk with us
               </Button>
             </Link>

@@ -66,7 +66,7 @@ export function TodoList({
   return (
     <div
       className={cn(
-        "w-full rounded-2xl border border-black/10 dark:border-white/10 bg-white/70 dark:bg-[#161618]/70 backdrop-blur-md shadow-xs transition-all overflow-hidden font-sans select-none my-2.5",
+        "w-full rounded-2xl border border-black/10 dark:border-white/10 bg-white/95 dark:bg-[#161618]/95 shadow-xs transition-colors overflow-hidden font-sans select-none my-2.5",
         className
       )}
     >

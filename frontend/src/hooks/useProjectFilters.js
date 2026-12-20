@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, startTransition } from "react";
 import { viewStateStore } from "../lib/viewStateStore";
+import { normalizeProjectStatus } from "../lib/projectStatuses";
+import { matchesAdvancedQuery, getTodayStartMs } from "../lib/filterQueries";
 
 export const DEFAULT_VIEW_CONFIG = {
   activeView: "list",
@@ -211,7 +213,7 @@ export function useProjectFilters(projects) {
 
       if (
         activeFilters.status.length > 0 &&
-        !activeFilters.status.includes(p.status)
+        !activeFilters.status.includes(normalizeProjectStatus(p.status))
       )
         return false;
       if (
@@ -308,42 +310,35 @@ export function useProjectFilters(projects) {
         return false;
 
       if (activeFilters.advanced && activeFilters.advanced.trim() !== "") {
-        const advQuery = activeFilters.advanced.toLowerCase();
-        const regex = /(?:(\w+):(?:(["'])(.*?)\2|([^ ]+)))|([^ ]+)/g;
-        let match;
-        while ((match = regex.exec(advQuery)) !== null) {
-          if (match[1]) {
-            const key = match[1];
-            const val = match[3] || match[4];
-            if (key === "status" && p.status?.toLowerCase() !== val)
-              return false;
-            if (
-              key === "priority" &&
-              (p.priority || "No priority").toLowerCase() !== val &&
-              !(val === "none" && !p.priority)
-            )
-              return false;
-            if (key === "health" && p.health?.toLowerCase() !== val)
-              return false;
-            if (key === "lead" && p.lead?.name?.toLowerCase() !== val)
-              return false;
-          } else if (match[5]) {
-            const part = match[5];
-            if (
-              !p.name?.toLowerCase().includes(part) &&
-              !p.description?.toLowerCase().includes(part)
-            ) {
-              return false;
-            }
-          }
-        }
+        const todayStart = getTodayStartMs();
+        const matchedAdv = matchesAdvancedQuery(activeFilters.advanced, p, {
+          isClosed: (proj) => {
+            const st = normalizeProjectStatus(proj.status);
+            return st === "Completed" || st === "Canceled";
+          },
+          isOverdue: (proj) => {
+            const st = normalizeProjectStatus(proj.status);
+            if (st === "Completed" || st === "Canceled" || !proj.due_date) return false;
+            return new Date(proj.due_date).getTime() < todayStart;
+          },
+          getStatus: (proj) => normalizeProjectStatus(proj.status),
+          getPriority: (proj) => proj.priority || "No priority",
+          getHealth: (proj) => proj.health || "",
+          getLead: (proj) => proj.lead,
+          getCreator: (proj) => proj.creator,
+          getProject: (proj) => [proj.name, proj.identifier].filter(Boolean).join(" "),
+          getLabels: (proj) => proj.labels || [],
+          getTextFields: (proj) => [proj.name, proj.description, proj.short_summary, proj.identifier],
+        });
+        if (!matchedAdv) return false;
       }
 
       const closedOption =
         viewConfig[viewConfig.activeView]?.showClosedProjects || "all";
+      const normStatus = normalizeProjectStatus(p.status);
       if (
         closedOption === "none" &&
-        (p.status === "Completed" || p.status === "Canceled")
+        (normStatus === "Completed" || normStatus === "Canceled")
       ) {
         return false;
       }
@@ -365,7 +360,7 @@ export function useProjectFilters(projects) {
     const groups = {};
     items.forEach((project) => {
       let key = "Unassigned";
-      if (groupingDimension === "status") key = project.status || "Backlog";
+      if (groupingDimension === "status") key = normalizeProjectStatus(project.status);
       else if (groupingDimension === "priority")
         key = project.priority || "No priority";
       else if (groupingDimension === "health")

@@ -1,5 +1,7 @@
 import React from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
+import { Button } from "@/components/base/buttons/button";
 
 export default function CustomDateFilterModal({
   isOpen,
@@ -17,8 +19,6 @@ export default function CustomDateFilterModal({
   setCustomDateMonthOffset,
   onApply,
 }) {
-  if (!isOpen) return null;
-
   const handleApply = () => {
     const finalSelection = customDateSearch || customDateSelection;
     if (finalSelection) {
@@ -32,30 +32,38 @@ export default function CustomDateFilterModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm">
-      <div className="bg-white dark:bg-[#1c1c1e] border border-black/10 dark:border-white/10 rounded-xl shadow-2xl w-full max-w-[640px] flex flex-col animate-in fade-in zoom-in-95 duration-200">
-        <div className="px-5 py-4 border-b border-black/[0.06] dark:border-white/10 flex items-center gap-3">
-          <h2 className="text-[15px] font-semibold text-zinc-900 dark:text-white">
-            {customDateCategory}
-          </h2>
-          <div className="flex bg-black/[0.04] dark:bg-white/5 rounded-full p-0.5 border border-black/[0.06] dark:border-transparent">
-            {["on", "before", "after"].map((modifier) => (
-              <button
-                key={modifier}
-                onClick={() => setCustomDateModifier(modifier)}
-                className={`px-3 py-1 text-[12px] rounded-full transition-colors ${
-                  customDateModifier === modifier
-                    ? "bg-white text-zinc-900 shadow-xs dark:bg-white/10 dark:text-white font-medium"
-                    : "text-zinc-600 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8]"
-                }`}
-              >
-                {modifier}
-              </button>
-            ))}
+    <Modal
+      size="lg"
+      isOpen={Boolean(isOpen)}
+      onOpenChange={(open) => {
+        if (!open) onClose?.();
+      }}
+    >
+      <ModalHeader
+        title={
+          <div className="flex items-center gap-3">
+            <span>{customDateCategory || "Custom date"}</span>
+            <div className="flex bg-segmented-control-background rounded-full p-0.5 border border-separator-border">
+              {["on", "before", "after"].map((modifier) => (
+                <button
+                  key={modifier}
+                  type="button"
+                  onClick={() => setCustomDateModifier(modifier)}
+                  className={`px-3 py-1 text-caption-1-medium rounded-full transition-colors cursor-pointer ${
+                    customDateModifier === modifier
+                      ? "bg-segmented-control-selected-background text-text-primary shadow-card"
+                      : "text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  {modifier}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-
-        <div className="p-5 flex flex-col gap-4">
+        }
+      />
+      <ModalBody>
+        <div className="flex flex-col gap-4 py-1">
           <input
             type="text"
             value={customDateSearch}
@@ -66,18 +74,19 @@ export default function CustomDateFilterModal({
               }
             }}
             placeholder="Try: May 2027, Q4, 05/20/2027"
-            className="w-full bg-zinc-50 dark:bg-[#1c1c1e] border border-black/15 dark:border-white/20 rounded-lg text-[13px] text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-[#8a8f98] px-3 py-2 outline-none focus:border-[#3b82f6] transition-colors"
+            className="w-full h-9 bg-background-secondary-default border border-border-button-default rounded-xl text-body-2-regular text-text-primary placeholder:text-text-placeholder px-3 outline-none focus:border-border-focus-ring transition-colors"
           />
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             {["Day", "Month", "Quarter", "Half-year", "Year"].map((mode) => (
               <button
                 key={mode}
+                type="button"
                 onClick={() => setCustomDateMode(mode)}
-                className={`px-3 py-1.5 rounded-full text-[12px] transition-colors ${
+                className={`px-3 py-1.5 rounded-full text-caption-1-medium transition-colors cursor-pointer ${
                   customDateMode === mode
-                    ? "bg-black/10 text-zinc-900 dark:bg-white/10 dark:text-white font-medium"
-                    : "text-zinc-600 hover:text-zinc-900 hover:bg-black/[0.04] dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] dark:hover:bg-white/5"
+                    ? "bg-segmented-control-selected-background text-text-primary shadow-card border border-separator-border"
+                    : "text-text-secondary hover:text-text-primary hover:bg-background-primary-hover border border-transparent"
                 }`}
               >
                 {mode}
@@ -86,13 +95,13 @@ export default function CustomDateFilterModal({
           </div>
 
           <div
-            className="flex flex-col gap-4 mt-2 overflow-y-auto max-h-[350px] pr-2"
+            className="flex flex-col gap-4 mt-1 overflow-y-auto max-h-[350px] pr-2"
             style={{ scrollbarWidth: "thin" }}
           >
             {customDateMode === "Quarter" &&
               ["2024", "2025", "2026", "2027", "2028"].map((year) => (
                 <div key={year} className="flex flex-col gap-2">
-                  <div className="text-[12px] text-zinc-500 dark:text-[#8a8f98] font-medium">{year}</div>
+                  <div className="text-caption-1-medium text-text-secondary">{year}</div>
                   <div className="grid grid-cols-4 gap-2">
                     {["Q1", "Q2", "Q3", "Q4"].map((q) => {
                       const val = `${year} ${q}`;
@@ -100,11 +109,12 @@ export default function CustomDateFilterModal({
                       return (
                         <button
                           key={`${year}-${q}`}
+                          type="button"
                           onClick={() => setCustomDateSelection(val)}
-                          className={`border rounded-full py-1.5 text-[12px] transition-colors ${
+                          className={`border rounded-full py-1.5 text-caption-1-medium transition-colors cursor-pointer ${
                             isSelected
-                              ? "border-[#3b82f6] bg-[#3b82f6]/20 text-[#3b82f6] font-medium"
-                              : "border-black/10 text-zinc-800 hover:bg-black/[0.03] hover:border-black/20 dark:border-white/5 dark:text-[#e8e8e8] dark:hover:bg-white/5 dark:hover:border-white/10"
+                              ? "border-border-focus-ring bg-badge-new-background text-badge-new-text"
+                              : "border-separator-border text-text-primary hover:bg-background-primary-hover"
                           }`}
                         >
                           {q}
@@ -118,7 +128,7 @@ export default function CustomDateFilterModal({
             {customDateMode === "Month" &&
               ["2024", "2025", "2026", "2027", "2028"].map((year) => (
                 <div key={year} className="flex flex-col gap-2">
-                  <div className="text-[12px] text-zinc-500 dark:text-[#8a8f98] font-medium">{year}</div>
+                  <div className="text-caption-1-medium text-text-secondary">{year}</div>
                   <div className="grid grid-cols-6 gap-2">
                     {[
                       "Jan",
@@ -139,11 +149,12 @@ export default function CustomDateFilterModal({
                       return (
                         <button
                           key={`${year}-${m}`}
+                          type="button"
                           onClick={() => setCustomDateSelection(val)}
-                          className={`border rounded-full py-1.5 text-[12px] transition-colors ${
+                          className={`border rounded-full py-1.5 text-caption-1-medium transition-colors cursor-pointer ${
                             isSelected
-                              ? "border-[#3b82f6] bg-[#3b82f6]/20 text-[#3b82f6] font-medium"
-                              : "border-black/10 text-zinc-800 hover:bg-black/[0.03] hover:border-black/20 dark:border-white/5 dark:text-[#e8e8e8] dark:hover:bg-white/5 dark:hover:border-white/10"
+                              ? "border-border-focus-ring bg-badge-new-background text-badge-new-text"
+                              : "border-separator-border text-text-primary hover:bg-background-primary-hover"
                           }`}
                         >
                           {m}
@@ -156,7 +167,7 @@ export default function CustomDateFilterModal({
 
             {customDateMode === "Year" && (
               <div className="flex flex-col gap-2">
-                <div className="text-[12px] text-zinc-500 dark:text-[#8a8f98] font-medium">Select Year</div>
+                <div className="text-caption-1-medium text-text-secondary">Select Year</div>
                 <div className="grid grid-cols-4 gap-2">
                   {[
                     "2020",
@@ -176,11 +187,12 @@ export default function CustomDateFilterModal({
                     return (
                       <button
                         key={y}
+                        type="button"
                         onClick={() => setCustomDateSelection(y)}
-                        className={`border rounded-full py-1.5 text-[12px] transition-colors ${
+                        className={`border rounded-full py-1.5 text-caption-1-medium transition-colors cursor-pointer ${
                           isSelected
-                            ? "border-[#3b82f6] bg-[#3b82f6]/20 text-[#3b82f6] font-medium"
-                            : "border-black/10 text-zinc-800 hover:bg-black/[0.03] hover:border-black/20 dark:border-white/5 dark:text-[#e8e8e8] dark:hover:bg-white/5 dark:hover:border-white/10"
+                            ? "border-border-focus-ring bg-badge-new-background text-badge-new-text"
+                            : "border-separator-border text-text-primary hover:bg-background-primary-hover"
                         }`}
                       >
                         {y}
@@ -194,7 +206,7 @@ export default function CustomDateFilterModal({
             {customDateMode === "Half-year" &&
               ["2024", "2025", "2026", "2027", "2028"].map((year) => (
                 <div key={year} className="flex flex-col gap-2">
-                  <div className="text-[12px] text-zinc-500 dark:text-[#8a8f98] font-medium">{year}</div>
+                  <div className="text-caption-1-medium text-text-secondary">{year}</div>
                   <div className="grid grid-cols-2 gap-2">
                     {["H1", "H2"].map((h) => {
                       const val = `${year} ${h}`;
@@ -202,11 +214,12 @@ export default function CustomDateFilterModal({
                       return (
                         <button
                           key={`${year}-${h}`}
+                          type="button"
                           onClick={() => setCustomDateSelection(val)}
-                          className={`border rounded-full py-1.5 text-[12px] transition-colors ${
+                          className={`border rounded-full py-1.5 text-caption-1-medium transition-colors cursor-pointer ${
                             isSelected
-                              ? "border-[#3b82f6] bg-[#3b82f6]/20 text-[#3b82f6] font-medium"
-                              : "border-black/10 text-zinc-800 hover:bg-black/[0.03] hover:border-black/20 dark:border-white/5 dark:text-[#e8e8e8] dark:hover:bg-white/5 dark:hover:border-white/10"
+                              ? "border-border-focus-ring bg-badge-new-background text-badge-new-text"
+                              : "border-separator-border text-text-primary hover:bg-background-primary-hover"
                           }`}
                         >
                           {h}
@@ -240,37 +253,39 @@ export default function CustomDateFilterModal({
                   return (
                     <div className="flex-1 flex flex-col gap-3">
                       <div className="flex items-center justify-between px-1">
-                        <div className="text-[13px] text-zinc-900 dark:text-[#e8e8e8] font-semibold">
+                        <div className="text-body-2-semibold text-text-primary">
                           {data.monthName} {data.year}
                         </div>
                         {isRight && (
                           <div className="flex gap-2">
                             <button
+                              type="button"
                               onClick={() =>
                                 setCustomDateMonthOffset((prev) => prev - 1)
                               }
-                              className="text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white"
+                              className="text-text-secondary hover:text-text-primary cursor-pointer"
                             >
                               <ChevronLeft size={14} />
                             </button>
                             <button
+                              type="button"
                               onClick={() =>
                                 setCustomDateMonthOffset((prev) => prev + 1)
                               }
-                              className="text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white"
+                              className="text-text-secondary hover:text-text-primary cursor-pointer"
                             >
                               <ChevronRight size={14} />
                             </button>
                           </div>
                         )}
                       </div>
-                      <div className="grid grid-cols-7 text-[12px] text-center">
+                      <div className="grid grid-cols-7 text-caption-1-regular text-center">
                         {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
                           <div
                             key={d}
                             className={`py-1.5 ${
-                              d === "Su" || d === "Sa" ? "bg-black/[0.02] dark:bg-white/[0.02]" : ""
-                            } text-zinc-400 dark:text-[#8a8f98] font-medium`}
+                              d === "Su" || d === "Sa" ? "bg-background-secondary-default/50" : ""
+                            } text-text-tertiary font-medium`}
                           >
                             {d}
                           </div>
@@ -280,7 +295,7 @@ export default function CustomDateFilterModal({
                           <div
                             key={`empty-${i}`}
                             className={`py-1.5 ${
-                              i === 0 ? "bg-black/[0.02] dark:bg-white/[0.02]" : ""
+                              i === 0 ? "bg-background-secondary-default/50" : ""
                             }`}
                           ></div>
                         ))}
@@ -301,15 +316,16 @@ export default function CustomDateFilterModal({
                             <div
                               key={day}
                               className={`flex items-center justify-center py-1.5 ${
-                                isWeekend ? "bg-black/[0.02] dark:bg-white/[0.02]" : ""
+                                isWeekend ? "bg-background-secondary-default/50" : ""
                               }`}
                             >
                               <button
+                                type="button"
                                 onClick={() => setCustomDateSelection(val)}
-                                className={`w-6 h-6 flex items-center justify-center rounded-full transition-colors text-[12px] ${
+                                className={`w-6 h-6 flex items-center justify-center rounded-full transition-colors text-caption-1-regular cursor-pointer ${
                                   isSelected
-                                    ? "bg-[#3b82f6] text-white font-medium"
-                                    : "text-zinc-800 hover:bg-black/10 hover:text-zinc-900 dark:text-[#e8e8e8] dark:hover:bg-white/10 dark:hover:text-white"
+                                    ? "bg-accent-500 text-text-white font-medium"
+                                    : "text-text-primary hover:bg-background-primary-hover"
                                 }`}
                               >
                                 {day}
@@ -328,7 +344,7 @@ export default function CustomDateFilterModal({
                             <div
                               key={`empty-end-${i}`}
                               className={`py-1.5 ${
-                                isWeekend ? "bg-black/[0.02] dark:bg-white/[0.02]" : ""
+                                isWeekend ? "bg-background-secondary-default/50" : ""
                               }`}
                             ></div>
                           );
@@ -339,7 +355,7 @@ export default function CustomDateFilterModal({
                 };
 
                 return (
-                  <div className="flex gap-8">
+                  <div className="flex flex-col sm:flex-row gap-6 sm:gap-8">
                     {renderCalendar(left, false)}
                     {renderCalendar(right, true)}
                   </div>
@@ -347,22 +363,23 @@ export default function CustomDateFilterModal({
               })()}
           </div>
         </div>
-
-        <div className="px-5 py-3 border-t border-black/[0.06] dark:border-white/10 flex justify-end gap-2 bg-black/[0.02] dark:bg-white/5 rounded-b-xl">
-          <button
-            onClick={onClose}
-            className="px-4 py-1.5 text-[13px] text-zinc-600 hover:text-zinc-900 hover:bg-black/[0.04] dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] dark:hover:bg-white/5 rounded-md transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleApply}
-            className="px-4 py-1.5 text-[13px] bg-[#3b82f6] text-white hover:bg-[#3b82f6]/90 rounded-md transition-colors font-medium"
-          >
-            Apply
-          </button>
-        </div>
-      </div>
-    </div>
+      </ModalBody>
+      <ModalFooter>
+        <Button
+          variant="secondary"
+          size="small"
+          onClick={onClose}
+        >
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          size="small"
+          onClick={handleApply}
+        >
+          Apply
+        </Button>
+      </ModalFooter>
+    </Modal>
   );
 }

@@ -6,32 +6,56 @@ const { verifyToken, requireMinimumRole } = require("../middleware/auth.middlewa
 // All AI endpoints require authenticated workspace scope
 router.use(verifyToken);
 
-// Conversation & Chat
-router.post("/chat", aiController.chat);
-router.post("/stream", aiController.streamChat);
-router.get("/conversations", aiController.getConversations);
-router.post("/conversations", aiController.createConversation);
-router.get("/conversations/:conversationId/messages", aiController.getMessages);
-router.post("/conversations/:conversationId/messages", aiController.appendMessage);
-router.patch("/conversations/:conversationId", aiController.updateConversation);
-router.delete("/conversations/:conversationId", aiController.deleteConversation);
+// Conversation & Chat (Viewers get read-only access; Guests blocked)
+router.post("/chat", requireMinimumRole("Viewer"), aiController.chat);
+router.post("/stream", requireMinimumRole("Viewer"), aiController.streamChat);
+router.get("/conversations", requireMinimumRole("Viewer"), aiController.getConversations);
+router.post("/conversations", requireMinimumRole("Viewer"), aiController.createConversation);
+router.get(
+  "/conversations/:conversationId/messages",
+  requireMinimumRole("Viewer"),
+  aiController.getMessages,
+);
+router.post(
+  "/conversations/:conversationId/messages",
+  requireMinimumRole("Viewer"),
+  aiController.appendMessage,
+);
+router.patch(
+  "/conversations/:conversationId",
+  requireMinimumRole("Viewer"),
+  aiController.updateConversation,
+);
+router.delete(
+  "/conversations/:conversationId",
+  requireMinimumRole("Viewer"),
+  aiController.deleteConversation,
+);
 
-// Project Blueprint & Description Generation
-router.post("/projects/blueprint", aiController.generateProjectBlueprintEndpoint);
+// Project Blueprint & Description Generation (Members and above)
+router.post(
+  "/projects/blueprint",
+  requireMinimumRole("Member"),
+  aiController.generateProjectBlueprintEndpoint,
+);
 
-// Smart Task Intelligence
-router.post("/tasks/generate", aiController.generateTask);
+// Smart Task Intelligence (Members and above)
+router.post("/tasks/generate", requireMinimumRole("Member"), aiController.generateTask);
 
-// Project & Team Intelligence
-router.get("/projects/:projectId/health", aiController.getProjectHealth);
-router.get("/workload", aiController.getTeamWorkload);
-router.post("/reports/generate", aiController.generateReport);
+// Project & Team Intelligence (Viewers and above)
+router.get(
+  "/projects/:projectId/health",
+  requireMinimumRole("Viewer"),
+  aiController.getProjectHealth,
+);
+router.get("/workload", requireMinimumRole("Viewer"), aiController.getTeamWorkload);
+router.post("/reports/generate", requireMinimumRole("Viewer"), aiController.generateReport);
 
-// Agentic Workflows & Tool Execution
-router.post("/tools/execute", aiController.executeTool);
+// Agentic Workflows & Tool Execution (Viewers limited to read-only tools inside controller)
+router.post("/tools/execute", requireMinimumRole("Viewer"), aiController.executeTool);
 
-// Document Intelligence (RAG)
-router.post("/documents", aiController.uploadDocument);
+// Document Intelligence (RAG) (Members and above)
+router.post("/documents", requireMinimumRole("Member"), aiController.uploadDocument);
 
 // Usage Accounting & Observability Dashboard (Admin & Owner only)
 router.get("/usage", requireMinimumRole("Admin"), aiController.getUsageStats);

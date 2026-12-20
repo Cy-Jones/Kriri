@@ -13,7 +13,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <script>
       /* Fallback for Web Crypto on non-secure contexts (e.g. mobile access via local network IP) */
       (function() {
@@ -154,7 +154,7 @@
           var csMeta = document.querySelector('meta[name="color-scheme"]');
           if (csMeta) csMeta.setAttribute('content', scheme);
           var sbMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-          if (sbMeta) sbMeta.setAttribute('content', isDark ? 'black' : 'default');
+          if (sbMeta) sbMeta.setAttribute('content', 'black-translucent');
         } catch (e) {}
       })();
     </script>

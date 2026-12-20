@@ -4,7 +4,7 @@ import { forwardRef, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowUpRight, Check } from "lucide-react";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import SegmentedControl from "@/registry/components/segmented-control/segmented-control";
 import { motionTokens } from "@/registry/motion-tokens";
 import styles from "./site-footer.module.css";
@@ -220,7 +220,7 @@ function Newsletter({
         />
         <Button
           type="submit"
-          size="sm"
+          size="small"
           variant="primary"
           loading={state === "loading"}
           className={styles.newsletterButton}

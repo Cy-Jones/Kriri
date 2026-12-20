@@ -7,6 +7,10 @@ const usageService = require("../services/ai/usage.service");
 const rateLimiter = require("../services/ai/rateLimiter.service");
 const circuitBreaker = require("../services/ai/circuitBreaker.service");
 const { MODEL_REGISTRY } = require("../services/ai/model.registry");
+const {
+  normalizeRole,
+  isAtLeastRole,
+} = require("../utils/permissions");
 
 /**
  * Assemble grounding context from PostgreSQL (tasks, milestones, project state)
@@ -125,7 +129,7 @@ ${projMilestones.map((m) => `  * [${m.status}] "${m.name}" (Due: ${m.due_date ? 
      ${(p.description || p.short_summary || "No description provided.").replace(/\n/g, "\n     ")}`;
   }).join("\n\n");
 
-  const completedProjects = allProjects.filter((p) => p.status === "Done");
+  const completedProjects = allProjects.filter((p) => p.status === "Completed" || p.status === "Done");
   const atRiskProjects = allProjects.filter((p) => p.health === "At Risk");
   const offTrackProjects = allProjects.filter((p) => p.health === "Off Track");
 
@@ -179,13 +183,58 @@ ${allMilestones.length === 0 ? "No milestones recorded." : allMilestones.map((m)
   };
 }
 
+const PROMPT_TOKEN_RE = /\[@((?:\\[\s\S]|[^\\\]])*)\]\(([\w-]+):((?:\\[\s\S]|[^\\()])*)\)/g;
+const unescapePromptTokenPart = (val) => String(val || "").replace(/\\([\s\S])/g, "$1");
+
+function parsePromptTokens(text) {
+  const input = String(text || "");
+  let command = null;
+  const projects = [];
+  const tasks = [];
+  const members = [];
+
+  const readable = input
+    .replace(PROMPT_TOKEN_RE, (_, rawLabel, type, rawValue) => {
+      const label = unescapePromptTokenPart(rawLabel);
+      const value = unescapePromptTokenPart(rawValue);
+      if (type === "command") {
+        if (!command) command = value || label.replace(/^\//, "");
+        return label.startsWith("/") ? label : `/${label}`;
+      }
+      if (type === "project") {
+        projects.push({ id: value, label });
+        return `project "${label}" (ID: ${value})`;
+      }
+      if (type === "task") {
+        tasks.push({ id: value, label });
+        return `issue #${value} "${label}"`;
+      }
+      if (type === "member") {
+        members.push({ id: value, label });
+        return `${label} (User ID: ${value})`;
+      }
+      return label;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return { command, projects, tasks, members, readable };
+}
+
 /**
  * Intelligent topic extractor fallback
  */
 function extractHeuristicTopic(prompt) {
   if (!prompt || typeof prompt !== "string") return "New chat";
 
-  let str = prompt.trim().replace(/\s+/g, " ");
+  const { command, readable } = parsePromptTokens(prompt);
+  if (command === "audit") return "Project Health & Risks";
+  if (command === "workload") return "Team Workload Analysis";
+  if (command === "create-project") return "Project Creation";
+  if (command === "plan") return "Execution Plan";
+  if (command === "summarize") return "Status Summary";
+
+  let str = (readable || prompt).trim().replace(/\s+/g, " ");
 
   // High-value domain mappings
   if (/issues|tasks/i.test(str) && /workspace/i.test(str)) {
@@ -387,12 +436,35 @@ async function generateTopicTitle({ prompt, responseText, workspaceId, userId, u
  */
 exports.chat = async (req, res) => {
   try {
-    const { message, conversation_id, project_id, custom_instructions, tone, access_mode } = req.body;
+    const {
+      message,
+      command: explicitCommand,
+      mentions: explicitMentions,
+      conversation_id,
+      project_id,
+      custom_instructions,
+      tone,
+      access_mode,
+    } = req.body;
     if (!message || typeof message !== "string") {
       return res.status(400).json({ error: "Message string is required." });
     }
 
-    const accessMode = access_mode === "read_only" ? "read_only" : "read_write";
+    const parsedInput = parsePromptTokens(message);
+    const activeCommand = explicitCommand || parsedInput.command || null;
+    const mentionedProjects = explicitMentions?.projects?.length
+      ? explicitMentions.projects
+      : parsedInput.projects;
+    const mentionedTasks = explicitMentions?.tasks?.length
+      ? explicitMentions.tasks
+      : parsedInput.tasks;
+    const targetProjectId = project_id || mentionedProjects[0]?.id || null;
+
+    const canUseWriteMode = isAtLeastRole(req.workspaceRole, "Member");
+    const accessMode =
+      !canUseWriteMode || access_mode === "read_only"
+        ? "read_only"
+        : "read_write";
     const workspaceId = req.workspace.id;
     const userId = req.user.id;
 
@@ -415,7 +487,7 @@ exports.chat = async (req, res) => {
       const convRes = await db.query(
         `INSERT INTO ai_conversations (workspace_id, project_id, user_id, title)
          VALUES ($1, $2, $3, $4) RETURNING id`,
-        [workspaceId, project_id || null, userId, initialTopic]
+        [workspaceId, targetProjectId || null, userId, initialTopic]
       );
       convId = convRes.rows[0].id;
     }
@@ -440,21 +512,46 @@ exports.chat = async (req, res) => {
         convCreatedItems.push(`- Updated/Assigned Issue #${meta.updatedTask.id}: "${meta.updatedTask.title}" (Status: ${meta.updatedTask.status}, Assignee: ${meta.updatedTask.assignee_name || meta.assigned_to || "Assigned"})`);
       }
       if (meta?.createdProject) {
-        convCreatedItems.push(`- Created Project: "${meta.createdProject.name}" (ID: ${meta.createdProject.id}, Status: ${meta.createdProject.status || "Planning"})`);
+        convCreatedItems.push(`- Created Project: "${meta.createdProject.name}" (ID: ${meta.createdProject.id}, Status: ${meta.createdProject.status || "Planned"})`);
       }
     }
     const convMemorySection = convCreatedItems.length > 0
       ? `\n\nCONVERSATION ACTION MEMORY (ITEMS CREATED/MODIFIED IN THIS ACTIVE CHAT):\n${convCreatedItems.join("\n")}\n* Note: These items were successfully created or modified in this active conversation session. Never claim you haven't created them or ask the user to recreate them.`
       : "";
 
-    const messages = histRes.rows.reverse().map((r) => ({
-      role: r.role,
-      content: r.content && r.content.length > 2500 ? r.content.slice(0, 2500) + "..." : r.content,
-    }));
+    const messages = histRes.rows.reverse().map((r) => {
+      const cleaned = parsePromptTokens(r.content || "").readable;
+      return {
+        role: r.role,
+        content: cleaned.length > 2500 ? cleaned.slice(0, 2500) + "..." : cleaned,
+      };
+    });
 
-    // 3. Assemble live grounding context + RAG knowledge
-    const { text: projectContext, stats: projectStats } = await assembleProjectContext(project_id, workspaceId);
-    const retrievedDocs = await ragService.retrieveContext({ workspaceId, projectId: project_id, query: message, topK: 3 });
+    // 3. Assemble live grounding context + RAG knowledge + structured slash command telemetry
+    const { text: projectContext, stats: projectStats } = await assembleProjectContext(targetProjectId, workspaceId);
+    const retrievedDocs = await ragService.retrieveContext({
+      workspaceId,
+      projectId: targetProjectId,
+      query: parsedInput.readable || message,
+      topK: 3,
+    });
+
+    let commandDirective = "";
+    if (activeCommand === "audit") {
+      const healthTelemetry = targetProjectId
+        ? await analyticsEngine.computeProjectHealth(targetProjectId, workspaceId).catch(() => null)
+        : null;
+      commandDirective = `\n\nSLASH COMMAND INVOKED: /audit\n- Perform a factual project health, blocker, and overdue risk audit across the ${targetProjectId ? "focused project" : "active workspace"}.\n- Cite exact health status, risk items, overdue issues, and actionable mitigations.${healthTelemetry ? `\n- AUTHORITATIVE HEALTH ENGINE OUTPUT: ${JSON.stringify(healthTelemetry)}` : ""}`;
+    } else if (activeCommand === "workload") {
+      const workloadTelemetry = await analyticsEngine.computeTeamWorkload(workspaceId, targetProjectId).catch(() => null);
+      commandDirective = `\n\nSLASH COMMAND INVOKED: /workload\n- Analyze member assignment counts, capacity load, and overdue tasks.\n- Highlight overloaded teammates and concrete rebalancing options.${workloadTelemetry ? `\n- AUTHORITATIVE WORKLOAD ENGINE OUTPUT: ${JSON.stringify(workloadTelemetry)}` : ""}`;
+    } else if (activeCommand === "plan") {
+      commandDirective = `\n\nSLASH COMMAND INVOKED: /plan\n- Break the requested scope, mentioned project, or issue into clear milestones, concrete tasks, priorities, and dependencies.${!parsedInput.readable || parsedInput.readable === "/plan" ? "\n- If the user did not specify a topic or mention a project/issue, briefly ask which initiative or feature they want planned while suggesting top active workspace projects." : ""}`;
+    } else if (activeCommand === "summarize") {
+      commandDirective = `\n\nSLASH COMMAND INVOKED: /summarize\n- Produce a concise executive summary of current progress, active blockers, recent completions, and immediate next steps for the ${targetProjectId ? "referenced project" : "workspace"}.`;
+    } else if (activeCommand === "create-project") {
+      commandDirective = `\n\nSLASH COMMAND INVOKED: /create-project\n- ${accessMode === "read_only" ? "Project creation requires Read & write access (disabled in Read-only mode)." : "Help the user define and create a new project cleanly."}`;
+    }
     const ragContext = retrievedDocs.length > 0
       ? `\n\nRELEVANT DOCUMENTATION CITATIONS:\n${retrievedDocs.map((d) => `[Source: ${d.filename}]: ${d.content}`).join("\n")}`
       : "";
@@ -473,7 +570,7 @@ exports.chat = async (req, res) => {
 
     const accessPrompt = accessMode === "read_only"
       ? `5. AI ACCESS LEVEL: READ-ONLY MODE.
-The user has configured the AI assistant in READ-ONLY mode.
+${canUseWriteMode ? "The user has configured the AI assistant in READ-ONLY mode." : `The user's workspace role is ${req.workspaceRole || "Viewer"}, which is strictly READ-ONLY in this workspace.`}
 - You can inspect, query, analyze, and report on workspace data using your read tools:
   - list_workspace_tasks: search or list tasks (supports created_today: true, status, assignee_name, query)
   - get_project_tasks: get tasks in a specific project
@@ -481,7 +578,7 @@ The user has configured the AI assistant in READ-ONLY mode.
   - get_overdue_tasks: get overdue tasks
   - get_team_workload: check member capacity
 - You MUST NOT create, modify, or delete projects, tasks, issues, or milestones.
-- If the user asks you to create, modify, or delete items, inform them: "I am currently set to Read-only mode. Switch to Read & Write access using the access dropdown in the input box to perform modifications or deletions."`
+- If the user asks you to create, modify, or delete items, inform them: "${canUseWriteMode ? "I am currently set to Read-only mode. Switch to Read & Write access using the access dropdown in the input box to perform modifications or deletions." : `Your workspace role (${req.workspaceRole || "Viewer"}) is read-only. You can ask questions and analyze workspace data, but only Members and above can create, edit, or delete workspace items.`}"`
       : `5. AI ACCESS LEVEL: READ & WRITE ACCESS (AUTONOMOUS AGENT WITH FUNCTION CALLING TOOLS).
 You have FULL ACCESS and WRITE/DELETE PERMISSIONS in this workspace!
 You are an autonomous AI Agent equipped with specialized function calling tools:
@@ -520,14 +617,15 @@ ${accessPrompt}
 
 ${personalizationPrompt}
 ${convMemorySection}
+${commandDirective}
 
 ${projectContext}
 ${ragContext}`;
 
     messages.unshift({ role: "system", content: systemPrompt });
-    messages.push({ role: "user", content: message });
+    messages.push({ role: "user", content: parsedInput.readable || message });
 
-    // 4. Save user message to database
+    // 4. Save exact user message (preserving any command/entity tokens) to database
     await db.query(
       "INSERT INTO ai_messages (conversation_id, role, content) VALUES ($1, 'user', $2)",
       [convId, message]
@@ -561,6 +659,10 @@ ${ragContext}`;
 
     // Helper to find most recently referenced task ID in message or conversation history
     const findRecentTaskId = () => {
+      if (mentionedTasks.length > 0) {
+        const parsedId = parseInt(mentionedTasks[0].id, 10);
+        if (Number.isInteger(parsedId)) return parsedId;
+      }
       const mMatch = message.match(/(?:task|issue)\s*#?(\d+)/i) || message.match(/#(\d+)/);
       if (mMatch) return parseInt(mMatch[1], 10);
       for (let i = histRes.rows.length - 1; i >= 0; i--) {
@@ -593,6 +695,7 @@ ${ragContext}`;
             const tRes = await agentService.executeTool(fnName, fnArgs, {
               workspaceId,
               userId,
+              userRole: req.workspaceRole,
               conversationId: convId,
               isApproved: true,
               accessMode,
@@ -662,7 +765,7 @@ ${ragContext}`;
     }
 
     // Auto-detect if the AI response is asking for status options without having attached a decision card
-    if (!decisionCard && response.content) {
+    if (accessMode === "read_write" && !decisionCard && response.content) {
       if (/(?:what|which) status/i.test(response.content) && (/todo/i.test(response.content) || /in progress/i.test(response.content))) {
         const targetTaskId = findRecentTaskId();
         if (targetTaskId) {
@@ -744,7 +847,7 @@ ${ragContext}`;
       } else if (deletedProjectData) {
         response.content = `I have permanently deleted the project **"${deletedProjectData.name}"** and its associated tasks from your workspace.`;
       } else if (createdProjectData) {
-        response.content = `I have created the project **"${createdProjectData.name}"** in your workspace with status **${createdProjectData.status || "Planning"}**.`;
+        response.content = `I have created the project **"${createdProjectData.name}"** in your workspace with status **${createdProjectData.status || "Planned"}**.`;
       } else if (projectStats?.recentTasks && projectStats.recentTasks.length > 0) {
         const recent = projectStats.recentTasks[0];
         response.content = `I have verified the workspace state. Most recent issue is **"${recent.title}"** (ID: **#${recent.id}**, Status: **${recent.status}**, Assignee: ${recent.assignee_name || "Unassigned"}).`;
@@ -784,7 +887,7 @@ ${ragContext}`;
     if (isNewConversation) {
       try {
         finalTopic = await generateTopicTitle({
-          prompt: message,
+          prompt: parsedInput.readable || message,
           responseText: response.content,
           workspaceId,
           userId,
@@ -818,7 +921,10 @@ ${ragContext}`;
  */
 exports.streamChat = async (req, res) => {
   try {
-    const { message, conversation_id, project_id } = req.body;
+    const { message, command: explicitCommand, project_id, conversation_id } = req.body;
+    const parsedStream = parsePromptTokens(message || "");
+    const targetProjectId = project_id || parsedStream.projects[0]?.id || null;
+    const streamCommand = explicitCommand || parsedStream.command || null;
     const workspaceId = req.workspace.id;
     const userId = req.user.id;
 
@@ -837,17 +943,18 @@ exports.streamChat = async (req, res) => {
       const convRes = await db.query(
         `INSERT INTO ai_conversations (workspace_id, project_id, user_id, title)
          VALUES ($1, $2, $3, $4) RETURNING id`,
-        [workspaceId, project_id || null, userId, initialTopic]
+        [workspaceId, targetProjectId || null, userId, initialTopic]
       );
       convId = convRes.rows[0].id;
     }
 
-    const { text: projectContext, stats: projectStats } = await assembleProjectContext(project_id, workspaceId);
-    const systemPrompt = `You are KRIRI AI Assistant. Answer factually based on this live workspace context from PostgreSQL:\n${projectContext}`;
+    const { text: projectContext, stats: projectStats } = await assembleProjectContext(targetProjectId, workspaceId);
+    const commandNote = streamCommand ? `\nSLASH COMMAND INVOKED: /${streamCommand}` : "";
+    const systemPrompt = `You are KRIRI AI Assistant. Answer factually based on this live workspace context from PostgreSQL:${commandNote}\n${projectContext}`;
 
     const messages = [
       { role: "system", content: systemPrompt },
-      { role: "user", content: message || "Summarize current project status." },
+      { role: "user", content: parsedStream.readable || message || "Summarize current project status." },
     ];
 
     await openRouterClient.streamChatCompletion({
@@ -857,7 +964,7 @@ exports.streamChat = async (req, res) => {
       workspaceId,
       userId,
       userEmail: req.user?.email,
-      demoContext: projectStats || { projectName: project_id ? "Active Project" : "Workspace" },
+      demoContext: projectStats || { projectName: targetProjectId ? "Active Project" : "Workspace" },
     });
   } catch (err) {
     console.error("Streaming error:", err);
@@ -1069,28 +1176,18 @@ exports.executeTool = async (req, res) => {
       return res.status(400).json({ error: "tool_name is required." });
     }
 
-    const currentRole = req.workspaceRole || "Guest";
-    const ROLE_HIERARCHY = {
-      Owner: 70,
-      Admin: 60,
-      "Project Manager": 50,
-      "Team Lead": 40,
-      Member: 30,
-      Viewer: 20,
-      Guest: 10,
-    };
-    const userLevel = ROLE_HIERARCHY[currentRole] || 0;
+    const currentRole = normalizeRole(req.workspaceRole) || "Guest";
 
     // Viewers and Guests cannot execute state-modifying actions
     if (agentService.isModifyingTool(tool_name)) {
       if (tool_name === "delete_project") {
-        if (userLevel < ROLE_HIERARCHY["Project Manager"]) {
+        if (!isAtLeastRole(currentRole, "Project Manager")) {
           return res.status(403).json({ error: "Insufficient permissions: Project Manager role required to delete projects." });
         }
-      } else if (userLevel < ROLE_HIERARCHY["Member"]) {
+      } else if (!isAtLeastRole(currentRole, "Member")) {
         return res.status(403).json({ error: "Insufficient permissions: Member role required to execute modifications." });
       }
-    } else if (userLevel < ROLE_HIERARCHY["Viewer"]) {
+    } else if (!isAtLeastRole(currentRole, "Viewer")) {
       return res.status(403).json({ error: "Insufficient permissions: Viewer role required." });
     }
 

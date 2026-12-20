@@ -15,7 +15,11 @@ import { ProjectDetailsSkeleton } from "../components/skeletons/PageSkeletons";
 import { useDeferredSkeleton } from "../hooks/useDeferredSkeleton";
 import { useSocket } from "../contexts/useSocket";
 import { useTasksStore, dataStore } from "../lib/dataStore";
-import StatusPicker, { getStatusIcon } from "../components/StatusPicker";
+import StatusPicker, {
+  getStatusIcon,
+  PROJECT_STATUS_OPTIONS,
+  normalizeProjectStatus,
+} from "../components/StatusPicker";
 import PriorityPicker, { getPriorityIcon } from "../components/PriorityPicker";
 import HealthPicker, { getHealthIcon } from "../components/HealthPicker";
 import LeadPicker from "../components/LeadPicker";
@@ -23,6 +27,13 @@ import DatePicker from "../components/DatePicker";
 import MembersAvatarStack from "../components/projects/MembersAvatarStack";
 import { getInitial, getAvatarColor } from "../lib/avatarUtils";
 import { copyTextToClipboard } from "../lib/use-copy-feedback";
+import { toast } from "../lib/toast";
+import { Button } from "@/components/base/buttons/button";
+import RoleAccessNotice from "../components/RoleAccessNotice";
+import { useWorkspaceRole } from "../hooks/useWorkspaceRole";
+import {
+  getCachedWorkspaceMembers,
+} from "../lib/workspacePermissions";
 import {
   Plus,
   CheckSquare,
@@ -45,10 +56,19 @@ import TaskDetailsModal from "../components/TaskDetailsModal";
 import CreateTaskModal from "../components/CreateTaskModal";
 import ProjectHealthCard from "../components/ai/ProjectHealthCard";
 import { useListShortcuts } from "../hooks/useListShortcuts";
+import { isBlockingOverlayOpen, isInputFocused } from "../hooks/useGlobalShortcuts";
 import { useTheme } from "../contexts/ThemeContext";
 import { playUiSound } from "../lib/sound";
 import { Format as Checklist } from "@lucasmarkes/hairline/react";
 import ViewSwitcher from "../components/ViewSwitcher";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/registry/components/breadcrumb/breadcrumb";
 
 export default function ProjectDetails() {
   const { id } = useParams();
@@ -161,70 +181,44 @@ export default function ProjectDetails() {
     return "Set dates";
   };
 
-  const [currentUserRole, setCurrentUserRole] = useState(null);
-  const [workspaceMembers, setWorkspaceMembers] = useState([]);
-  // A user can manage project properties unless explicitly restricted as Guest or Viewer.
-  // Defaults to true so members are not blocked during initial load or while fetching role.
-  const canManageProjects =
-    currentUserRole === "Guest" || currentUserRole === "Viewer" ? false : true;
+  const {
+    role: workspaceRole,
+    canManageProjects,
+    canManageIssues,
+    canViewTeam,
+    canUseAIReadOnly,
+  } = useWorkspaceRole();
+
+  const [workspaceMembers, setWorkspaceMembers] = useState(() =>
+    canViewTeam ? getCachedWorkspaceMembers(organization?.id) : [],
+  );
+  const [accessDenied, setAccessDenied] = useState(false);
 
   useEffect(() => {
-    const controller = new AbortController();
-    const fetchRole = async () => {
-      if (!organization) {
-        setCurrentUserRole("Owner");
-        return;
-      }
-      try {
-        const response = await api.get(
-          `/workspaces/${organization.id}/members`,
-          { signal: controller.signal },
-        );
+    let isActive = true;
+    if (!organization?.id || !canViewTeam || !user) {
+      if (!canViewTeam) setWorkspaceMembers([]);
+      return;
+    }
+    api
+      .get(`/workspaces/${organization.id}/members`, { ttl: 300000 })
+      .then((response) => {
+        if (!isActive) return;
         const members = Array.isArray(response)
           ? response
           : response.data?.members || [];
         setWorkspaceMembers(members);
-        const userEmail = (user?.primaryEmailAddress?.emailAddress || "").toLowerCase();
-        const currentMember = members.find(
-          (m) =>
-            (m.email && m.email.toLowerCase() === userEmail) ||
-            String(m.id) === String(user?.id),
-        );
-        if (currentMember) {
-          setCurrentUserRole(currentMember.role);
-        } else if (membership?.role) {
-          const rawRole = (membership.role || "").toLowerCase();
-          setCurrentUserRole(
-            rawRole.includes("admin") || rawRole.includes("owner")
-              ? "Owner"
-              : "Member",
-          );
-        } else {
-          setCurrentUserRole("Member");
+        api.setCached(`/workspaces/${organization.id}/members`, members);
+      })
+      .catch((err) => {
+        if (isActive && err.name !== "AbortError") {
+          console.error("Failed to fetch workspace members", err);
         }
-      } catch (err) {
-        if (err.name !== "AbortError") {
-          console.error("Failed to fetch role", err);
-          if (membership?.role) {
-            const rawRole = (membership.role || "").toLowerCase();
-            setCurrentUserRole(
-              rawRole.includes("admin") || rawRole.includes("owner")
-                ? "Owner"
-                : "Member",
-            );
-          } else {
-            setCurrentUserRole("Member");
-          }
-        }
-      }
-    };
-    if (user) {
-      fetchRole();
-    }
+      });
     return () => {
-      controller.abort();
+      isActive = false;
     };
-  }, [organization, user, membership?.role]);
+  }, [organization?.id, user, canViewTeam]);
 
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -299,7 +293,10 @@ export default function ProjectDetails() {
       .catch((err) => {
         if (err.name === "AbortError") return;
         console.error(err);
-        if (err?.response?.data?.error === "Project not found") {
+        if (err?.status === 403 || err?.response?.status === 403) {
+          setAccessDenied(true);
+          setProject(null);
+        } else if (err?.response?.data?.error === "Project not found") {
           navigate("/404", {
             state: { from: `/projects/${id}` },
             replace: true,
@@ -377,14 +374,11 @@ export default function ProjectDetails() {
 
   useEffect(() => {
     const handleProjectShortcuts = (e) => {
-      const el = document.activeElement;
-      if (
-        el &&
-        (el.tagName === "INPUT" ||
-          el.tagName === "TEXTAREA" ||
-          el.isContentEditable)
-      )
+      if (e.defaultPrevented) return;
+      if (typeof window !== "undefined" && localStorage.getItem("kriri-shortcuts-enabled") === "false") {
         return;
+      }
+      if (isInputFocused() || isBlockingOverlayOpen()) return;
 
       const isMod = e.metaKey || e.ctrlKey;
       if (!e.shiftKey && !e.altKey) {
@@ -409,11 +403,16 @@ export default function ProjectDetails() {
     activeIndex,
     setActiveIndex,
     onOpenItem: (task) => navigate(`/tasks/${task.id}`),
-    onCreateItem: () => setIsCreateModalOpen(true),
+    onCreateItem: () => {
+      if (canManageIssues) setIsCreateModalOpen(true);
+    },
   });
 
   const updateProjectProperty = async (key, value) => {
-    if (!canManageProjects || !project) return;
+    if (!canManageProjects || !project) {
+      if (project) toast.error("Read-only access: Viewers and Guests cannot edit projects");
+      return;
+    }
 
     if (key === "status" && (value === "Completed" || value === "Done")) {
       playUiSound("success");
@@ -428,7 +427,7 @@ export default function ProjectDetails() {
     try {
       await api.put(`/projects/${id}`, { [key]: value });
     } catch (err) {
-      console.error("Failed to update project property:", err);
+      toast.error(err?.message || "Failed to update project");
       // Revert on failure
       setProject(prevProject);
     }
@@ -438,6 +437,16 @@ export default function ProjectDetails() {
 
   if (showSkeleton) {
     return <ProjectDetailsSkeleton />;
+  }
+
+  if (accessDenied) {
+    return (
+      <RoleAccessNotice
+        role={workspaceRole}
+        variant="restricted"
+        featureName="this project because it has not been assigned or shared with you"
+      />
+    );
   }
 
   if (!project) {
@@ -476,13 +485,14 @@ export default function ProjectDetails() {
                   if (canManageProjects) setActivePicker(activePicker === "sidebar-status" ? null : "sidebar-status");
                 }}
               >
-                {getStatusIcon(project.status || "Planned")}
-                <span>{project.status || "Planned"}</span>
+                {getStatusIcon(normalizeProjectStatus(project.status))}
+                <span>{normalizeProjectStatus(project.status)}</span>
               </div>
               {activePicker === "sidebar-status" && (
                 <StatusPicker
                   align="right"
-                  value={project.status || "Planned"}
+                  value={normalizeProjectStatus(project.status)}
+                  options={PROJECT_STATUS_OPTIONS}
                   onChange={(val) => updateProjectProperty("status", val)}
                   onClose={() => setActivePicker(null)}
                 />
@@ -818,8 +828,8 @@ export default function ProjectDetails() {
   return (
     <div className="w-full flex flex-col min-h-full md:h-full bg-[var(--card-bg)] md:overflow-hidden select-none text-foreground">
       {/* 1. Top Breadcrumb & Action Header */}
-      <div className="h-[44px] shrink-0 flex items-center justify-between px-3 sm:px-6 border-b border-border bg-[var(--card-bg)] z-20">
-        <div className="flex items-center gap-1.5 sm:gap-2 text-[13px] font-medium min-w-0">
+      <div className="h-12 shrink-0 flex items-center justify-between px-3 sm:px-6 border-b border-border bg-[var(--card-bg)] z-20">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent("open-mobile-nav"))}
@@ -828,32 +838,81 @@ export default function ProjectDetails() {
           >
             <Menu size={17} strokeWidth={1.75} />
           </button>
-          <Link
-            to="/projects"
-            className="text-zinc-500 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white transition-colors shrink-0"
-          >
-            Projects
-          </Link>
-          <span className="text-zinc-400 dark:text-[#55565a] shrink-0">›</span>
-          <div className="flex items-center gap-1.5 min-w-0">
-            <div className="w-4 h-4 rounded-[4px] bg-[#e95454]/10 text-[#e95454] flex items-center justify-center shrink-0">
-              <svg
-                width="10"
-                height="10"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-              </svg>
-            </div>
-            <span className="text-foreground truncate max-w-[150px] sm:max-w-[280px] md:max-w-md font-semibold">
-              {project.name}
-            </span>
-          </div>
+          <Breadcrumb className="-ml-2">
+            <BreadcrumbList maxItems={4} className="flex-nowrap">
+              <BreadcrumbItem key="projects">
+                <BreadcrumbLink
+                  render={(props) => (
+                    <Link to="/projects" {...props}>
+                      Projects
+                    </Link>
+                  )}
+                />
+              </BreadcrumbItem>
+
+              <BreadcrumbItem key={`project-${project.id}`}>
+                <BreadcrumbSeparator />
+                {activeTab === "Overview" ? (
+                  <BreadcrumbPage className="font-semibold">
+                    <span className="w-4 h-4 rounded-[4px] bg-[#e95454]/10 text-[#e95454] flex items-center justify-center shrink-0">
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                      </svg>
+                    </span>
+                    <span className="truncate max-w-[140px] sm:max-w-[260px] md:max-w-md">
+                      {project.name}
+                    </span>
+                  </BreadcrumbPage>
+                ) : (
+                  <BreadcrumbLink
+                    render={(props) => (
+                      <button
+                        type="button"
+                        onClick={() => handleTabChange("Overview")}
+                        {...props}
+                      >
+                        <span className="w-4 h-4 rounded-[4px] bg-[#e95454]/10 text-[#e95454] flex items-center justify-center shrink-0">
+                          <svg
+                            width="10"
+                            height="10"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                          </svg>
+                        </span>
+                        <span className="truncate max-w-[120px] sm:max-w-[220px] md:max-w-xs">
+                          {project.name}
+                        </span>
+                      </button>
+                    )}
+                  />
+                )}
+              </BreadcrumbItem>
+
+              {activeTab !== "Overview" && (
+                <BreadcrumbItem key={`project-tab-${activeTab}`}>
+                  <BreadcrumbSeparator />
+                  <BreadcrumbPage className="shrink-0 font-semibold">
+                    {activeTab}
+                  </BreadcrumbPage>
+                </BreadcrumbItem>
+              )}
+            </BreadcrumbList>
+          </Breadcrumb>
         </div>
 
         {/* Right Action Icons (Star, More, Link, Bell) */}
@@ -978,7 +1037,15 @@ export default function ProjectDetails() {
           }`}
         >
           {deferredTab === "Overview" && (
-            <div className="max-w-3xl">
+            <div className="w-full max-w-5xl">
+              {organization && !canManageProjects && (
+                <RoleAccessNotice
+                  role={workspaceRole}
+                  variant="banner"
+                  className="mb-5"
+                />
+              )}
+
               {/* Project Icon Badge */}
               <div className="w-11 h-11 rounded-xl bg-gradient-to-b from-red-500/10 to-red-500/5 dark:from-[#2a1717] dark:to-[#1c1212] border border-[#e95454]/25 text-[#e95454] flex items-center justify-center mb-4 shadow-sm">
                 <svg
@@ -1004,7 +1071,7 @@ export default function ProjectDetails() {
               </p>
 
               {/* AI Project Health & Risk Intelligence Card */}
-              <ProjectHealthCard projectId={id} />
+              {canUseAIReadOnly && <ProjectHealthCard projectId={id} />}
 
               {/* Properties Section: Horizontal Chips */}
               <div className="mb-6">
@@ -1024,13 +1091,14 @@ export default function ProjectDetails() {
                         canManageProjects ? "cursor-pointer" : "cursor-default"
                       }`}
                     >
-                      {getStatusIcon(project.status || "Planned")}
-                      <span>{project.status || "Planned"}</span>
+                      {getStatusIcon(normalizeProjectStatus(project.status))}
+                      <span>{normalizeProjectStatus(project.status)}</span>
                     </div>
                     {activePicker === "chip-status" && (
                       <StatusPicker
                         align="left"
-                        value={project.status || "Planned"}
+                        value={normalizeProjectStatus(project.status)}
+                        options={PROJECT_STATUS_OPTIONS}
                         onChange={(val) => updateProjectProperty("status", val)}
                         onClose={() => setActivePicker(null)}
                       />
@@ -1161,32 +1229,36 @@ export default function ProjectDetails() {
               </div>
 
               {/* Resources Section */}
-              <div className="mb-6">
-                <div className="text-[12px] font-medium text-text-muted mb-2">
-                  Resources
-                </div>
-                <button
-                  type="button"
-                  className="text-[13px] text-zinc-500 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white flex items-center gap-1.5 py-1 transition-colors"
-                >
-                  <Plus size={14} />
-                  <span>Add document or link...</span>
-                </button>
-              </div>
+              {canManageProjects && (
+                <>
+                  <div className="mb-6">
+                    <div className="text-[12px] font-medium text-text-muted mb-2">
+                      Resources
+                    </div>
+                    <button
+                      type="button"
+                      className="text-[13px] text-zinc-500 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white flex items-center gap-1.5 py-1 transition-colors"
+                    >
+                      <Plus size={14} />
+                      <span>Add document or link...</span>
+                    </button>
+                  </div>
 
-              {/* Write first project update card */}
-              <div
-                onClick={() => {
-                  // Prompt or focus
-                }}
-                className="border border-black/[0.08] hover:border-black/[0.15] bg-black/[0.01] hover:bg-black/[0.03] dark:border-white/[0.08] dark:hover:border-white/[0.15] dark:bg-white/[0.02] dark:hover:bg-white/[0.04] rounded-xl p-4 flex items-center justify-center gap-2 text-[13.5px] font-medium text-zinc-700 hover:text-zinc-900 dark:text-[#d1d2d5] dark:hover:text-white cursor-pointer transition-all my-6 group"
-              >
-                <SquarePen
-                  size={15}
-                  className="text-zinc-400 group-hover:text-zinc-900 dark:text-[#8a8f98] dark:group-hover:text-white transition-colors"
-                />
-                <span>Write first project update</span>
-              </div>
+                  {/* Write first project update card */}
+                  <div
+                    onClick={() => {
+                      // Prompt or focus
+                    }}
+                    className="border border-black/[0.08] hover:border-black/[0.15] bg-black/[0.01] hover:bg-black/[0.03] dark:border-white/[0.08] dark:hover:border-white/[0.15] dark:bg-white/[0.02] dark:hover:bg-white/[0.04] rounded-xl p-4 flex items-center justify-center gap-2 text-[13.5px] font-medium text-zinc-700 hover:text-zinc-900 dark:text-[#d1d2d5] dark:hover:text-white cursor-pointer transition-colors my-6 group"
+                  >
+                    <SquarePen
+                      size={15}
+                      className="text-zinc-400 group-hover:text-zinc-900 dark:text-[#8a8f98] dark:group-hover:text-white transition-colors"
+                    />
+                    <span>Write first project update</span>
+                  </div>
+                </>
+              )}
 
               {/* Description Section */}
               <div className="mb-8">
@@ -1273,7 +1345,7 @@ export default function ProjectDetails() {
 
           {deferredTab === "Milestones" &&
             (project.milestones && project.milestones.length > 0 ? (
-              <div className="flex flex-col gap-4 mt-2 max-w-3xl">
+              <div className="flex flex-col gap-4 mt-2 w-full">
                 {project.milestones.map((ms, idx) => (
                   <div
                     key={idx}
@@ -1346,12 +1418,17 @@ export default function ProjectDetails() {
                 <h2 className="text-[16px] font-semibold text-foreground">
                   Project Issues
                 </h2>
-                <button
-                  onClick={() => setIsCreateModalOpen(true)}
-                  className="kriri-primary-btn flex items-center gap-1.5 transition-all duration-300 text-xs font-medium px-3.5 py-1.5 rounded-full shadow-[0_0_20px_rgba(0,0,0,0.06)] active:scale-[0.98]"
-                >
-                  <Plus size={14} strokeWidth={2.2} /> New Issue
-                </button>
+                {canManageIssues && (
+                  <Button
+                    variant="primary"
+                    size="small"
+                    onClick={() => setIsCreateModalOpen(true)}
+                    className="h-7 px-3.5 text-xs rounded-full"
+                  >
+                    <Plus size={14} strokeWidth={2.2} />
+                    New Issue
+                  </Button>
+                )}
               </div>
 
               {tasks.length === 0 ? (
@@ -1362,24 +1439,28 @@ export default function ProjectDetails() {
 
                   <div className="flex flex-col gap-2">
                     <h2 className="text-lg font-semibold text-foreground tracking-tight">
-                      Add issues to the project
+                      {canManageIssues ? "Add issues to the project" : "No visible project issues"}
                     </h2>
                     <p className="text-[14px] text-zinc-500 dark:text-text-muted leading-relaxed">
-                      Start building your project by creating an issue. You can
-                      also add teams, team members, and project dates in the
-                      project sidebar.
+                      {canManageIssues
+                        ? "Start building your project by creating an issue. You can also add teams, team members, and project dates in the project sidebar."
+                        : "Issues inside this project that you have access to will appear here in read-only mode."}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-3 mt-4">
-                    <button
-                      onClick={() => setIsCreateModalOpen(true)}
-                      className="kriri-primary-btn h-8 px-4 rounded-full font-medium text-[13px] transition-all duration-300 shadow-[0_0_20px_rgba(0,0,0,0.06)] active:scale-[0.98] flex items-center gap-2"
-                    >
-                      <Plus size={14} strokeWidth={2.2} />
-                      Create new issue
-                    </button>
-                  </div>
+                  {canManageIssues && (
+                    <div className="flex items-center gap-3 mt-4">
+                      <Button
+                        variant="primary"
+                        size="small"
+                        onClick={() => setIsCreateModalOpen(true)}
+                        className="rounded-full px-4 text-[13px]"
+                      >
+                        <Plus size={14} strokeWidth={2.2} />
+                        Create new issue
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="flex-1 min-h-0 bg-surface border border-border rounded-xl flex flex-col overflow-hidden shadow-xs">
@@ -1635,15 +1716,17 @@ export default function ProjectDetails() {
         }}
       />
 
-      <CreateTaskModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        initialProjectId={id}
-        onTaskCreated={(newTask) => {
-          dataStore.handleTaskCreated(newTask);
-          setIsCreateModalOpen(false);
-        }}
-      />
+      {canManageIssues && (
+        <CreateTaskModal
+          isOpen={isCreateModalOpen}
+          onClose={() => setIsCreateModalOpen(false)}
+          initialProjectId={id}
+          onTaskCreated={(newTask) => {
+            dataStore.handleTaskCreated(newTask);
+            setIsCreateModalOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

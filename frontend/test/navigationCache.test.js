@@ -1,6 +1,12 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert";
-import { api, setClerkTokenGetter, clearUserSessionData, clearApiCache } from "../src/lib/api.js";
+import {
+  api,
+  setClerkTokenGetter,
+  clearUserSessionData,
+  clearApiCache,
+  invalidateApiCacheEntries,
+} from "../src/lib/api.js";
 
 // Mock environment
 const store = new Map();
@@ -85,6 +91,37 @@ describe("Navigation Performance & Cache Strategy Tests", () => {
     // Cache for /tasks and /workspaces/current/summary must be invalidated
     assert.strictEqual(api.getCached("/tasks"), null);
     assert.strictEqual(api.getCached("/workspaces/current/summary"), null);
+  });
+
+  it("forced notification refresh bypasses 60s cache and fetches fresh server state", async () => {
+    setClerkTokenGetter(() => Promise.resolve("mock-token"), "user_test:ws_test");
+
+    let fetchCount = 0;
+    let serverRows = [{ id: 1, title: "Old notif" }];
+    globalThis.fetch = async () => {
+      fetchCount++;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => serverRows,
+      };
+    };
+
+    const initial = await api.get("/workspaces/current/notifications");
+    assert.strictEqual(fetchCount, 1);
+    assert.strictEqual(initial.length, 1);
+
+    // Server receives a new notification within the 60s TTL window
+    serverRows = [
+      { id: 2, title: "Project Lead Assigned", entity_type: "project" },
+      { id: 1, title: "Old notif" },
+    ];
+
+    invalidateApiCacheEntries("/workspaces/current/notifications");
+    const refreshed = await api.get("/workspaces/current/notifications", { noCache: true });
+    assert.strictEqual(fetchCount, 2);
+    assert.strictEqual(refreshed.length, 2);
+    assert.strictEqual(refreshed[0].entity_type, "project");
   });
 });
 

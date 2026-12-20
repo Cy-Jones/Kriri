@@ -1,12 +1,61 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { RefreshCw, ChevronDown, ChevronUp } from "lucide-react";
+import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
+import {
+  RiArrowDownSLine,
+  RiArrowRightUpLine,
+  RiArrowUpSLine,
+  RiRefreshLine,
+} from "@remixicon/react";
 import { api } from "../../lib/api";
 import { getAvatarColor } from "../../lib/avatarUtils";
+import { Chip } from "@/components/base/badges/chip";
+import { Button } from "@/components/base/buttons/button";
+import { Skeleton } from "@/components/base/skeleton/skeleton";
+import { cx } from "@/utils/cx";
 
-export default function TeamWorkloadCard({ workspaceMembers = [] }) {
+const SLICE_COLORS = [
+  "var(--color-rose-500)",
+  "var(--color-blue-500)",
+  "var(--color-emerald-500)",
+  "var(--color-amber-500)",
+  "var(--color-purple-500)",
+  "var(--color-cyan-500)",
+  "var(--color-orange-500)",
+  "var(--color-indigo-500)",
+];
+
+const CAPACITY_META = [
+  {
+    key: "Overloaded",
+    label: "Overloaded",
+    chipColor: "rose",
+    dotClass: "bg-rose-500",
+    hint: "Consider reassigning tasks",
+  },
+  {
+    key: "Optimal",
+    label: "Optimal",
+    chipColor: "lime",
+    dotClass: "bg-emerald-500",
+    hint: "Balanced active workload",
+  },
+  {
+    key: "Underallocated",
+    label: "Available",
+    chipColor: "yellow",
+    dotClass: "bg-amber-500",
+    hint: "Has room for more work",
+  },
+];
+
+export default function TeamWorkloadCard({
+  workspaceMembers = [],
+  onSelectMember,
+}) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [hoveredUserId, setHoveredUserId] = useState(null);
   const [isCollapsed, setIsCollapsed] = useState(() => {
     if (typeof window !== "undefined") {
       try {
@@ -58,222 +107,285 @@ export default function TeamWorkloadCard({ workspaceMembers = [] }) {
     return map;
   }, [workspaceMembers]);
 
-  const enrichedMembers = useMemo(() => {
-    if (!data?.members) return [];
-    return data.members.map((m) => {
+  const members = useMemo(() => {
+    const rawMembers = data?.members;
+    if (!rawMembers) return [];
+    return rawMembers.map((m, idx) => {
       const matched =
         memberLookup.get(String(m.userId)) ||
         (m.email ? memberLookup.get(m.email.toLowerCase()) : null);
+      const active = Number(m.activeTasks) || 0;
+      const overdue = Number(m.overdueTasks) || 0;
+      const done = Number(m.completedTasks) || 0;
 
       return {
-        ...m,
+        userId: String(m.userId),
+        name: m.name || matched?.name || "Member",
+        email: m.email || matched?.email || "",
         avatarUrl: m.avatarUrl || matched?.avatar_url || matched?.avatarUrl || null,
         role: matched?.role || "Member",
-        username: matched?.username || null,
-        email: m.email || matched?.email || null,
+        memberRecord: matched || null,
+        active,
+        overdue,
+        done,
+        capacityStatus: m.capacityStatus || "Optimal",
+        color: SLICE_COLORS[idx % SLICE_COLORS.length],
       };
     });
-  }, [data?.members, memberLookup]);
+  }, [data, memberLookup]);
 
   const totalActive = useMemo(() => {
     if (data?.summary?.totalActiveTasks !== undefined) {
       return data.summary.totalActiveTasks;
     }
-    return enrichedMembers.reduce((sum, m) => sum + (m.activeTasks || 0), 0);
-  }, [data?.summary, enrichedMembers]);
+    return members.reduce((sum, m) => sum + m.active, 0);
+  }, [data, members]);
 
-  const totalOverdue = useMemo(() => {
-    if (data?.summary?.totalOverdueTasks !== undefined) {
-      return data.summary.totalOverdueTasks;
-    }
-    return enrichedMembers.reduce((sum, m) => sum + (m.overdueTasks || 0), 0);
-  }, [data?.summary, enrichedMembers]);
+  const donutSlices = useMemo(
+    () => members.filter((m) => m.active > 0),
+    [members],
+  );
 
-  const balanceIndex = data?.summary?.balanceIndex ?? 100;
+  const groupedByCapacity = useMemo(() => {
+    const groups = { Overloaded: [], Optimal: [], Underallocated: [] };
+    members.forEach((m) => {
+      const bucket = groups[m.capacityStatus] ? m.capacityStatus : "Optimal";
+      groups[bucket].push(m);
+    });
+    return groups;
+  }, [members]);
 
   if (loading && !data) {
     return (
-      <div className="rounded-xl border border-border bg-surface/60 dark:bg-surface-elevated/40 backdrop-blur-xs p-4 sm:p-4.5 mb-6 shadow-2xs animate-pulse motion-reduce:animate-none">
-        <div className="flex items-center justify-between">
-          <div className="w-44 h-4 rounded bg-black/[0.08] dark:bg-white/[0.1]" />
-          <div className="flex items-center gap-1">
-            <div className="w-6 h-6 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
-            <div className="w-6 h-6 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
-          </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-3.5">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-[120px] rounded-lg border border-border/80 bg-surface-elevated/70 p-3 flex flex-col justify-between"
-            >
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-full bg-black/[0.08] dark:bg-white/[0.1]" />
-                <div className="w-24 h-3.5 rounded bg-black/[0.08] dark:bg-white/[0.1]" />
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08]" />
-              <div className="grid grid-cols-3 gap-1 pt-2 border-t border-border-subtle">
-                <div className="w-8 h-3 mx-auto rounded bg-black/[0.06] dark:bg-white/[0.08]" />
-                <div className="w-8 h-3 mx-auto rounded bg-black/[0.06] dark:bg-white/[0.08]" />
-                <div className="w-8 h-3 mx-auto rounded bg-black/[0.06] dark:bg-white/[0.08]" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      <section className="flex flex-col gap-2 rounded-2xl bg-background-secondary-default p-2">
+        <Skeleton className="h-[220px] w-full rounded-2lg" />
+      </section>
     );
   }
 
-  if (!data || enrichedMembers.length === 0) return null;
+  if (!data || members.length === 0) return null;
 
-  const gridColsClass =
-    enrichedMembers.length <= 2
-      ? "grid-cols-1 sm:grid-cols-2"
-      : enrichedMembers.length === 3
-        ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-        : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4";
+  const activeMember = hoveredUserId
+    ? members.find((m) => m.userId === hoveredUserId) || null
+    : null;
+  const balanceIndex = data?.summary?.balanceIndex ?? 0;
 
   return (
-    <div className="rounded-xl border border-border bg-surface/60 dark:bg-surface-elevated/40 backdrop-blur-xs p-4 sm:p-4.5 mb-6 shadow-2xs transition-all">
-      {/* Container Header */}
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-[13.5px] sm:text-[14px] font-semibold text-foreground tracking-tight whitespace-nowrap">
-          Team Capacity & Workload
-        </h3>
+    <section className="flex min-w-0 flex-col gap-2 rounded-2xl bg-background-secondary-default p-2">
+      {/* Unified Header */}
+      <div className="flex items-start justify-between gap-3 px-2 pt-2 pb-1">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="text-body-medium text-text-secondary">
+            Workload & capacity
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-title-1-medium whitespace-nowrap text-text-primary tabular-nums">
+              {activeMember ? activeMember.active : totalActive}
+            </p>
+            <Chip
+              variant="bold"
+              color={
+                balanceIndex >= 70 ? "lime" : balanceIndex >= 40 ? "yellow" : "rose"
+              }
+            >
+              {activeMember
+                ? `${totalActive > 0 ? Math.round((activeMember.active / totalActive) * 100) : 0}% of load`
+                : `${balanceIndex}% balanced`}
+            </Chip>
+          </div>
+          <p className="text-caption-1-medium text-text-tertiary tabular-nums">
+            {activeMember
+              ? `${activeMember.name} · ${activeMember.overdue} overdue · ${activeMember.done} done`
+              : `Active tasks across ${members.length} ${members.length === 1 ? "member" : "members"}`}
+          </p>
+        </div>
 
-        {/* Action Controls */}
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => fetchWorkload(true)}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            variant="secondary"
+            size="small"
+            iconOnly
+            leadingIcon={RiRefreshLine}
             disabled={refreshing}
-            className="p-1.5 text-text-muted hover:text-foreground rounded-md hover:bg-surface-hover transition-colors cursor-pointer"
-            title="Refresh workload analysis"
-          >
-            <RefreshCw
-              size={13}
-              className={`transition-transform duration-500 ${refreshing ? "animate-spin text-indigo-500" : ""}`}
-            />
-          </button>
-
-          <button
-            type="button"
+            aria-label="Refresh workload analysis"
+            onClick={() => fetchWorkload(true)}
+            className={refreshing ? "[&_svg]:animate-spin" : undefined}
+          />
+          <Button
+            variant="secondary"
+            size="small"
+            iconOnly
+            leadingIcon={isCollapsed ? RiArrowDownSLine : RiArrowUpSLine}
+            aria-label={isCollapsed ? "Expand workload section" : "Collapse workload section"}
             onClick={toggleCollapse}
-            className="p-1.5 text-text-muted hover:text-foreground rounded-md hover:bg-surface-hover transition-colors cursor-pointer"
-            title={isCollapsed ? "Expand capacity cards" : "Collapse capacity cards"}
-          >
-            {isCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-          </button>
+          />
         </div>
       </div>
 
-      {/* Member Capacity Grid (when expanded) */}
+      {/* Unified Inner Tile: Donut + Capacity Buckets */}
       {!isCollapsed && (
-        <div className={`grid ${gridColsClass} gap-3 mt-3.5`}>
-          {enrichedMembers.map((m) => {
-            const isOverloaded = m.capacityStatus === "Overloaded";
-            const isUnderallocated = m.capacityStatus === "Underallocated";
-            const loadShare =
-              m.loadPercentage !== undefined
-                ? m.loadPercentage
-                : totalActive > 0
-                  ? Math.round((m.activeTasks / totalActive) * 100)
-                  : 0;
+        <div className="flex flex-col items-center gap-6 rounded-2lg bg-background-inner-default p-4 shadow-card lg:flex-row lg:items-stretch">
+          {/* Left: Donut */}
+          <div className="flex shrink-0 items-center justify-center">
+            <div className="relative h-[196px] w-[196px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={
+                      donutSlices.length > 0
+                        ? donutSlices
+                        : [
+                            {
+                              userId: "empty",
+                              name: "No active tasks",
+                              active: 1,
+                              color: "var(--color-chart-track)",
+                            },
+                          ]
+                    }
+                    dataKey="active"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius="64%"
+                    outerRadius="92%"
+                    paddingAngle={donutSlices.length > 1 ? 2.5 : 0}
+                    cornerRadius={5}
+                    stroke="none"
+                    isAnimationActive={false}
+                    onMouseEnter={(_, idx) => {
+                      const slice = donutSlices[idx];
+                      if (slice) setHoveredUserId(slice.userId);
+                    }}
+                    onMouseLeave={() => setHoveredUserId(null)}
+                    onClick={(_, idx) => {
+                      const slice = donutSlices[idx];
+                      if (slice?.memberRecord) onSelectMember?.(slice.memberRecord);
+                    }}
+                  >
+                    {donutSlices.length > 0 ? (
+                      donutSlices.map((slice) => (
+                        <Cell
+                          key={slice.userId}
+                          fill={slice.color}
+                          opacity={
+                            !hoveredUserId || hoveredUserId === slice.userId ? 1 : 0.28
+                          }
+                          className="cursor-pointer outline-none transition-opacity duration-150"
+                        />
+                      ))
+                    ) : (
+                      <Cell fill="var(--color-chart-track)" />
+                    )}
+                  </Pie>
+                </PieChart>
+              </ResponsiveContainer>
 
-            const barColor = isOverloaded
-              ? "bg-rose-500"
-              : isUnderallocated
-                ? "bg-amber-500"
-                : "bg-emerald-500";
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span className="text-title-1-medium text-text-primary tabular-nums">
+                  {activeMember ? activeMember.active : totalActive}
+                </span>
+                <span className="max-w-[96px] truncate text-caption-1-medium text-text-tertiary">
+                  {activeMember ? activeMember.name.split(" ")[0] : "Active tasks"}
+                </span>
+              </div>
+            </div>
+          </div>
 
-            return (
-              <div
-                key={m.userId}
-                className="rounded-lg border border-border/80 bg-surface-elevated/70 hover:bg-surface-elevated hover:border-border transition-all duration-150 p-3 flex flex-col justify-between gap-3 shadow-2xs group"
-              >
-                {/* Member Identity */}
-                <div className="flex items-center gap-2 min-w-0">
-                  {m.avatarUrl ? (
-                    <img
-                      src={m.avatarUrl}
-                      alt={m.name}
-                      className="w-7 h-7 rounded-full object-cover shrink-0 border border-border"
-                    />
-                  ) : (
-                    <div
-                      className={`w-7 h-7 rounded-full flex items-center justify-center text-[10.5px] font-bold text-white shrink-0 ${getAvatarColor(
-                        m.name,
-                        m.email
-                      )}`}
+          {/* Right: Capacity Groups (hover syncs with donut slice!) */}
+          <div className="flex w-full min-w-0 flex-1 flex-col justify-center divide-y divide-separator-border lg:border-l lg:border-separator-border lg:pl-6">
+            {CAPACITY_META.map((bucket) => {
+              const bucketMembers = groupedByCapacity[bucket.key] || [];
+              return (
+                <div
+                  key={bucket.key}
+                  className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span
+                        className={cx("size-2 shrink-0 rounded-full", bucket.dotClass)}
+                        aria-hidden
+                      />
+                      <span className="text-body-2-medium text-text-primary">
+                        {bucket.label}
+                      </span>
+                      <span className="text-caption-1-medium text-text-tertiary">
+                        {bucket.hint}
+                      </span>
+                    </span>
+                    <Chip
+                      variant="caption"
+                      color={bucket.chipColor}
+                      className="shrink-0 py-0.5 tabular-nums"
                     >
-                      {m.name ? m.name.charAt(0).toUpperCase() : "U"}
+                      {bucketMembers.length}
+                    </Chip>
+                  </div>
+
+                  {bucketMembers.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {bucketMembers.map((m) => {
+                        const share =
+                          totalActive > 0
+                            ? Math.round((m.active / totalActive) * 100)
+                            : 0;
+                        const isDimmed =
+                          hoveredUserId !== null && hoveredUserId !== m.userId;
+
+                        return (
+                          <button
+                            key={m.userId}
+                            type="button"
+                            onMouseEnter={() => setHoveredUserId(m.userId)}
+                            onMouseLeave={() => setHoveredUserId(null)}
+                            onClick={() =>
+                              m.memberRecord && onSelectMember?.(m.memberRecord)
+                            }
+                            className={cx(
+                              "group inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border-button-default bg-background-primary-default py-0.5 pr-2 pl-0.5 text-caption-1-medium text-text-primary transition-all duration-150 hover:bg-background-secondary-hover",
+                              isDimmed && "opacity-45",
+                            )}
+                          >
+                            {m.avatarUrl ? (
+                              <img
+                                src={m.avatarUrl}
+                                alt={m.name}
+                                className="size-5 rounded-full object-cover"
+                              />
+                            ) : (
+                              <span
+                                className={cx(
+                                  "flex size-5 items-center justify-center rounded-full text-[9.5px] font-semibold text-white",
+                                  getAvatarColor(m.name, m.email),
+                                )}
+                              >
+                                {m.name.charAt(0).toUpperCase()}
+                              </span>
+                            )}
+                            <span
+                              className="size-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: m.color }}
+                              aria-hidden
+                            />
+                            <span className="max-w-[112px] truncate">
+                              {m.name.split(" ")[0]}
+                            </span>
+                            <span className="text-text-tertiary tabular-nums">
+                              {m.active} · {share}%
+                            </span>
+                            <RiArrowRightUpLine className="size-3 text-foreground-icon-tertiary group-hover:text-foreground-icon-primary" />
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-[12.5px] font-medium text-foreground truncate leading-tight group-hover:text-foreground">
-                      {m.name}
-                    </span>
-                    <span className="text-[10.5px] text-text-muted truncate leading-normal">
-                      {m.role || "Member"}
-                      {m.username ? ` • @${m.username.replace(/^@/, '')}` : (m.email ? ` • ${m.email}` : "")}
-                    </span>
-                  </div>
                 </div>
-
-                {/* Capacity Share Bar */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-[10.5px] text-text-muted">
-                    <span>Workload Share</span>
-                    <span className="font-mono font-medium text-text-secondary">
-                      {loadShare}%
-                    </span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-black/[0.05] dark:bg-white/[0.07] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${barColor}`}
-                      style={{ width: `${Math.min(100, Math.max(loadShare, 4))}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* Metrics Breakdown */}
-                <div className="grid grid-cols-3 gap-1 pt-2 border-t border-border-subtle text-center">
-                  <div className="flex flex-col">
-                    <span className="text-[10px] text-text-muted uppercase tracking-wider font-medium">
-                      Active
-                    </span>
-                    <span className="text-[12.5px] font-semibold text-foreground tabular-nums">
-                      {m.activeTasks}
-                    </span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[10px] text-text-muted uppercase tracking-wider font-medium">
-                      Overdue
-                    </span>
-                    <span
-                      className={`text-[12.5px] font-semibold tabular-nums ${
-                        m.overdueTasks > 0
-                          ? "text-rose-500 dark:text-rose-400"
-                          : "text-text-muted"
-                      }`}
-                    >
-                      {m.overdueTasks}
-                    </span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[10px] text-text-muted uppercase tracking-wider font-medium">
-                      Done
-                    </span>
-                    <span className="text-[12.5px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      {m.completedTasks}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }

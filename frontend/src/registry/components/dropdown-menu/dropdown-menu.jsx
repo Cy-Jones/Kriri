@@ -33,13 +33,15 @@ function TriggerLabel({ text }) {
     return () => observer.disconnect();
   }, []);
   return (
-    <motion.span
+    <span
       className={styles.label}
-      initial={false}
-      animate={{ width: size.width }}
-      transition={
-        size.animate && !reduced ? motionTokens.spring.morph : { duration: 0 }
-      }
+      style={{
+        width: typeof size.width === "number" ? `${size.width}px` : size.width,
+        transition:
+          size.animate && !reduced
+            ? "width var(--duration-fast) var(--ease-smooth-out)"
+            : "none",
+      }}
     >
       <span ref={measure} className={styles.labelMeasure} aria-hidden="true">
         {text}
@@ -76,7 +78,7 @@ function TriggerLabel({ text }) {
           {text}
         </motion.span>
       </AnimatePresence>
-    </motion.span>
+    </span>
   );
 }
 
@@ -148,22 +150,22 @@ export function DropdownMenu({ label, items, icon }) {
           }}
         >
           {/* One highlight glides between items for the pointer and jumps instantly for the keyboard. */}
-          <motion.span
+          <span
             className={styles.highlight}
             data-tone={highlight?.danger ? "danger" : undefined}
             aria-hidden="true"
-            initial={false}
-            animate={
-              highlight
-                ? { y: highlight.top, height: highlight.height, opacity: 1 }
-                : { opacity: 0 }
-            }
-            transition={{
-              default:
+            style={{
+              transform: highlight
+                ? `translate3d(0, ${highlight.top}px, 0)`
+                : "translate3d(0, 0, 0)",
+              height: highlight ? `${highlight.height}px` : "0px",
+              opacity: highlight ? 1 : 0,
+              transition:
                 highlight?.glide && !reduced
-                  ? motionTokens.spring.snappy
-                  : { duration: 0 },
-              opacity: { duration: reduced ? 0 : 0.08 },
+                  ? "transform var(--duration-quick) var(--ease-smooth-out), height var(--duration-quick) var(--ease-smooth-out), opacity var(--duration-micro) var(--ease-out), background-color var(--duration-fast) var(--ease-smooth-out)"
+                  : reduced
+                    ? "none"
+                    : "opacity var(--duration-micro) var(--ease-out)",
             }}
           />
           {items.map((item, index) => (

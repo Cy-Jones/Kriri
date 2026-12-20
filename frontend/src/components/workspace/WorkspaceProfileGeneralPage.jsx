@@ -2,7 +2,9 @@ import { useState, useEffect, useMemo } from "react";
 import { useOrganization, useUser, useClerk } from "@clerk/react";
 import { useNavigate } from "react-router-dom";
 import { Building, ChevronDown, X, Pencil, Check } from "lucide-react";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
+import ConfirmModal from "@/components/ConfirmModal";
 import { api } from "@/lib/api";
 import { sileo } from "sileo";
 import { playUiSound } from "@/lib/sound";
@@ -26,7 +28,6 @@ export default function WorkspaceProfileGeneralPage() {
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeletingWorkspace, setIsDeletingWorkspace] = useState(false);
-  const [deleteMatchText, setDeleteMatchText] = useState("");
 
   useEffect(() => {
     if (organization?.name) {
@@ -387,7 +388,6 @@ export default function WorkspaceProfileGeneralPage() {
             <button
               type="button"
               onClick={() => {
-                setDeleteMatchText("");
                 setIsDeleteModalOpen(true);
               }}
               className="text-[13px] font-medium text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 transition-colors cursor-pointer shrink-0"
@@ -401,239 +401,163 @@ export default function WorkspaceProfileGeneralPage() {
       {/* ========================================================================= */}
       {/* LEAVE / TRANSFER WORKSPACE MODAL                                          */}
       {/* ========================================================================= */}
-      {isLeaveModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div
-            className="w-full max-w-md bg-white dark:bg-[#1a1b1e] border border-black/10 dark:border-[#2a2a2a] rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 text-zinc-900 dark:text-white"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between p-4.5 border-b border-black/10 dark:border-[#2a2a2a]">
-              <h2 className="text-[14.5px] font-semibold text-zinc-900 dark:text-white">
-                {leaveModalContent.title}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setIsLeaveModalOpen(false)}
-                className="text-zinc-500 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white transition-colors cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Content */}
-            <div className="p-5 flex flex-col gap-4">
-              {isPersonalWorkspace ? (
-                <p className="text-[13px] text-zinc-600 dark:text-[#a1a1aa] leading-relaxed">
-                  {leaveModalContent.message}
-                </p>
-              ) : userRole === "owner" ? (
-                <div className="space-y-4">
-                  <p className="text-[13px] text-zinc-600 dark:text-[#a1a1aa] leading-relaxed">
-                    {leaveModalContent.message}
-                  </p>
-
-                  {eligibleNewOwners.length > 0 ? (
-                    <div className="space-y-2">
-                      <label className="text-[12px] font-medium text-zinc-700 dark:text-zinc-300 block">
-                        Select new workspace owner:
-                      </label>
-                      <div className="relative">
-                        <select
-                          value={selectedNewOwnerId}
-                          onChange={(e) => setSelectedNewOwnerId(e.target.value)}
-                          className="w-full h-10 pl-3 pr-8 rounded-lg bg-black/[0.03] dark:bg-white/[0.05] border border-black/10 dark:border-white/10 text-[13px] text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--kriri-accent-color,#5e6ad2)] appearance-none cursor-pointer"
-                        >
-                          <option value="" disabled className="bg-white dark:bg-[#1a1b1e] text-zinc-400">
-                            -- Choose a team member --
-                          </option>
-                          {eligibleNewOwners.map((m) => (
-                            <option
-                              key={m.id}
-                              value={m.id}
-                              className="bg-white dark:bg-[#1a1b1e] text-zinc-900 dark:text-white"
-                            >
-                              {m.name || m.email} ({m.role || "Member"})
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          size={14}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400"
-                        />
-                      </div>
-                      <p className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
-                        The selected member will be granted full Owner & Administrator privileges over this workspace.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[12.5px] text-amber-700 dark:text-amber-400 leading-relaxed">
-                      There are currently no other members in this workspace to transfer ownership to. To leave, invite a colleague from the Members directory first, or permanently delete the workspace.
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <p className="text-[13px] text-zinc-600 dark:text-[#a1a1aa] leading-relaxed">
-                  {leaveModalContent.message}
-                </p>
-              )}
-
-              {/* Action Buttons */}
-              <div className="flex justify-end gap-2.5 pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
-                {isPersonalWorkspace ? (
-                  <Button
-                    variant="primary"
-                    onClick={() => setIsLeaveModalOpen(false)}
-                    className="text-[13px] h-9"
-                  >
-                    Understood
-                  </Button>
-                ) : userRole === "owner" ? (
-                  eligibleNewOwners.length > 0 ? (
-                    <>
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          setIsLeaveModalOpen(false);
-                          setSelectedNewOwnerId("");
-                        }}
-                        className="text-[13px] h-9"
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        variant="primary"
-                        disabled={!selectedNewOwnerId || isLeavingWorkspace}
-                        onClick={handleTransferAndLeave}
-                        className={`text-[13px] h-9 transition-all ${
-                          !selectedNewOwnerId
-                            ? "opacity-50 cursor-not-allowed bg-zinc-200 dark:bg-zinc-800 text-zinc-400"
-                            : "bg-[#ef4444] text-white hover:bg-[#dc2626] border-none shadow-sm font-medium"
-                        }`}
-                      >
-                        {isLeavingWorkspace
-                          ? "Transferring & Leaving..."
-                          : selectedNewOwnerId
-                          ? "Transfer Ownership & Leave"
-                          : "Select Member to Transfer"}
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button
-                        variant="secondary"
-                        onClick={() => setIsLeaveModalOpen(false)}
-                        className="text-[13px] h-9"
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        variant="primary"
-                        onClick={() => {
-                          setIsLeaveModalOpen(false);
-                          setIsDeleteModalOpen(true);
-                        }}
-                        className="text-[13px] h-9 bg-rose-600 hover:bg-rose-700 text-white border-none font-medium"
-                      >
-                        Delete Workspace
-                      </Button>
-                    </>
-                  )
-                ) : (
-                  <>
-                    <Button
-                      variant="secondary"
-                      onClick={() => setIsLeaveModalOpen(false)}
-                      className="text-[13px] h-9"
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      variant="primary"
-                      disabled={isLeavingWorkspace}
-                      onClick={handleConfirmLeave}
-                      className="text-[13px] h-9 bg-[#ef4444] text-white hover:bg-[#dc2626] border-none shadow-sm font-medium"
-                    >
-                      {isLeavingWorkspace ? "Leaving..." : "Confirm & Leave Workspace"}
-                    </Button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* DELETE ORGANIZATION MODAL                                                 */}
-      {/* ========================================================================= */}
-      {isDeleteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div
-            className="w-full max-w-sm bg-white dark:bg-[#1a1b1e] border border-black/10 dark:border-[#2a2a2a] rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 text-zinc-900 dark:text-white"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between p-4 border-b border-black/10 dark:border-[#2a2a2a]">
-              <h2 className="text-[14px] font-semibold text-zinc-900 dark:text-white">
-                Delete "{wsName}"
-              </h2>
-              <button
-                type="button"
-                onClick={() => setIsDeleteModalOpen(false)}
-                className="text-zinc-500 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white transition-colors cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="p-4 flex flex-col gap-4">
-              <p className="text-[13px] text-zinc-600 dark:text-[#a1a1aa] leading-relaxed">
-                Are you sure you want to permanently delete this workspace? This will remove all associated projects, tasks, issues, and team data. This action cannot be undone.
+      <Modal
+        size="md"
+        isOpen={isLeaveModalOpen}
+        onOpenChange={(open) => {
+          setIsLeaveModalOpen(open);
+          if (!open) setSelectedNewOwnerId("");
+        }}
+      >
+        <ModalHeader title={leaveModalContent.title} />
+        <ModalBody>
+          {isPersonalWorkspace ? (
+            <p className="text-body-2-regular text-text-secondary leading-relaxed">
+              {leaveModalContent.message}
+            </p>
+          ) : userRole === "owner" ? (
+            <div className="space-y-4">
+              <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                {leaveModalContent.message}
               </p>
 
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[12px] text-zinc-500 dark:text-[#85868a]">
-                  To confirm, enter{" "}
-                  <span className="font-semibold text-zinc-900 dark:text-white select-all">
-                    "{wsName}"
-                  </span>{" "}
-                  below:
-                </label>
-                <input
-                  type="text"
-                  value={deleteMatchText}
-                  onChange={(e) => setDeleteMatchText(e.target.value)}
-                  placeholder={wsName}
-                  autoFocus
-                  className="w-full px-3 py-1.5 text-[13px] rounded-lg bg-black/[0.04] dark:bg-white/[0.05] border border-black/10 dark:border-white/10 text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-red-500/50"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 mt-2">
+              {eligibleNewOwners.length > 0 ? (
+                <div className="space-y-2">
+                  <label className="text-caption-1-medium text-text-primary block">
+                    Select new workspace owner:
+                  </label>
+                  <div className="relative">
+                    <select
+                      value={selectedNewOwnerId}
+                      onChange={(e) => setSelectedNewOwnerId(e.target.value)}
+                      className="w-full h-10 pl-3 pr-8 rounded-xl bg-background-secondary-default border border-border-button-default text-body-2-regular text-text-primary focus:outline-none focus:border-border-focus-ring appearance-none cursor-pointer"
+                    >
+                      <option value="" disabled className="bg-background-full text-text-tertiary">
+                        -- Choose a team member --
+                      </option>
+                      {eligibleNewOwners.map((m) => (
+                        <option
+                          key={m.id}
+                          value={m.id}
+                          className="bg-background-full text-text-primary"
+                        >
+                          {m.name || m.email} ({m.role || "Member"})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      size={14}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-text-tertiary"
+                    />
+                  </div>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    The selected member will be granted full Owner & Administrator privileges over this workspace.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-xl bg-status-yellow-background border border-separator-border text-caption-1-regular text-status-yellow-text leading-relaxed">
+                  There are currently no other members in this workspace to transfer ownership to. To leave, invite a colleague from the Members directory first, or permanently delete the workspace.
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-body-2-regular text-text-secondary leading-relaxed">
+              {leaveModalContent.message}
+            </p>
+          )}
+        </ModalBody>
+        <ModalFooter>
+          {isPersonalWorkspace ? (
+            <Button
+              variant="primary"
+              size="medium"
+              onClick={() => setIsLeaveModalOpen(false)}
+            >
+              Understood
+            </Button>
+          ) : userRole === "owner" ? (
+            eligibleNewOwners.length > 0 ? (
+              <>
                 <Button
                   variant="secondary"
-                  onClick={() => setIsDeleteModalOpen(false)}
-                  className="text-[13px] h-8"
+                  size="medium"
+                  onClick={() => {
+                    setIsLeaveModalOpen(false);
+                    setSelectedNewOwnerId("");
+                  }}
                 >
                   Cancel
                 </Button>
                 <Button
-                  variant="primary"
-                  onClick={handleConfirmDelete}
-                  disabled={deleteMatchText.trim() !== wsName.trim() || isDeletingWorkspace}
-                  className={`text-[13px] h-8 transition-all ${
-                    deleteMatchText.trim() !== wsName.trim()
-                      ? "opacity-40 cursor-not-allowed"
-                      : "bg-[#ef4444] text-white hover:bg-[#dc2626] border-none shadow-sm font-medium"
-                  }`}
+                  variant="danger"
+                  size="medium"
+                  disabled={!selectedNewOwnerId || isLeavingWorkspace}
+                  onClick={handleTransferAndLeave}
                 >
-                  {isDeletingWorkspace ? "Deleting..." : "Delete Organization"}
+                  {isLeavingWorkspace
+                    ? "Transferring & Leaving..."
+                    : selectedNewOwnerId
+                    ? "Transfer Ownership & Leave"
+                    : "Select Member to Transfer"}
                 </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="secondary"
+                  size="medium"
+                  onClick={() => setIsLeaveModalOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  size="medium"
+                  onClick={() => {
+                    setIsLeaveModalOpen(false);
+                    setIsDeleteModalOpen(true);
+                  }}
+                >
+                  Delete Workspace
+                </Button>
+              </>
+            )
+          ) : (
+            <>
+              <Button
+                variant="secondary"
+                size="medium"
+                onClick={() => setIsLeaveModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                size="medium"
+                disabled={isLeavingWorkspace}
+                onClick={handleConfirmLeave}
+              >
+                {isLeavingWorkspace ? "Leaving..." : "Confirm & Leave Workspace"}
+              </Button>
+            </>
+          )}
+        </ModalFooter>
+      </Modal>
+
+      {/* ========================================================================= */}
+      {/* DELETE ORGANIZATION MODAL                                                 */}
+      {/* ========================================================================= */}
+      <ConfirmModal
+        isOpen={isDeleteModalOpen}
+        onClose={() => setIsDeleteModalOpen(false)}
+        onConfirm={handleConfirmDelete}
+        title={`Delete "${wsName}"`}
+        message="Are you sure you want to permanently delete this workspace? This will remove all associated projects, tasks, issues, and team data. This action cannot be undone."
+        confirmMatchText={wsName}
+        confirmText={isDeletingWorkspace ? "Deleting..." : "Delete Organization"}
+        cancelText="Cancel"
+        isDanger={true}
+      />
     </div>
   );
 }

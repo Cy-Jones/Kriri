@@ -17,11 +17,15 @@ import {
 } from "lucide-react";
 import { api } from "../../lib/api";
 import KririPromptInput from "./KririPromptInput";
+import RichTokenText from "../ui/RichTokenText";
+import { parseAgentSubmission, hasNonEmptyTokenContent } from "../../lib/tokenInputs";
+import { useWorkspaceRole } from "../../hooks/useWorkspaceRole";
 import InlineDecisionCard from "./InlineDecisionCard";
 import TodoList from "../agents/todo-list";
 import FormattedAIMessage from "./FormattedAIMessage";
 import { generatePlanForPrompt, startPlanStepper } from "../../lib/agentPlanHelper";
 import { playUiSound } from "../../lib/sound";
+import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
 
 const QUICK_EXAMPLES = [
   {
@@ -56,6 +60,7 @@ export default function AIAssistantModal({
   const [conversationId, setConversationId] = useState(null);
   const [isListening, setIsListening] = useState(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
+  const { canUseAIWrite } = useWorkspaceRole();
   const [accessMode, setAccessMode] = useState(() => {
     try {
       return localStorage.getItem("kriri_ai_access_mode") || "read_write";
@@ -64,7 +69,13 @@ export default function AIAssistantModal({
     }
   });
 
+  const effectiveAccessMode = canUseAIWrite ? accessMode : "read_only";
+
   const handleAccessModeChange = (mode) => {
+    if (!canUseAIWrite && mode === "read_write") {
+      setAccessMode("read_only");
+      return;
+    }
     setAccessMode(mode);
     try {
       localStorage.setItem("kriri_ai_access_mode", mode);
@@ -229,8 +240,8 @@ export default function AIAssistantModal({
   };
 
   const handleSend = async (customPrompt = null) => {
-    const textToSend = customPrompt || input;
-    if (!textToSend.trim() || loading) return;
+    const rawToSend = typeof customPrompt === "string" ? customPrompt : input;
+    if (!hasNonEmptyTokenContent(rawToSend) || loading) return;
 
     if (isListening) {
       isListeningRef.current = false;
@@ -238,13 +249,21 @@ export default function AIAssistantModal({
       setIsListening(false);
     }
 
-    const userMsg = { id: `user-${Date.now()}`, role: "user", content: textToSend };
+    const {
+      rawMessage,
+      command,
+      projectId: mentionedProjectId,
+      mentions,
+      plainText,
+      isProjectCreate,
+    } = parseAgentSubmission(rawToSend);
+    const userMsg = { id: `user-${Date.now()}`, role: "user", content: rawMessage };
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
     playUiSound("toggle");
 
-    const lower = textToSend.toLowerCase().trim();
-    const pItems = generatePlanForPrompt(textToSend);
+    const lower = plainText.toLowerCase().trim();
+    const pItems = generatePlanForPrompt(plainText, command);
     let planItems = [];
     if (pItems && pItems.length > 0) {
       planItems = pItems;
@@ -290,12 +309,7 @@ export default function AIAssistantModal({
     }
 
     // 2. Images 3, 4, 5: Inline Multi-Step Project Creation Flow (Populating an entirely new project)
-    if (
-      lower.includes("create a project") ||
-      lower.includes("create project") ||
-      lower.includes("create a new project") ||
-      lower.includes("new project")
-    ) {
+    if (isProjectCreate && canUseAIWrite && effectiveAccessMode === "read_write") {
       setLoading(false);
       setTimeout(() => {
         const completedPlan = stepperRef.current?.finish() || planItems.map((p) => ({ ...p, status: "completed" }));
@@ -355,12 +369,14 @@ export default function AIAssistantModal({
       const agentInstructions = localStorage.getItem("kriri-agent-instructions");
       const agentTone = localStorage.getItem("kriri-agent-tone");
       const res = await api.post("/ai/chat", {
-        message: textToSend,
+        message: rawMessage,
+        command: command || undefined,
+        mentions,
         conversation_id: conversationId,
-        project_id: projectId,
+        project_id: projectId || mentionedProjectId || undefined,
         custom_instructions: agentInstructions || undefined,
         tone: agentTone || undefined,
-        access_mode: accessMode,
+        access_mode: effectiveAccessMode,
       });
 
       if (res.conversation_id && !conversationId) {
@@ -549,7 +565,7 @@ export default function AIAssistantModal({
           name: projectName,
           description: `Created via Kriri AI Agent.\n\nScope: ${scopeDesc}\nGovernance & Standards: ${checks}`,
           short_summary: `AI initialized project with ${scopeDesc}`,
-          status: "Planning",
+          status: "Planned",
           priority: isHighPriority ? "High" : "Medium",
           health: "On Track",
           milestones: [
@@ -565,7 +581,7 @@ export default function AIAssistantModal({
         const successMsg = {
           id: `ai-${Date.now() + 1}`,
           role: "assistant",
-          content: `🎉 **Project Created Successfully!**\n\n**${projectName}** has been initialized in your Kriri workspace:\n• **Identifier:** \`${newProj?.identifier || "KRI-PROJ"}\`\n• **Status:** Planning • **Health:** On Track\n• **Scope:** ${scopeDesc}\n• **Configured Gates:** ${checks}\n\nInitial milestones and task structure have been provisioned.`,
+          content: `🎉 **Project Created Successfully!**\n\n**${projectName}** has been initialized in your Kriri workspace:\n• **Identifier:** \`${newProj?.identifier || "KRI-PROJ"}\`\n• **Status:** Planned • **Health:** On Track\n• **Scope:** ${scopeDesc}\n• **Configured Gates:** ${checks}\n\nInitial milestones and task structure have been provisioned.`,
           createdProject: newProj,
           plan: completedPlan,
         };
@@ -617,15 +633,15 @@ export default function AIAssistantModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
-
   return (
     <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 12 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.96, y: 12 }}
-        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+      {isOpen && (
+        <motion.div
+          data-kriri-panel={isOpen ? "true" : undefined}
+          initial={{ opacity: 0, scale: 0.96, y: 12 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.96, y: 12, transition: { duration: 0.15, ease: [0.22, 1, 0.36, 1] } }}
+          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
         className="fixed bottom-11 right-3 sm:right-4 z-50 w-[420px] max-w-[calc(100vw-24px)] h-[580px] max-h-[calc(100vh-76px)] rounded-2xl bg-[#fbfbfb] dark:bg-[#0d0d0d] border border-black/10 dark:border-white/[0.08] shadow-[0_28px_80px_rgba(0,0,0,0.2)] dark:shadow-[0_28px_80px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden select-none text-zinc-900 dark:text-zinc-100 font-sans"
       >
         <input
@@ -695,11 +711,10 @@ export default function AIAssistantModal({
                 <KririPromptInput
                   value={input}
                   onChange={setInput}
-                  onSubmit={() => handleSend()}
+                  onSubmit={(submittedText) => handleSend(submittedText)}
                   isListening={isListening}
                   onVoiceToggle={handleVoiceToggle}
                   loading={loading}
-                  placeholder="Ask Kriri"
                   variant="compact"
                   onAttachFile={(file) => {
                     setInput((prev) => (prev ? `${prev} [Attached: ${file.name}]` : `Analyze file: ${file.name}`));
@@ -707,18 +722,21 @@ export default function AIAssistantModal({
                   onMention={() => {
                     setInput((prev) => (prev ? `${prev} @` : "@"));
                   }}
-                  accessMode={accessMode}
+                  accessMode={effectiveAccessMode}
                   onAccessModeChange={handleAccessModeChange}
+                  disableWriteMode={!canUseAIWrite}
                 />
 
                 {/* Horizontal Quick Kickstart Examples (Text Only, No Icons - Image 2) */}
                 <div className="w-full px-1 mt-4 flex flex-wrap items-center justify-center gap-1.5">
-                  {QUICK_EXAMPLES.map((example, idx) => (
+                  {QUICK_EXAMPLES.filter(
+                    (ex) => canUseAIWrite || ex.label !== "Create a project",
+                  ).map((example, idx) => (
                     <button
                       key={idx}
                       type="button"
                       onClick={() => handleSend(example.prompt)}
-                      className="px-3.5 py-1.5 rounded-full bg-white dark:bg-[#212121] hover:bg-zinc-50 dark:hover:bg-[#2a2a2a] border border-black/10 dark:border-white/5 hover:border-black/20 dark:hover:border-white/10 text-[12px] text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-all cursor-pointer shadow-sm"
+                      className="px-3.5 py-1.5 rounded-full bg-white dark:bg-[#212121] hover:bg-zinc-50 dark:hover:bg-[#2a2a2a] border border-black/10 dark:border-white/5 hover:border-black/20 dark:hover:border-white/10 text-[12px] text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer shadow-sm"
                     >
                       {example.label}
                     </button>
@@ -752,7 +770,7 @@ export default function AIAssistantModal({
                   {msg.content && (
                     msg.role === "user" ? (
                       <div className="max-w-[85%] rounded-2xl px-3.5 py-2 whitespace-pre-wrap text-[13px] leading-relaxed bg-zinc-200 dark:bg-[#212121] text-zinc-900 dark:text-zinc-100 font-normal">
-                        {msg.content}
+                        <RichTokenText content={msg.content} />
                       </div>
                     ) : (
                       <div className="w-full text-zinc-900 dark:text-[#ececec] py-1 text-[13px]">
@@ -791,7 +809,7 @@ export default function AIAssistantModal({
                         </div>
                         <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1.5 font-medium">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
-                          <span>Status: {msg.createdProject.status || "Planning"}</span>
+                          <span>Status: {msg.createdProject.status || "Planned"}</span>
                         </div>
                       </div>
                       <a
@@ -816,10 +834,7 @@ export default function AIAssistantModal({
                       collapseOnComplete={false}
                     />
                   ) : (
-                    <div className="flex gap-2 items-center text-zinc-500 dark:text-zinc-400 text-xs py-1">
-                      <div className="w-3.5 h-3.5 rounded-full border-2 border-zinc-400/30 dark:border-zinc-500/30 border-t-zinc-700 dark:border-t-zinc-200 animate-spin" />
-                      <span>Thinking...</span>
-                    </div>
+                    <AgentThinking variant="wave" label="Thinking" className="py-1" />
                   )}
                 </div>
               )}
@@ -834,11 +849,10 @@ export default function AIAssistantModal({
               <KririPromptInput
                 value={input}
                 onChange={setInput}
-                onSubmit={() => handleSend()}
+                onSubmit={(submittedText) => handleSend(submittedText)}
                 isListening={isListening}
                 onVoiceToggle={handleVoiceToggle}
                 loading={loading}
-                placeholder="Ask Kriri"
                 variant="compact"
                 onAttachFile={(file) => {
                   setInput((prev) => (prev ? `${prev} [Attached: ${file.name}]` : `Analyze file: ${file.name}`));
@@ -846,13 +860,15 @@ export default function AIAssistantModal({
                 onMention={() => {
                   setInput((prev) => (prev ? `${prev} @` : "@"));
                 }}
-                accessMode={accessMode}
+                accessMode={effectiveAccessMode}
                 onAccessModeChange={handleAccessModeChange}
+                disableWriteMode={!canUseAIWrite}
               />
             </div>
           )}
         </div>
-      </motion.div>
+        </motion.div>
+      )}
     </AnimatePresence>
   );
 }

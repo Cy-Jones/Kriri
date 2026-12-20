@@ -1,4 +1,5 @@
 import React from "react";
+import { Modal } from "@/components/base/modal/modal";
 import {
   Hexagon,
   Users,
@@ -14,7 +15,10 @@ import {
   Settings2,
   Search,
 } from "lucide-react";
-import { getStatusIcon } from "../StatusPicker";
+import {
+  getStatusIcon,
+  PROJECT_STATUS_VALUES,
+} from "../StatusPicker";
 import { getPriorityIcon } from "../PriorityPicker";
 
 export default function BulkActionModal({
@@ -28,9 +32,7 @@ export default function BulkActionModal({
   setCommandPaletteIndex,
   handleBulkUpdate,
 }) {
-  if (!isOpen) return null;
-
-  const searchLower = commandPaletteSearch.toLowerCase();
+  const searchLower = (commandPaletteSearch || "").toLowerCase();
 
   let flattenedCommands = [];
   let statusCommands = [];
@@ -185,7 +187,7 @@ export default function BulkActionModal({
         }
       });
 
-      ["Backlog", "Planned", "In Progress", "In Review", "Completed", "Canceled"].forEach(
+      PROJECT_STATUS_VALUES.forEach(
         (s) => {
           const label = `Change project status > ${s}`;
           if (label.toLowerCase().includes(searchLower)) {
@@ -214,14 +216,7 @@ export default function BulkActionModal({
       flattenedCommands.push(...allCommands);
     }
   } else if (commandPaletteState === "status") {
-    statusCommands = [
-      "Backlog",
-      "Planned",
-      "In Progress",
-      "In Review",
-      "Completed",
-      "Canceled",
-    ]
+    statusCommands = PROJECT_STATUS_VALUES
       .filter((s) => s.toLowerCase().includes(searchLower))
       .map((status) => ({
         id: status,
@@ -271,137 +266,139 @@ export default function BulkActionModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-      <div
-        className="absolute inset-0 bg-black/40 backdrop-blur-sm"
-        onClick={() => {
-          onClose();
+    <Modal
+      size="lg"
+      isOpen={Boolean(isOpen)}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose?.();
           setCommandPaletteState(null);
-        }}
-      ></div>
-      <div
-        className="relative w-full max-w-[540px] bg-surface-elevated text-foreground border border-border shadow-[0_32px_80px_-16px_rgba(0,0,0,0.45)] rounded-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center px-4 py-3 border-b border-black/[0.06] dark:border-white/[0.06]">
-          {commandPaletteState && (
-            <div className="flex items-center mr-2">
-              <span className="bg-black/[0.06] dark:bg-white/10 text-zinc-900 dark:text-white text-[12px] font-medium px-2 py-1 rounded capitalize">
-                {commandPaletteState.replace("_", " ")}
-              </span>
-            </div>
-          )}
-          <input
-            type="text"
-            placeholder={
-              commandPaletteState ? "Search..." : "Type a command or search..."
-            }
-            className="flex-1 bg-transparent border-none outline-none text-[14px] text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-[#8a8f98]"
-            autoFocus
-            value={commandPaletteSearch}
-            onChange={(e) => {
-              setCommandPaletteSearch(e.target.value);
-              setCommandPaletteIndex(0);
-            }}
-            onKeyDown={handleInputKeyDown}
-          />
-        </div>
+        }
+      }}
+      aria-label="Bulk actions"
+      className="py-0 gap-0 text-text-primary"
+    >
+      <div className="flex items-center px-4 py-3 border-b border-separator-border">
+        {commandPaletteState && (
+          <div className="flex items-center mr-2">
+            <span className="bg-background-secondary-default text-text-primary text-caption-1-medium px-2 py-1 rounded capitalize border border-separator-border">
+              {commandPaletteState.replace("_", " ")}
+            </span>
+          </div>
+        )}
+        <input
+          type="text"
+          placeholder={
+            commandPaletteState ? "Search..." : "Type a command or search..."
+          }
+          className="flex-1 bg-transparent border-none outline-none text-body-regular text-text-primary placeholder:text-text-placeholder"
+          autoFocus
+          value={commandPaletteSearch}
+          onChange={(e) => {
+            setCommandPaletteSearch(e.target.value);
+            setCommandPaletteIndex(0);
+          }}
+          onKeyDown={handleInputKeyDown}
+        />
+      </div>
 
-        <div className="flex flex-col py-2 max-h-[400px] overflow-y-auto">
-          {!commandPaletteState ? (
-            flattenedCommands.length === 0 ? (
-              <div className="flex flex-col pb-4">
-                <div className="px-4 py-2 text-[11px] font-medium text-zinc-500 dark:text-[#8a8f98] uppercase tracking-wider mb-1">
-                  Quick results for "{commandPaletteSearch}"
-                </div>
-                <div className="px-4 py-2 flex items-center gap-3 text-[13px] text-zinc-800 dark:text-[#e8e8e8]">
-                  <Search size={14} className="text-zinc-400 dark:text-[#8a8f98]" />
-                  No results found
-                  <span className="text-zinc-500 dark:text-[#8a8f98] ml-2 text-[12px]">
-                    Go to advanced search
-                  </span>
-                </div>
+      <div className="flex flex-col py-2 max-h-[400px] overflow-y-auto">
+        {!commandPaletteState ? (
+          flattenedCommands.length === 0 ? (
+            <div className="flex flex-col pb-4">
+              <div className="px-4 py-2 text-caption-2-medium text-text-secondary uppercase tracking-wider mb-1">
+                Quick results for "{commandPaletteSearch}"
               </div>
-            ) : (
-              <>
-                {flattenedCommands.map((cmd, idx) => (
-                  <button
-                    key={cmd.id}
-                    onClick={cmd.action}
-                    onMouseEnter={() => setCommandPaletteIndex(idx)}
-                    className={`flex items-center gap-3 px-4 py-2.5 text-[13px] text-zinc-800 dark:text-[#e8e8e8] hover:bg-black/[0.04] dark:hover:bg-white/10 hover:text-zinc-900 dark:hover:text-white transition-colors text-left w-full justify-between group ${
-                      commandPaletteIndex === idx ? "bg-black/[0.04] dark:bg-white/10" : ""
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      {cmd.icon} {cmd.label}
-                    </div>
-                    {cmd.shortcut && (
-                      <div className="text-[11px] font-mono text-zinc-500 dark:text-[#8a8f98] opacity-0 group-hover:opacity-100 transition-opacity">
-                        {cmd.shortcut}
-                      </div>
-                    )}
-                    {cmd.shortcutKeys && (
-                      <div className="text-[11px] font-mono text-zinc-500 dark:text-[#8a8f98] flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        {cmd.shortcutKeys.map((k, i) => (
-                          <span key={i} className="bg-black/[0.06] dark:bg-white/10 px-1 rounded text-zinc-700 dark:text-zinc-300">
-                            {k}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </>
-            )
-          ) : commandPaletteState === "status" ? (
-            <>
-              {statusCommands.map((cmd, idx) => (
-                <button
-                  key={cmd.id}
-                  onClick={cmd.action}
-                  onMouseEnter={() => setCommandPaletteIndex(idx)}
-                  className={`flex items-center gap-3 px-4 py-2.5 text-[13px] text-zinc-800 dark:text-[#e8e8e8] hover:bg-black/[0.04] dark:hover:bg-white/10 hover:text-zinc-900 dark:hover:text-white transition-colors text-left w-full ${
-                    commandPaletteIndex === idx ? "bg-black/[0.04] dark:bg-white/10" : ""
-                  }`}
-                >
-                  {cmd.icon} {cmd.label}
-                </button>
-              ))}
-            </>
-          ) : commandPaletteState === "priority" ? (
-            <>
-              {priorityCommands.map((cmd, idx) => (
-                <button
-                  key={cmd.id}
-                  onClick={cmd.action}
-                  onMouseEnter={() => setCommandPaletteIndex(idx)}
-                  className={`flex items-center gap-3 px-4 py-2.5 text-[13px] text-zinc-800 dark:text-[#e8e8e8] hover:bg-black/[0.04] dark:hover:bg-white/10 hover:text-zinc-900 dark:hover:text-white transition-colors text-left w-full ${
-                    commandPaletteIndex === idx ? "bg-black/[0.04] dark:bg-white/10" : ""
-                  }`}
-                >
-                  {cmd.icon} {cmd.label}
-                </button>
-              ))}
-            </>
-          ) : commandPaletteState === "target_date" ||
-            commandPaletteState === "start_date" ? (
-            <div className="p-4 text-center text-[13px] text-zinc-500 dark:text-[#8a8f98]">
-              <input
-                type="date"
-                className="bg-zinc-100 dark:bg-[#0e0f11] border border-black/10 dark:border-white/10 rounded px-3 py-1.5 text-zinc-900 dark:text-white"
-                onChange={(e) =>
-                  handleBulkUpdate(commandPaletteState, e.target.value)
-                }
-              />
+              <div className="px-4 py-2 flex items-center gap-3 text-body-2-regular text-text-primary">
+                <Search size={14} className="text-text-tertiary" />
+                No results found
+                <span className="text-text-secondary ml-2 text-caption-1-regular">
+                  Go to advanced search
+                </span>
+              </div>
             </div>
           ) : (
-            <div className="p-4 text-center text-[13px] text-zinc-500 dark:text-[#8a8f98]">
-              Not implemented yet
-            </div>
-          )}
-        </div>
+            <>
+              {flattenedCommands.map((cmd, idx) => (
+                <button
+                  key={cmd.id}
+                  type="button"
+                  onClick={cmd.action}
+                  onMouseEnter={() => setCommandPaletteIndex(idx)}
+                  className={`flex items-center gap-3 px-4 py-2.5 text-body-2-regular text-text-primary hover:bg-background-primary-hover transition-colors text-left w-full justify-between group cursor-pointer ${
+                    commandPaletteIndex === idx ? "bg-background-primary-hover" : ""
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    {cmd.icon} {cmd.label}
+                  </div>
+                  {cmd.shortcut && (
+                    <div className="text-caption-2-regular font-mono text-text-secondary opacity-0 group-hover:opacity-100 transition-opacity">
+                      {cmd.shortcut}
+                    </div>
+                  )}
+                  {cmd.shortcutKeys && (
+                    <div className="text-caption-2-regular font-mono text-text-secondary flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      {cmd.shortcutKeys.map((k, i) => (
+                        <span key={i} className="bg-kbd-subtle-background px-1 rounded text-kbd-foreground">
+                          {k}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </button>
+              ))}
+            </>
+          )
+        ) : commandPaletteState === "status" ? (
+          <>
+            {statusCommands.map((cmd, idx) => (
+              <button
+                key={cmd.id}
+                type="button"
+                onClick={cmd.action}
+                onMouseEnter={() => setCommandPaletteIndex(idx)}
+                className={`flex items-center gap-3 px-4 py-2.5 text-body-2-regular text-text-primary hover:bg-background-primary-hover transition-colors text-left w-full cursor-pointer ${
+                  commandPaletteIndex === idx ? "bg-background-primary-hover" : ""
+                }`}
+              >
+                {cmd.icon} {cmd.label}
+              </button>
+            ))}
+          </>
+        ) : commandPaletteState === "priority" ? (
+          <>
+            {priorityCommands.map((cmd, idx) => (
+              <button
+                key={cmd.id}
+                type="button"
+                onClick={cmd.action}
+                onMouseEnter={() => setCommandPaletteIndex(idx)}
+                className={`flex items-center gap-3 px-4 py-2.5 text-body-2-regular text-text-primary hover:bg-background-primary-hover transition-colors text-left w-full cursor-pointer ${
+                  commandPaletteIndex === idx ? "bg-background-primary-hover" : ""
+                }`}
+              >
+                {cmd.icon} {cmd.label}
+              </button>
+            ))}
+          </>
+        ) : commandPaletteState === "target_date" ||
+          commandPaletteState === "start_date" ? (
+          <div className="p-4 text-center text-body-2-regular text-text-secondary">
+            <input
+              type="date"
+              className="bg-background-secondary-default border border-border-button-default rounded-lg px-3 py-1.5 text-text-primary"
+              onChange={(e) =>
+                handleBulkUpdate(commandPaletteState, e.target.value)
+              }
+            />
+          </div>
+        ) : (
+          <div className="p-4 text-center text-body-2-regular text-text-secondary">
+            Not implemented yet
+          </div>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }

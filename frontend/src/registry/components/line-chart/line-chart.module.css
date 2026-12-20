@@ -97,6 +97,7 @@
   grid-template-columns: minmax(0, 1fr) 48px;
   grid-template-rows: auto 26px;
   min-width: 0;
+  overflow: hidden;
 }
 .plot {
   position: relative;
@@ -111,6 +112,7 @@
 .svg {
   display: block;
   overflow: visible;
+  clip-path: inset(-4px 0px);
 }
 .grid {
   stroke: var(--border);

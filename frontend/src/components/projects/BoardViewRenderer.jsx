@@ -51,7 +51,7 @@ import { api } from "../../lib/api";
 import { ProjectsEmptyIcon } from "../../components/EmptyStateIcons";
 import CreateProjectModal from "../../components/CreateProjectModal";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import * as DropdownPrimitive from "@radix-ui/react-dropdown-menu";
 import DropdownMenu from "@/registry/components/dropdown-menu/dropdown-menu";
 import { Progress } from "@/registry/components/progress/progress";
@@ -64,7 +64,12 @@ import PriorityPicker, {
 import LeadPicker from "../../components/LeadPicker";
 import DatePicker from "../../components/DatePicker";
 import ActionTooltip from "../../components/ActionTooltip";
-import StatusPicker, { getStatusIcon } from "../../components/StatusPicker";
+import StatusPicker, {
+  getStatusIcon,
+  PROJECT_STATUS_OPTIONS,
+  PROJECT_STATUS_VALUES,
+  normalizeProjectStatus,
+} from "../../components/StatusPicker";
 import HealthPicker, { getHealthIcon } from "../../components/HealthPicker";
 import ProgressPicker from "../../components/ProgressPicker";
 import LabelPicker from "../../components/LabelPicker";
@@ -212,7 +217,7 @@ const SortableProjectItem = memo(function SortableProjectItem({
               trigger={
                 <div>
                   <ActionTooltip
-                    label={project.status || "Planned"}
+                    label={normalizeProjectStatus(project.status)}
                     shortcut="P then S"
                   >
                     <div
@@ -226,14 +231,15 @@ const SortableProjectItem = memo(function SortableProjectItem({
                         });
                       }}
                     >
-                      {getStatusIcon(project.status || "Planned")}
+                      {getStatusIcon(normalizeProjectStatus(project.status))}
                     </div>
                   </ActionTooltip>
                 </div>
               }
             >
               <StatusPicker
-                value={project.status || "Planned"}
+                value={normalizeProjectStatus(project.status)}
+                options={PROJECT_STATUS_OPTIONS}
                 onChange={(val) => onUpdateProject(project.id, { status: val })}
                 onClose={() => setActivePicker({ type: null, projectId: null })}
               />
@@ -534,7 +540,7 @@ function ProjectCardPreview({ project, config }) {
         <div className="flex items-center gap-1.5 -mr-1">
           {config?.properties?.status !== false && (
             <div className="text-zinc-600 dark:text-[#8a8f98] flex items-center justify-center w-5 h-5">
-              {getStatusIcon(project.status || "Planned")}
+              {getStatusIcon(normalizeProjectStatus(project.status))}
             </div>
           )}
 
@@ -682,8 +688,7 @@ export default memo(function BoardViewRenderer({
   };
 
   const columnKeys = useMemo(() => {
-    if (colDimension === "status")
-      return ["Backlog", "Planned", "In Progress", "In Review", "Completed", "Canceled"];
+    if (colDimension === "status") return PROJECT_STATUS_VALUES;
     if (colDimension === "priority")
       return ["Urgent", "High", "Medium", "Low", "No priority"];
     if (colDimension === "health")
@@ -777,7 +782,9 @@ export default memo(function BoardViewRenderer({
     } else {
       const overProject = projects.find((p) => p.id === overId);
       if (overProject) {
-        targetColKey = overProject[colDimension] || "Backlog";
+        if (colDimension === "status")
+          targetColKey = normalizeProjectStatus(overProject.status);
+        else targetColKey = overProject[colDimension] || "Backlog";
         if (colDimension === "lead")
           targetColKey = overProject.lead?.name || "Unassigned";
         if (colDimension === "labels")
@@ -785,10 +792,15 @@ export default memo(function BoardViewRenderer({
       }
     }
 
+    const currentColValue =
+      colDimension === "status"
+        ? normalizeProjectStatus(activeProject?.status)
+        : activeProject?.[colDimension];
+
     if (
       activeProject &&
       targetColKey &&
-      activeProject[colDimension] !== targetColKey
+      currentColValue !== targetColKey
     ) {
       const updateField = {};
       if (colDimension === "status") updateField.status = targetColKey;
@@ -821,7 +833,7 @@ export default memo(function BoardViewRenderer({
               className={`flex flex-col mb-8 last:mb-0 ${rowDimension === "none" ? "h-full min-h-0" : ""}`}
             >
               {rowDimension !== "none" && (
-                <div className="text-[13px] font-bold text-zinc-900 dark:text-white mb-3 pb-1 border-b border-black/[0.08] dark:border-white/10 flex items-center gap-2 sticky left-0 z-20 bg-white/95 dark:bg-black/95 md:dark:bg-[#0e0f11] backdrop-blur-sm">
+                <div className="text-[13px] font-bold text-zinc-900 dark:text-white mb-3 pb-1 border-b border-black/[0.08] dark:border-white/10 flex items-center gap-2 sticky left-0 z-20 bg-white dark:bg-black md:dark:bg-[#0e0f11]">
                   <span>{rowTitle}</span>
                   <span className="text-zinc-500 dark:text-[#8a8f98] text-[11px] font-normal">
                     ({rowProjects.length} projects)
@@ -836,17 +848,8 @@ export default memo(function BoardViewRenderer({
                   const columnsData = columnKeys.map((colKey) => {
                     const colProjects = sortProjects(
                       rowProjects.filter((p) => {
-                        if (colDimension === "status") {
-                          const s = (p.status || "Planned").toLowerCase().trim();
-                          const c = colKey.toLowerCase().trim();
-                          if (c === "planned") return s === "planned" || s === "planning" || s === "todo";
-                          if (c === "completed") return s === "completed" || s === "done";
-                          if (c === "in progress") return s === "in progress" || s === "in-progress" || s === "active";
-                          if (c === "in review") return s === "in review" || s === "review";
-                          if (c === "backlog") return s === "backlog";
-                          if (c === "canceled") return s === "canceled" || s === "cancelled";
-                          return s === c;
-                        }
+                        if (colDimension === "status")
+                          return normalizeProjectStatus(p.status) === colKey;
                         if (colDimension === "priority")
                           return (p.priority || "No priority") === colKey;
                         if (colDimension === "health")
@@ -891,7 +894,7 @@ export default memo(function BoardViewRenderer({
                         ({ colKey, colProjects, droppableId }) => (
                           <div
                             key={colKey}
-                            className={`flex flex-col flex-1 w-[320px] min-w-[320px] max-w-[320px] group transition-all duration-300 ${
+                            className={`flex flex-col flex-1 w-[320px] min-w-[320px] max-w-[320px] group transition-colors duration-200 ${
                               config.showColumnBackgrounds
                                 ? "bg-black/[0.02] dark:bg-white/[0.02] border border-black/[0.06] dark:border-white/[0.05] rounded-2xl px-3 pt-3 pb-0 overflow-hidden"
                                 : ""
@@ -936,7 +939,9 @@ export default memo(function BoardViewRenderer({
                                   trigger={
                                     <Button
                                       variant="ghost"
-                                      className="h-6 w-6 p-0 text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8]"
+                                      size="xs"
+                                      aria-label="Column actions"
+                                      className="h-6 w-6 p-0 bg-transparent hover:bg-black/[0.05] dark:hover:bg-white/[0.06] text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8]"
                                     >
                                       <MoreHorizontal size={14} />
                                     </Button>
@@ -966,7 +971,9 @@ export default memo(function BoardViewRenderer({
                                 </ActionMenu>
                                 <Button
                                   variant="ghost"
-                                  className="h-6 w-6 p-0 text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8]"
+                                  size="xs"
+                                  aria-label="Create project in column"
+                                  className="h-6 w-6 p-0 bg-transparent hover:bg-black/[0.05] dark:hover:bg-white/[0.06] text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8]"
                                   onClick={() => setIsCreateModalOpen(true)}
                                 >
                                   <Plus size={14} />
@@ -1087,7 +1094,8 @@ export default memo(function BoardViewRenderer({
                                       </span>
                                       <Button
                                         variant="ghost"
-                                        className="h-6 px-2 text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] text-[11px]"
+                                        size="xs"
+                                        className="h-6 px-2 bg-transparent hover:bg-black/[0.05] dark:hover:bg-white/[0.06] text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] text-[11px]"
                                         onClick={() => {
                                           if (
                                             hiddenColumnKeys.includes(

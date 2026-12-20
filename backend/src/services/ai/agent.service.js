@@ -1,6 +1,6 @@
 const db = require("../../config/database");
 const analyticsEngine = require("./analytics.engine");
-const { taskSchema, milestoneSchema } = require("../../validators");
+const { taskSchema, milestoneSchema, normalizeProjectStatus } = require("../../validators");
 const { getIO, safeGetIO } = require("../../socket");
 const { generateProjectSlug, generateProjectIdentifier } = require("../../utils/slug");
 
@@ -36,7 +36,7 @@ class AgentService {
               name: { type: "string", description: "Title/name of the project (e.g. Design System & UI Library)" },
               description: { type: "string", description: "Detailed project scope and requirements" },
               priority: { type: "string", enum: ["Low", "Medium", "High", "Urgent"], description: "Project priority" },
-              status: { type: "string", enum: ["Planning", "Planned", "In Progress", "In Review", "Paused", "Done", "Completed", "Backlog", "Canceled"], description: "Initial status" },
+              status: { type: "string", enum: ["Backlog", "Planned", "In Progress", "In Review", "Paused", "Completed", "Canceled"], description: "Initial status" },
               start_date: { type: "string", description: "YYYY-MM-DD start date" },
               due_date: { type: "string", description: "YYYY-MM-DD target delivery date" },
               labels: { type: "array", items: { type: "string" }, description: "Functional category labels" },
@@ -371,7 +371,7 @@ class AgentService {
                 identifier,
                 description || `${name} initiative`,
                 short_summary || name,
-                status || "Planning",
+                normalizeProjectStatus(status) || "Planned",
                 "On Track",
                 priority || "Medium",
                 start_date || new Date().toISOString().split("T")[0],

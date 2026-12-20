@@ -1,6 +1,8 @@
-import { useState, useRef, useEffect } from "react";
-import { createPortal } from "react-dom";
+import { useState, useEffect } from "react";
+import { RiCheckLine, RiCloseLine } from "@remixicon/react";
+import PickerPortal from "./PickerPortal";
 import { playUiSound } from "../lib/sound";
+import { cx } from "@/utils/cx";
 
 const PRIORITY_OPTIONS = [
   { value: "No priority", number: 0, label: "No priority" },
@@ -104,19 +106,7 @@ export function getPriorityIcon(priority) {
 }
 
 export default function PriorityPicker({ value, onChange, onClose, align = "left" }) {
-  const popoverRef = useRef(null);
-
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (popoverRef.current && !popoverRef.current.contains(event.target)) {
-        onClose();
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [onClose]);
-
-  // Keyboard shortcut listener for 0, 1, 2, 3, 4 and Escape (Linear Image 7)
+  // Keyboard shortcut listener for 0, 1, 2, 3, 4 and Escape
   useEffect(() => {
     function handleKeyDown(e) {
       if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
@@ -149,104 +139,68 @@ export default function PriorityPicker({ value, onChange, onClose, align = "left
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const alignClass = align === "right" ? "right-0" : "left-0";
-
-  const content = (
-    <div
-      ref={popoverRef}
-      className={`${
-        isMobile
-          ? "bg-white dark:bg-[var(--surface-elevated,#1e1f21)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-2xl shadow-2xl w-[260px] max-w-[calc(100vw-32px)] text-zinc-900 dark:text-white p-1.5 flex flex-col"
-          : `absolute top-full ${alignClass} mt-2 bg-white dark:bg-[var(--surface-elevated,#1e1f21)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl shadow-2xl w-[220px] z-50 text-zinc-900 dark:text-white py-1`
-      }`}
-    >
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-black/[0.06] dark:border-[var(--border,rgba(255,255,255,0.08))] mb-1">
-        <span className="text-[12px] font-medium text-zinc-500 dark:text-[#8a8f98]">
-          Set priority to...
-        </span>
-        <div className="flex items-center gap-1.5">
-          <span className="font-mono text-[9px] text-zinc-400 bg-black/[0.06] dark:bg-white/10 px-1.5 py-0.5 rounded border border-black/5 dark:border-white/10 font-semibold">
-            P
-          </span>
-          {isMobile && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-zinc-400 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white p-0.5 rounded transition-colors"
-            >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+  return (
+    <PickerPortal onClose={onClose} align={align} isMobile={isMobile}>
+      <div
+        className={cx(
+          "flex flex-col overflow-hidden rounded-[14px] border border-border-button-default bg-background-primary-default text-text-primary shadow-dropdown",
+          "animate-in fade-in-0 zoom-in-95 duration-150",
+          isMobile ? "w-[280px] max-w-[calc(100vw-32px)]" : "w-[228px]"
+        )}
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-separator-border px-3 py-2">
+          <span className="text-caption-1-medium text-text-secondary">Set priority to...</span>
+          <div className="flex items-center gap-1.5">
+            <span className="rounded-md border border-border-button-default bg-background-secondary-default px-1.5 py-0.5 text-caption-1-medium text-text-tertiary">
+              P
+            </span>
+            {isMobile && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="flex size-6 items-center justify-center rounded-md text-foreground-icon-tertiary transition-colors hover:bg-dropdown-item-hover-background hover:text-text-primary"
               >
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          )}
+                <RiCloseLine className="size-4" />
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-col gap-0.5 p-1">
+          {PRIORITY_OPTIONS.map((option) => {
+            const isSelected = value === option.value;
+            return (
+              <button
+                type="button"
+                key={option.value}
+                onClick={() => {
+                  playUiSound("toggle");
+                  onChange(option.value);
+                  onClose();
+                }}
+                className={cx(
+                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-2lg px-2 py-1.5 text-start transition-colors outline-none",
+                  "hover:bg-dropdown-item-hover-background focus-visible:bg-dropdown-item-hover-background",
+                  isSelected && "bg-dropdown-item-hover-background"
+                )}
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {getPriorityIcon(option.value)}
+                  <span className="truncate text-body-2-medium text-text-primary">
+                    {option.label}
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {isSelected && <RiCheckLine className="size-4 text-foreground-icon-primary" />}
+                  <span className="text-caption-1-regular text-text-tertiary tabular-nums">
+                    {option.number}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
-      <div className="flex flex-col p-0.5">
-        {PRIORITY_OPTIONS.map((option) => {
-          const isSelected = value === option.value;
-          return (
-            <div
-              key={option.value}
-              onClick={() => {
-                playUiSound("toggle");
-                onChange(option.value);
-                onClose();
-              }}
-              className={`flex items-center justify-between px-2.5 py-1.5 cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.06] rounded-md transition-colors m-0.5 select-none ${
-                isSelected ? "bg-black/[0.04] dark:bg-white/[0.04]" : ""
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                {getPriorityIcon(option.value)}
-                <span className="text-[13px] text-zinc-800 dark:text-[#d1d2d5]">
-                  {option.label}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {isSelected && (
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="text-zinc-900 dark:text-[#d1d2d5]"
-                  >
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                )}
-                <span className="font-mono text-[11px] text-zinc-400 dark:text-[#8a8f98]">
-                  {option.number}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    </PickerPortal>
   );
-
-  if (isMobile && typeof document !== "undefined") {
-    return createPortal(
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in-0 duration-150">
-        {content}
-      </div>,
-      document.body
-    );
-  }
-
-  return content;
 }

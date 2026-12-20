@@ -1,19 +1,32 @@
 const db = require("../config/database");
 const { handleError } = require("../utils/errorHandler");
-const { getIO } = require("../socket");
+const { getIO, safeGetIO } = require("../socket");
 const {
   generateProjectSlug,
   generateProjectIdentifier,
 } = require("../utils/slug");
+const {
+  isGuestRequest,
+  getGuestProjectPredicate,
+  canAccessProjectForRequest,
+} = require("../utils/permissions");
 
 exports.getAllProjects = async (req, res) => {
   try {
+    const guestFilter = isGuestRequest(req)
+      ? `AND ${getGuestProjectPredicate("p", "$2")}`
+      : "";
+    const params = isGuestRequest(req)
+      ? [req.workspace.id, req.user.id]
+      : [req.workspace.id];
+
     const { rows } = await db.query(
       `
       WITH ws_projects AS (
         SELECT p.*
         FROM projects p
         WHERE p.workspace_id = $1
+        ${guestFilter}
       ),
       task_counts AS (
         SELECT t.project_id, COUNT(*)::int as issue_count
@@ -48,6 +61,7 @@ exports.getAllProjects = async (req, res) => {
       SELECT 
         wp.*,
         row_to_json(u) as lead,
+        row_to_json(cu) as creator,
         COALESCE(ms.members, '[]'::json) as members,
         COALESCE(mls.milestones, '[]'::json) as milestones,
         COALESCE(tc.issue_count, 0) as issue_count,
@@ -55,13 +69,14 @@ exports.getAllProjects = async (req, res) => {
         COALESCE(dc.dependencies_count, 0) as blocked_tasks_count
       FROM ws_projects wp
       LEFT JOIN users u ON wp.lead_id = u.id
+      LEFT JOIN users cu ON wp.owner_id = cu.id
       LEFT JOIN task_counts tc ON wp.id = tc.project_id
       LEFT JOIN dependency_counts dc ON wp.id = dc.project_id
       LEFT JOIN member_stats ms ON wp.id = ms.project_id
       LEFT JOIN milestone_stats mls ON wp.id = mls.project_id
       ORDER BY wp.created_at DESC
     `,
-      [req.workspace.id],
+      params,
     );
 
     // Process JSON returns if null
@@ -85,12 +100,22 @@ exports.getAllProjects = async (req, res) => {
 exports.getProjectById = async (req, res) => {
   try {
     const { id } = req.params;
+    const access = await canAccessProjectForRequest(req, id);
+    if (!access.exists) {
+      return res.status(404).json({ error: "Project not found" });
+    }
+    if (!access.allowed) {
+      return res.status(403).json({
+        error: "Forbidden: Guests can only view assigned or shared projects",
+      });
+    }
     const isNumeric = /^\d+$/.test(id);
     const { rows } = await db.query(
       `
       SELECT 
         p.*,
         row_to_json(u) as lead,
+        row_to_json(cu) as creator,
         (
           SELECT json_agg(json_build_object('id', u2.id, 'name', u2.name, 'email', u2.email, 'avatar_url', u2.avatar_url, 'role', pm.role))
           FROM project_members pm
@@ -119,6 +144,7 @@ exports.getProjectById = async (req, res) => {
         ) as blocked_tasks_count
       FROM projects p
       LEFT JOIN users u ON p.lead_id = u.id
+      LEFT JOIN users cu ON p.owner_id = cu.id
       WHERE (p.id = $1 OR p.identifier = $2 OR p.slug = $2) AND p.workspace_id = $3
     `,
       [isNumeric ? parseInt(id, 10) : -1, id, req.workspace.id],
@@ -142,7 +168,75 @@ exports.getProjectById = async (req, res) => {
   }
 };
 
-const { projectSchema } = require("../validators");
+const { projectSchema, normalizeProjectStatus } = require("../validators");
+
+/**
+ * Inserts and broadcasts a project lead assignment notification when another user is assigned as lead.
+ */
+const notifyProjectLeadAssignment = async ({
+  workspaceId,
+  project,
+  leadId,
+  actor,
+  actorClerkId,
+  isUpdate = false,
+}) => {
+  if (!leadId || !project || !actor || Number(leadId) === Number(actor.id)) {
+    return null;
+  }
+
+  try {
+    const leadRes = await db.query(
+      "SELECT clerk_user_id FROM users WHERE id = $1",
+      [leadId],
+    );
+    const recipientClerkId = leadRes.rows[0]?.clerk_user_id;
+    if (!recipientClerkId) return null;
+
+    const actorName = actor.name || actor.email || "A teammate";
+    const title = isUpdate ? "Project Lead Assigned" : "Assigned as Project Lead";
+    const message = `${actorName} assigned you as the lead of project "${project.name}".`;
+
+    const { rows } = await db.query(
+      `INSERT INTO notifications
+       (workspace_id, user_id, actor_id, type, title, message, entity_type, entity_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING *`,
+      [
+        workspaceId,
+        recipientClerkId,
+        actorClerkId || actor.clerk_user_id || null,
+        "project_assigned",
+        title,
+        message,
+        "project",
+        project.id,
+      ],
+    );
+
+    const createdNotif = rows[0] || null;
+    if (createdNotif) {
+      safeGetIO()
+        ?.to(`workspace_${workspaceId}`)
+        .emit("NOTIFICATION_CREATED", {
+          ...createdNotif,
+          actor_name: actorName,
+          actor_avatar: actor.avatar_url || null,
+          project_name: project.name,
+          project_identifier: project.identifier || project.slug,
+          project_id: project.id,
+          project_status: project.status,
+          project_priority: project.priority,
+          project_health: project.health,
+          project_due_date: project.due_date,
+        });
+    }
+    return createdNotif;
+  } catch (notifErr) {
+    console.error("Error creating project lead notification:", notifErr);
+    return null;
+  }
+};
 
 exports.createProject = async (req, res) => {
   try {
@@ -193,7 +287,7 @@ exports.createProject = async (req, res) => {
           identifier,
           description,
           short_summary,
-          status || "Planning",
+          normalizeProjectStatus(status) || "Planned",
           health || "On Track",
           priority || "Medium",
           start_date || null,
@@ -236,7 +330,28 @@ exports.createProject = async (req, res) => {
         }
       }
 
+      if (newProject.owner_id) {
+        const { rows: creatorRows } = await client.query(
+          "SELECT row_to_json(cu) as creator FROM users cu WHERE cu.id = $1",
+          [newProject.owner_id],
+        );
+        newProject.creator = creatorRows[0]?.creator || null;
+      } else {
+        newProject.creator = null;
+      }
+
       await client.query("COMMIT");
+
+      if (lead_id) {
+        await notifyProjectLeadAssignment({
+          workspaceId: workspace_id,
+          project: newProject,
+          leadId: lead_id,
+          actor: req.user,
+          actorClerkId: req.auth?.userId || req.user?.clerk_user_id,
+          isUpdate: false,
+        });
+      }
 
       try {
         getIO()
@@ -290,10 +405,24 @@ exports.updateProject = async (req, res) => {
     try {
       await client.query("BEGIN");
 
+      const existingRes = await client.query(
+        "SELECT id, lead_id FROM projects WHERE id = $1 AND workspace_id = $2",
+        [id, req.workspace.id],
+      );
+      if (existingRes.rows.length === 0) {
+        try {
+          await client.query("ROLLBACK");
+        } catch (rbErr) {
+          console.error("Rollback error:", rbErr);
+        }
+        return res.status(404).json({ error: "Project not found" });
+      }
+      const existingLeadId = existingRes.rows[0].lead_id;
+
       // Extract lead_id
       let lead_id = undefined;
       if (lead !== undefined) {
-        lead_id = lead && lead.id ? lead.id : null;
+        lead_id = lead && lead.id ? lead.id : (lead && lead.assign_current ? req.user.id : null);
       }
 
       const { rows } = await client.query(
@@ -320,7 +449,7 @@ exports.updateProject = async (req, res) => {
           short_summary !== undefined,
           short_summary !== undefined ? short_summary : null,
           status !== undefined,
-          status || null,
+          status ? normalizeProjectStatus(status) : null,
           health !== undefined,
           health || null,
           priority !== undefined,
@@ -403,15 +532,31 @@ exports.updateProject = async (req, res) => {
 
       await client.query("COMMIT");
 
+      const updatedProject = rows[0];
+      if (
+        lead_id !== undefined &&
+        lead_id !== null &&
+        Number(lead_id) !== Number(existingLeadId)
+      ) {
+        await notifyProjectLeadAssignment({
+          workspaceId: req.workspace.id,
+          project: updatedProject,
+          leadId: lead_id,
+          actor: req.user,
+          actorClerkId: req.auth?.userId || req.user?.clerk_user_id,
+          isUpdate: true,
+        });
+      }
+
       try {
         getIO()
           .to(`workspace_${req.workspace.id}`)
-          .emit("PROJECT_UPDATED", rows[0]);
+          .emit("PROJECT_UPDATED", updatedProject);
       } catch (e) {
         console.error("Socket error emitting PROJECT_UPDATED:", e);
       }
 
-      res.json(rows[0]);
+      res.json(updatedProject);
     } catch (error) {
       try {
         await client.query("ROLLBACK");

@@ -871,12 +871,27 @@ export const SiteHeader = forwardRef(function SiteHeader(
               key="sheet"
               id={`${id}-sheet`}
               className={styles.sheet}
-              initial={reduced ? { opacity: 0 } : { height: 0 }}
-              animate={reduced ? { opacity: 1 } : { height: "auto" }}
-              exit={
-                reduced ? { opacity: 0 } : { height: 0, transition: SHRINK }
+              initial={
+                reduced
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: -8, clipPath: "inset(0 0 100% 0)" }
               }
-              transition={reduced ? { duration: 0 } : GROW}
+              animate={
+                reduced
+                  ? { opacity: 1 }
+                  : { opacity: 1, y: 0, clipPath: "inset(0 0 0% 0)" }
+              }
+              exit={
+                reduced
+                  ? { opacity: 0 }
+                  : {
+                      opacity: 0,
+                      y: -8,
+                      clipPath: "inset(0 0 100% 0)",
+                      transition: { duration: 0.35, ease: standard },
+                    }
+              }
+              transition={reduced ? { duration: 0 } : { duration: 0.4, ease: standard }}
             >
               <nav className={styles.sheetInner} aria-label={label}>
                 <ul className={styles.sheetList}>
@@ -930,25 +945,27 @@ export const SiteHeader = forwardRef(function SiteHeader(
                                   initial={
                                     reduced
                                       ? { opacity: 0 }
-                                      : { height: 0, opacity: 0 }
+                                      : { opacity: 0, y: -6, clipPath: "inset(0 0 100% 0)" }
                                   }
                                   animate={
                                     reduced
                                       ? { opacity: 1 }
-                                      : { height: "auto", opacity: 1 }
+                                      : { opacity: 1, y: 0, clipPath: "inset(0 0 0% 0)" }
                                   }
                                   exit={
                                     reduced
                                       ? { opacity: 0 }
-                                      : { height: 0, opacity: 0 }
+                                      : {
+                                          opacity: 0,
+                                          y: -6,
+                                          clipPath: "inset(0 0 100% 0)",
+                                          transition: { duration: 0.35, ease: standard },
+                                        }
                                   }
                                   transition={
                                     reduced
                                       ? { duration: 0 }
-                                      : {
-                                          height: motionTokens.spring.smooth,
-                                          opacity: { duration: 0.16 },
-                                        }
+                                      : { duration: 0.4, ease: standard }
                                   }
                                 >
                                   <ul>

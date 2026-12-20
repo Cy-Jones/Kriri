@@ -184,7 +184,7 @@ export function HeroLumen({
               initial={animateIn ? { rotateX: 22, scale: 0.94 } : false}
               animate={{ rotateX: 0, scale: 1 }}
               transition={{
-                duration: 1.5,
+                duration: 0.4,
                 ease: [...motionTokens.ease.enter],
                 delay: 0.36,
               }}

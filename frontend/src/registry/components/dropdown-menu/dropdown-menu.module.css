@@ -96,8 +96,8 @@
   box-shadow: var(--shadow-floating);
   transform-origin: var(--radix-dropdown-menu-content-transform-origin);
   transition:
-    opacity var(--duration-fast) var(--ease-enter),
-    transform var(--duration-spring) var(--ease-spring);
+    opacity var(--duration-fast) var(--ease-smooth-out),
+    transform var(--duration-fast) var(--ease-smooth-out);
 }
 .menu[data-side="top"] {
   --menu-y: 5px;
@@ -113,7 +113,7 @@
 @starting-style {
   .menu[data-state="open"] {
     opacity: 0;
-    transform: translate(var(--menu-x), var(--menu-y)) scale(0.97);
+    transform: translate(var(--menu-x), var(--menu-y)) scale(var(--scale-medium, 0.97));
   }
   .menu[data-state="open"] .item {
     opacity: 0;
@@ -124,11 +124,11 @@
 .menu[data-state="closed"] {
   opacity: 0;
   transform: translate(calc(var(--menu-x) * 0.5), calc(var(--menu-y) * 0.5))
-    scale(0.985);
+    scale(var(--scale-tiny, 0.99));
   transition:
-    opacity 130ms var(--ease-standard),
-    transform 130ms var(--ease-standard);
-  animation: menu-exit 130ms linear both;
+    opacity var(--duration-quick) var(--ease-smooth-out),
+    transform var(--duration-quick) var(--ease-smooth-out);
+  animation: menu-exit var(--duration-quick) var(--ease-linear) both;
   pointer-events: none;
 }
 .highlight {
@@ -140,7 +140,7 @@
   background: var(--surface-muted);
   opacity: 0;
   pointer-events: none;
-  transition: background-color var(--duration-fast) var(--ease-standard);
+  transition: background-color var(--duration-fast) var(--ease-smooth-out);
 }
 .highlight[data-tone="danger"] {
   background: color-mix(in oklch, var(--danger) 8%, var(--surface));
@@ -158,11 +158,11 @@
   cursor: pointer;
   outline: none;
   transition:
-    color var(--duration-fast) var(--ease-standard),
-    opacity var(--duration-standard) var(--ease-enter)
-      calc(min(var(--i, 0), 4) * 35ms),
-    transform var(--duration-standard) var(--ease-enter)
-      calc(min(var(--i, 0), 4) * 35ms);
+    color var(--duration-quick) var(--ease-smooth-out),
+    opacity var(--duration-fast) var(--ease-smooth-out)
+      calc(min(var(--i, 0), 4) * var(--duration-stagger)),
+    transform var(--duration-fast) var(--ease-smooth-out)
+      calc(min(var(--i, 0), 4) * var(--duration-stagger));
 }
 .icon {
   display: inline-flex;

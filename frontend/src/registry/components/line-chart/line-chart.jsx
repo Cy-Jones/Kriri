@@ -172,20 +172,43 @@ function useReducedMotionSafe() {
   return !!useReducedMotion() && hydrated;
 }
 
+function rowYAt(value, lo, hi, height) {
+  const span = hi - lo || 1;
+  return Math.round(TOP + (1 - (value - lo) / span) * (height - TOP)) + 0.5;
+}
+
 function useRowY(value, scale, height) {
-  return useTransform(() => {
-    const span = scale.max.get() - scale.min.get() || 1;
-    return (
-      Math.round(
-        TOP + (1 - (value - scale.min.get()) / span) * (height - TOP),
-      ) + 0.5
-    );
+  return useTransform([scale.min, scale.max], ([lo, hi]) =>
+    rowYAt(value, lo, hi, height),
+  );
+}
+
+function useRowOpacity(value, scale, height) {
+  return useTransform([scale.min, scale.max], ([lo, hi]) => {
+    const ry = rowYAt(value, lo, hi, height);
+    return ry >= -2 && ry <= height + 2 ? 1 : 0;
   });
 }
 
-/** A gridline rides the scale, so a taller range slides it down while new rows fade in above. */
-function Gridline({ value, scale, height }) {
+/** A gridline tracks the chart scale directly when static, or stays clipped within bounds during transitions. */
+function Gridline({ value, scale, height, steadyScale, reduced }) {
   const y = useRowY(value, scale, height);
+  const opacity = useRowOpacity(value, scale, height);
+  const directY = rowYAt(value, steadyScale.min, steadyScale.max, height);
+  if (directY < -2 || directY > height + 2) return null;
+
+  if (reduced) {
+    return (
+      <line
+        className={styles.grid}
+        x1={0}
+        x2="100%"
+        y1={directY}
+        y2={directY}
+      />
+    );
+  }
+
   return (
     <motion.line
       className={styles.grid}
@@ -193,23 +216,33 @@ function Gridline({ value, scale, height }) {
       x2="100%"
       y1={y}
       y2={y}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0, transition: fadeFast }}
+      style={{ opacity }}
       transition={{ duration: duration.standard, ease: [...ease.standard] }}
     />
   );
 }
 
-function TickLabel({ value, scale, height, format }) {
+function TickLabel({ value, scale, height, format, steadyScale, reduced }) {
   const y = useRowY(value, scale, height);
+  const opacity = useRowOpacity(value, scale, height);
+  const directY = rowYAt(value, steadyScale.min, steadyScale.max, height);
+  if (directY < -2 || directY > height + 2) return null;
+
+  if (reduced) {
+    return (
+      <span
+        className={styles.tick}
+        style={{ transform: `translateY(${directY}px)` }}
+      >
+        <span className={styles.tickText}>{format(value)}</span>
+      </span>
+    );
+  }
+
   return (
     <motion.span
       className={styles.tick}
-      style={{ y }}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0, transition: fadeFast }}
+      style={{ y, opacity }}
       transition={{ duration: duration.standard, ease: [...ease.standard] }}
     >
       <span className={styles.tickText}>{format(value)}</span>
@@ -343,8 +376,9 @@ export function LineChart({
   const paint = useCallback(() => {
     const w = width.current;
     if (!w) return;
-    const lo = scale.min.get(),
-      span = scale.max.get() - lo || 1;
+    const lo = reduced ? steady.min : scale.min.get(),
+      hi = reduced ? steady.max : scale.max.get(),
+      span = hi - lo || 1;
     const toY = (value) => TOP + (1 - (value - lo) / span) * (height - TOP);
     const at = cursor.get();
     const dotYs = [];
@@ -383,7 +417,7 @@ export function LineChart({
       ? dotYs.reduce((sum, value) => sum + value, 0) / dotYs.length
       : height / 2;
     tipTargetY.set(clamp(middle - th / 2, 0, Math.max(0, height - th)));
-  }, [cursor, drawn, height, scale.max, scale.min, tipTargetX, tipTargetY]);
+  }, [cursor, drawn, height, reduced, scale.max, scale.min, steady.max, steady.min, tipTargetX, tipTargetY]);
   useMotionValueEvent(cursor, "change", paint);
   useMotionValueEvent(drawn, "change", paint);
   useMotionValueEvent(scale.min, "change", paint);
@@ -489,7 +523,7 @@ export function LineChart({
     paint();
   }, [hiddenKey, paint, reduced]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (reduced) {
       scale.min.jump(steady.min);
       scale.max.jump(steady.max);
@@ -691,16 +725,16 @@ export function LineChart({
                 />
               </clipPath>
             </defs>
-            <AnimatePresence initial={false}>
-              {steady.ticks.slice(1).map((value) => (
-                <Gridline
-                  key={value}
-                  value={value}
-                  scale={scale}
-                  height={height}
-                />
-              ))}
-            </AnimatePresence>
+            {steady.ticks.slice(1).map((value) => (
+              <Gridline
+                key={value}
+                value={value}
+                scale={scale}
+                steadyScale={steady}
+                height={height}
+                reduced={reduced}
+              />
+            ))}
             <line
               className={styles.baseline}
               x1={0}
@@ -809,17 +843,17 @@ export function LineChart({
           </AnimatePresence>
         </div>
         <div className={styles.gutter} aria-hidden="true">
-          <AnimatePresence initial={false}>
-            {steady.ticks.map((value) => (
-              <TickLabel
-                key={value}
-                value={value}
-                scale={scale}
-                height={height}
-                format={formatTick}
-              />
-            ))}
-          </AnimatePresence>
+          {steady.ticks.map((value) => (
+            <TickLabel
+              key={value}
+              value={value}
+              scale={scale}
+              steadyScale={steady}
+              height={height}
+              format={formatTick}
+              reduced={reduced}
+            />
+          ))}
         </div>
         <div className={styles.axis} aria-hidden="true">
           <AnimatePresence initial={false}>

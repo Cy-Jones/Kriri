@@ -1,17 +1,60 @@
-import { useState, useEffect, useCallback } from "react";
-import { Search, Plus, MoreHorizontal, X, Menu } from "lucide-react";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
+import { Menu } from "lucide-react";
 import {
-  useUser,
-  useOrganization,
-  useClerk,
-} from "@clerk/react";
-import { api } from "../lib/api";
+  RiAddLine,
+  RiAlertLine,
+  RiDeleteBinLine,
+  RiGroupFill,
+  RiRadioButtonLine,
+  RiSearchLine,
+  RiTaskLine,
+  RiCloseLine,
+} from "@remixicon/react";
+import { useUser, useOrganization } from "@clerk/react";
+import { api, clearApiCache } from "../lib/api";
 import { useSocket } from "../contexts/useSocket";
+import { getAvatarColor } from "../lib/avatarUtils";
 import ConfirmModal from "../components/ConfirmModal";
+import TaskDetailsModal from "../components/TaskDetailsModal";
 import { TeamSkeleton } from "../components/skeletons/PageSkeletons";
 import TeamWorkloadCard from "../components/ai/TeamWorkloadCard";
+import MemberDetailDrawer from "../components/team/MemberDetailDrawer";
 import { useDeferredSkeleton } from "../hooks/useDeferredSkeleton";
 import RoleDropdown from "../components/RoleDropdown";
+import RoleAccessNotice from "../components/RoleAccessNotice";
+import { useWorkspaceRole } from "../hooks/useWorkspaceRole";
+import { StatCards } from "@/components/application/dashboard/stat-cards";
+import { Chip } from "@/components/base/badges/chip";
+import { Button } from "@/components/base/buttons/button";
+import { Pagination } from "@/components/base/pagination/pagination";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@/components/base/segmented-control/segmented-control";
+import { cx } from "@/utils/cx";
+
+const MEMBERS_PER_PAGE = 8;
+
+const ROLE_CHIP_COLOR = {
+  Owner: "purple",
+  Admin: "blue",
+  "Project Manager": "cyan",
+  "Team Lead": "orange",
+  Member: "neutral",
+  Viewer: "soft",
+  Guest: "yellow",
+};
+
+const ROLE_FILTER_OPTIONS = [
+  "Owner",
+  "Admin",
+  "Project Manager",
+  "Team Lead",
+  "Member",
+  "Viewer",
+  "Guest",
+];
 
 function formatLastSeen(dateStr) {
   if (!dateStr) return "Never";
@@ -30,10 +73,11 @@ function formatLastSeen(dateStr) {
 }
 
 export default function Team() {
+  const navigate = useNavigate();
   const { user } = useUser();
   const { organization } = useOrganization();
-  const { openOrganizationProfile } = useClerk();
   const socket = useSocket();
+
   const [members, setMembers] = useState(() => {
     if (!organization?.id) {
       if (user) {
@@ -63,28 +107,57 @@ export default function Team() {
     }
     return [];
   });
+
   const [loading, setLoading] = useState(() => members.length === 0);
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
-  const [activeActionMenu, setActiveActionMenu] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [page, setPage] = useState(0);
+
+  const [isInviteOpen, setIsInviteOpen] = useState(false);
+  const [inviteEmails, setInviteEmails] = useState("");
+  const [inviteRole, setInviteRole] = useState("org:member");
+  const [inviteSending, setInviteSending] = useState(false);
+  const [inviteFeedback, setInviteFeedback] = useState(null);
+
+  const [workloadData, setWorkloadData] = useState(null);
+  const [tasks, setTasks] = useState(() => api.getCached("/tasks") || []);
+  const [projects, setProjects] = useState(() => api.getCached("/projects") || []);
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [selectedTaskId, setSelectedTaskId] = useState(null);
 
   const [confirmModal, setConfirmModal] = useState({
     isOpen: false,
     memberId: null,
   });
 
+  const {
+    role: activeWorkspaceRole,
+    isGuest,
+    isViewer,
+    canViewTeam,
+    canManageTeam,
+    refreshRole,
+  } = useWorkspaceRole();
+
   const currentUserEmail = user?.primaryEmailAddress?.emailAddress;
-  const currentUserRole = members.find(
-    (m) => m.email === currentUserEmail,
-  )?.role;
+  const currentUserRole =
+    activeWorkspaceRole ||
+    members.find((m) => m.email === currentUserEmail)?.role;
   const canManageRoles =
-    currentUserRole === "Admin" || currentUserRole === "Owner" || !organization;
+    canManageTeam ||
+    currentUserRole === "Admin" ||
+    currentUserRole === "Owner" ||
+    !organization;
 
   const fetchMembers = useCallback(async () => {
+    if (!canViewTeam && organization?.id) {
+      setLoading(false);
+      return;
+    }
+
     if (!organization) {
-      // If it's a personal account, there is no team, just the user
       setMembers([
         {
           id: user?.id || "personal",
@@ -109,7 +182,10 @@ export default function Team() {
       api.setCached(`/workspaces/${organization.id}/members`, data);
       if (typeof window !== "undefined") {
         try {
-          localStorage.setItem(`kriri:cache:members:${organization.id}`, JSON.stringify(data));
+          localStorage.setItem(
+            `kriri:cache:members:${organization.id}`,
+            JSON.stringify(data),
+          );
         } catch {}
       }
     } catch (err) {
@@ -120,9 +196,28 @@ export default function Team() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [organization?.id, user?.id]);
 
+  const fetchTeamHubData = useCallback(async () => {
+    if (!canViewTeam && organization?.id) return;
+    try {
+      const [wlRes, tasksRes, projectsRes] = await Promise.all([
+        api.get("/ai/workload").catch(() => null),
+        api.get("/tasks").catch(() => null),
+        api.get("/projects").catch(() => null),
+      ]);
+      if (wlRes) setWorkloadData(wlRes);
+      if (Array.isArray(tasksRes)) setTasks(tasksRes);
+      else if (Array.isArray(tasksRes?.tasks)) setTasks(tasksRes.tasks);
+      if (Array.isArray(projectsRes)) setProjects(projectsRes);
+      else if (Array.isArray(projectsRes?.projects)) setProjects(projectsRes.projects);
+    } catch {
+      // Non-fatal auxiliary hub telemetry
+    }
+  }, [canViewTeam, organization?.id]);
+
   useEffect(() => {
     fetchMembers();
-  }, [fetchMembers]);
+    fetchTeamHubData();
+  }, [fetchMembers, fetchTeamHubData]);
 
   // Real-time member presence listener
   useEffect(() => {
@@ -151,94 +246,248 @@ export default function Team() {
     };
   }, [socket]);
 
+  const handleSendInvitations = async () => {
+    const parsed = inviteEmails
+      .split(/[\s,;]+/)
+      .map((e) => e.trim())
+      .filter(Boolean);
+    const unique = [...new Set(parsed)];
+    if (!unique.length) {
+      setInviteFeedback({ type: "error", text: "Enter at least one email address." });
+      return;
+    }
+    const invalid = unique.filter((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+    if (invalid.length > 0) {
+      setInviteFeedback({
+        type: "error",
+        text: `Invalid email: ${invalid[0]}`,
+      });
+      return;
+    }
+    if (!organization) return;
+
+    setInviteSending(true);
+    setInviteFeedback(null);
+    try {
+      if (typeof organization.inviteMembers === "function") {
+        await organization.inviteMembers({
+          emailAddresses: unique,
+          role: inviteRole,
+        });
+      } else {
+        await Promise.all(
+          unique.map((emailAddress) =>
+            organization.inviteMember({ emailAddress, role: inviteRole }),
+          ),
+        );
+      }
+      setInviteEmails("");
+      setInviteFeedback({
+        type: "success",
+        text: `Sent ${unique.length} ${unique.length === 1 ? "invitation" : "invitations"}.`,
+      });
+      clearApiCache("/workspaces/");
+      fetchMembers();
+      setTimeout(() => {
+        setIsInviteOpen(false);
+        setInviteFeedback(null);
+      }, 1200);
+    } catch (err) {
+      setInviteFeedback({
+        type: "error",
+        text: err?.errors?.[0]?.longMessage || err?.message || "Failed to send invitations.",
+      });
+    } finally {
+      setInviteSending(false);
+    }
+  };
+
   const updateRole = async (userId, newRole) => {
     setActionError(null);
     try {
       await api.put(`/workspaces/${organization.id}/members/${userId}/role`, {
         role: newRole,
       });
-      fetchMembers();
+      clearApiCache("/workspaces/");
+      await fetchMembers();
+      refreshRole?.();
+      setSelectedMember((prev) =>
+        prev && String(prev.id) === String(userId) ? { ...prev, role: newRole } : prev,
+      );
     } catch (err) {
       setActionError("Failed to update role: " + err.message);
     }
   };
 
-  const removeMember = async (userId) => {
-    setActionError(null);
+  const removeMember = (userId) => {
     setConfirmModal({ isOpen: true, memberId: userId });
   };
 
-  const confirmRemoveMember = async () => {
+  const executeRemoveMember = async () => {
     const userId = confirmModal.memberId;
-    setConfirmModal({ isOpen: false, memberId: null });
     if (!userId) return;
+    setConfirmModal({ isOpen: false, memberId: null });
+    setActionError(null);
     try {
       await api.delete(`/workspaces/${organization.id}/members/${userId}`);
-      setActiveActionMenu(null);
+      clearApiCache("/workspaces/");
+      if (selectedMember && String(selectedMember.id) === String(userId)) {
+        setSelectedMember(null);
+      }
       fetchMembers();
     } catch (err) {
       setActionError("Failed to remove member: " + err.message);
     }
   };
 
-  // Close menu when clicking outside
-  useEffect(() => {
-    const handleClickOutside = () => setActiveActionMenu(null);
-    document.addEventListener("click", handleClickOutside);
-    return () => document.removeEventListener("click", handleClickOutside);
-  }, []);
+  const workloadByKey = useMemo(() => {
+    const map = new Map();
+    const list = workloadData?.members || [];
+    list.forEach((m) => {
+      if (m.userId !== undefined && m.userId !== null) map.set(String(m.userId), m);
+      if (m.email) map.set(String(m.email).toLowerCase(), m);
+    });
+    return map;
+  }, [workloadData]);
 
-  const getInitial = (name, email) => {
-    if (name) return name[0].toUpperCase();
-    if (email) return email[0].toUpperCase();
-    return "U";
-  };
-
-  const getAvatarColor = (name, email) => {
-    const str = name || email || "U";
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      hash = str.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    const colors = [
-      "bg-[#E91E63]",
-      "bg-[#9C27B0]",
-      "bg-[#673AB7]",
-      "bg-[#3F51B5]",
-      "bg-[#009688]",
-      "bg-[#4CAF50]",
-      "bg-[#FF9800]",
-      "bg-[#795548]",
-      "bg-[#607D8B]",
-      "bg-[#F44336]",
-    ];
-    return colors[Math.abs(hash) % colors.length];
-  };
-
-  const ASSIGNABLE_ROLES = [
-    "Admin",
-    "Project Manager",
-    "Team Lead",
-    "Member",
-    "Viewer",
-    "Guest",
-  ];
-
-  const filteredMembers = members.filter(
-    (m) =>
-      (m.name || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (m.email || "").toLowerCase().includes(searchQuery.toLowerCase()),
+  const getMemberWorkload = useCallback(
+    (member) => {
+      if (!member) return null;
+      return (
+        workloadByKey.get(String(member.id)) ||
+        (member.email ? workloadByKey.get(String(member.email).toLowerCase()) : null) ||
+        null
+      );
+    },
+    [workloadByKey],
   );
 
-  const formatWorkspaceName = (name, isMobile = false) => {
-    if (!name) return "Personal Workspace";
-    if (isMobile) {
-      // Abbreviate "Development" to "Dev" so header fits with Invite button on mobile
-      const shortened = name.replace(/Development/gi, "Dev");
-      return `${shortened} Workspace`;
-    }
-    return `${name} Workspace`;
-  };
+  const isMemberSelf = useCallback(
+    (m) =>
+      Boolean(m) &&
+      ((m.email && currentUserEmail && m.email.toLowerCase() === currentUserEmail.toLowerCase()) ||
+        (m.clerk_user_id && user?.id && m.clerk_user_id === user.id)),
+    [currentUserEmail, user?.id],
+  );
+
+  // KPI calculations
+  const totalMembers = members.length;
+  const onlineCount = useMemo(
+    () => members.filter((m) => Boolean(m.is_online) || isMemberSelf(m)).length,
+    [members, isMemberSelf],
+  );
+  const offlineCount = Math.max(0, totalMembers - onlineCount);
+  const onlinePct =
+    totalMembers > 0 ? Math.round((onlineCount / totalMembers) * 100) : 0;
+  const adminOwnerCount = useMemo(
+    () => members.filter((m) => m.role === "Owner" || m.role === "Admin").length,
+    [members],
+  );
+  const uniqueRoleCount = useMemo(
+    () => new Set(members.map((m) => m.role || "Member")).size,
+    [members],
+  );
+
+  const wlMembers = workloadData?.members || [];
+  const totalActiveTasks =
+    workloadData?.summary?.totalActiveTasks ??
+    wlMembers.reduce((sum, m) => sum + (m.activeTasks || 0), 0);
+  const totalOverdueTasks =
+    workloadData?.summary?.totalOverdueTasks ??
+    wlMembers.reduce((sum, m) => sum + (m.overdueTasks || 0), 0);
+  const totalCompletedTasks = wlMembers.reduce(
+    (sum, m) => sum + (m.completedTasks || 0),
+    0,
+  );
+  const overloadedCount = wlMembers.filter(
+    (m) => m.capacityStatus === "Overloaded",
+  ).length;
+  const avgTasksPerMember =
+    totalMembers > 0 ? Math.round((totalActiveTasks / totalMembers) * 10) / 10 : 0;
+
+  const taskCompletionRate =
+    totalActiveTasks + totalCompletedTasks > 0
+      ? Math.round((totalCompletedTasks / (totalActiveTasks + totalCompletedTasks)) * 100)
+      : 0;
+
+  const teamStats = [
+    {
+      icon: RiGroupFill,
+      label: "Total members",
+      value: totalMembers.toLocaleString("en-US"),
+      tone: "blue",
+      hint: "All active members in this workspace",
+      caption: `${adminOwnerCount} ${adminOwnerCount === 1 ? "admin/owner" : "admins/owners"}`,
+      delta: `${uniqueRoleCount} ${uniqueRoleCount === 1 ? "role" : "roles"}`,
+      deltaColor: "lime",
+    },
+    {
+      icon: RiRadioButtonLine,
+      label: "Online now",
+      value: onlineCount.toLocaleString("en-US"),
+      tone: "emerald",
+      hint: "Members currently connected to this workspace",
+      caption: `${offlineCount} offline`,
+      delta: `${onlinePct}% active`,
+      deltaColor: onlineCount > 0 ? "lime" : "neutral",
+    },
+    {
+      icon: RiTaskLine,
+      label: "Active tasks assigned",
+      value: totalActiveTasks.toLocaleString("en-US"),
+      tone: "orange",
+      hint: "Open tasks currently assigned across team members",
+      caption: `${totalCompletedTasks} completed`,
+      delta: `${taskCompletionRate}% done`,
+      deltaColor: taskCompletionRate >= 25 ? "lime" : "neutral",
+    },
+    {
+      icon: RiAlertLine,
+      label: "Overloaded / overdue",
+      value: totalOverdueTasks.toLocaleString("en-US"),
+      tone: totalOverdueTasks > 0 || overloadedCount > 0 ? "rose" : "emerald",
+      hint: "Overdue assigned tasks and overloaded team members",
+      caption: `${overloadedCount} overloaded`,
+      delta: `${totalOverdueTasks} overdue`,
+      deltaColor: totalOverdueTasks > 0 ? "rose" : "lime",
+      trend: totalOverdueTasks > 0 ? "up" : "down",
+    },
+  ];
+
+  // Role filter chips (only show roles that exist in the workspace)
+  const roleCounts = useMemo(() => {
+    const counts = {};
+    members.forEach((m) => {
+      const r = m.role || "Member";
+      counts[r] = (counts[r] || 0) + 1;
+    });
+    return counts;
+  }, [members]);
+
+  const presentRoles = useMemo(
+    () => ROLE_FILTER_OPTIONS.filter((r) => (roleCounts[r] || 0) > 0),
+    [roleCounts],
+  );
+
+  const filteredMembers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return members.filter((m) => {
+      if (roleFilter !== "all" && (m.role || "Member") !== roleFilter) return false;
+      if (!q) return true;
+      return (
+        (m.name || "").toLowerCase().includes(q) ||
+        (m.email || "").toLowerCase().includes(q) ||
+        (m.role || "").toLowerCase().includes(q)
+      );
+    });
+  }, [members, searchQuery, roleFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredMembers.length / MEMBERS_PER_PAGE));
+  const safePage = Math.min(page, totalPages - 1);
+  const visibleMembers = filteredMembers.slice(
+    safePage * MEMBERS_PER_PAGE,
+    (safePage + 1) * MEMBERS_PER_PAGE,
+  );
 
   const showSkeleton = useDeferredSkeleton(loading && members.length === 0, 180);
 
@@ -246,425 +495,457 @@ export default function Team() {
     return <TeamSkeleton />;
   }
 
-  return (
-    <div className="w-full flex flex-col min-h-full md:h-full relative">
-      {/* Top Header Row with Title and Invite Member button */}
-      <div className="flex items-center justify-between gap-2 sm:gap-3 min-h-[38px] mb-2 sm:mb-2.5">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent("open-mobile-nav"))}
-            className="md:hidden p-1.5 -ml-1 text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white rounded-md hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors shrink-0"
-            aria-label="Open menu"
-          >
-            <Menu size={18} strokeWidth={1.75} />
-          </button>
-          <h1 className="text-[13.5px] sm:text-base font-semibold tracking-tight text-zinc-900 dark:text-white truncate">
-            <span className="sm:hidden">
-              {formatWorkspaceName(organization?.name, true)}
-            </span>
-            <span className="hidden sm:inline">
-              {formatWorkspaceName(organization?.name, false)}
-            </span>
-          </h1>
-        </div>
+  if (organization && !canViewTeam) {
+    return (
+      <RoleAccessNotice
+        role={currentUserRole}
+        variant="restricted"
+        featureName="Team Directory & Member Management"
+      />
+    );
+  }
 
-        {canManageRoles && (
-          <button
-            onClick={() => {
-              if (typeof openOrganizationProfile === "function") {
-                openOrganizationProfile();
-              }
-            }}
-            disabled={!organization} // Cannot invite to personal workspace
-            className={`h-[26px] sm:h-[28px] px-3 rounded-full text-[11px] sm:text-[12px] font-medium transition-all duration-300 flex items-center gap-1.5 shrink-0 active:scale-[0.98] ${
-              organization
-                ? "kriri-primary-btn shadow-sm"
-                : "bg-black/5 dark:bg-white/10 text-zinc-400 dark:text-white/50 cursor-not-allowed"
-            }`}
-            title={
-              !organization
-                ? "Switch to a team workspace to invite members"
-                : ""
-            }
-          >
-            <Plus size={13} strokeWidth={2.2} />
-            <span>Invite Member</span>
-          </button>
-        )}
+  if (error) {
+    return (
+      <div className="w-full p-8 text-center text-body-medium text-rose-500">
+        {error}
       </div>
+    );
+  }
 
-      {/* Underneath: Tag (members count & tagline) on left, Search icon on right */}
-      <div className="flex items-center justify-between gap-2 mb-4 sm:mb-5 min-h-[30px]">
-        {isSearchOpen ? (
-          <div className="sm:hidden flex items-center gap-2 w-full animate-in fade-in duration-150">
-            <div className="relative flex-1">
-              <Search
-                size={14}
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-text-muted"
-              />
-              <input
-                type="text"
-                autoFocus
-                placeholder="Filter by name or email..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-white dark:bg-[#1b1c1e] border border-black/10 dark:border-[#333538] focus:border-zinc-900 dark:focus:border-[#5e6ad2] rounded-md pl-8 pr-7 py-1 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-text-muted focus:outline-none transition-colors"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-text-muted hover:text-zinc-900 dark:hover:text-white"
-                >
-                  <X size={12} />
-                </button>
-              )}
-            </div>
+  return (
+    <div className="flex min-h-full w-full flex-col">
+      <div className="flex w-full flex-col gap-5 pb-24 md:pb-12">
+        {/* Clean BoardUI Header (no Role Guide) */}
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
             <button
               type="button"
-              onClick={() => {
-                setIsSearchOpen(false);
-                setSearchQuery("");
-              }}
-              className="text-[11.5px] text-zinc-500 dark:text-text-muted hover:text-zinc-900 dark:hover:text-white shrink-0 px-1 py-1"
+              onClick={() => window.dispatchEvent(new CustomEvent("open-mobile-nav"))}
+              className="-ml-1 mt-0.5 shrink-0 cursor-pointer rounded-md p-1.5 text-foreground-icon-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary md:hidden sm:mt-0"
+              aria-label="Open menu"
             >
-              Cancel
+              <Menu size={18} strokeWidth={1.75} />
             </button>
-          </div>
-        ) : (
-          <>
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="px-2 py-0.5 rounded-full bg-surface-hover border border-border text-[11px] text-text-secondary font-medium shrink-0">
-                {members.length} {members.length === 1 ? "member" : "members"}
-              </span>
-              <p className="text-[12px] sm:text-[13px] text-text-muted truncate">
-                Manage your workspace members and their roles.
+            <div className="min-w-0">
+              <h1 className="truncate text-[22px] font-semibold leading-tight tracking-[-0.02em] text-text-primary sm:text-[24px]">
+                Team
+              </h1>
+              <p className="mt-0.5 truncate text-[13.5px] text-text-secondary tabular-nums sm:text-[14px]">
+                {totalMembers} {totalMembers === 1 ? "member" : "members"} · {onlineCount} online
+                {organization?.name ? ` · ${organization.name}` : ""}
               </p>
             </div>
+          </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {/* Desktop Search Input */}
-              <div className="hidden sm:block relative">
-                <Search
-                  size={14}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
-                />
+          {canManageRoles && organization && (
+            <div className="relative shrink-0">
+              <Button
+                variant="primary"
+                size="small"
+                leadingIcon={RiAddLine}
+                className="!rounded-full px-3.5"
+                onClick={() => {
+                  setIsInviteOpen((prev) => !prev);
+                  setInviteFeedback(null);
+                }}
+              >
+                Invite Member
+              </Button>
+
+              {isInviteOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setIsInviteOpen(false)}
+                  />
+                  <div
+                    role="dialog"
+                    aria-label="Invite new members"
+                    className="absolute right-0 top-[calc(100%+10px)] z-50 w-[400px] max-w-[calc(100vw-32px)] rounded-2xl border border-border-button-default bg-background-primary-default p-4 shadow-2xl"
+                  >
+                    <h2 className="text-body-medium font-semibold text-text-primary">
+                      Invite new members
+                    </h2>
+                    <p className="mt-1 text-caption-1-regular text-text-secondary">
+                      Enter or paste one or more email addresses, separated by spaces or commas.
+                    </p>
+
+                    <textarea
+                      value={inviteEmails}
+                      onChange={(e) => {
+                        setInviteEmails(e.target.value);
+                        if (inviteFeedback) setInviteFeedback(null);
+                      }}
+                      placeholder="name@company.com, teammate@company.com"
+                      rows={3}
+                      autoFocus
+                      className="mt-3 w-full resize-none rounded-xl border border-border-button-default bg-background-inner-default px-3 py-2.5 text-body-2-regular text-text-primary placeholder:text-text-tertiary focus:border-border-focus-ring focus:outline-none"
+                    />
+
+                    {inviteFeedback && (
+                      <p
+                        className={cx(
+                          "mt-2 text-caption-1-medium",
+                          inviteFeedback.type === "error"
+                            ? "text-rose-500"
+                            : "text-emerald-500",
+                        )}
+                      >
+                        {inviteFeedback.text}
+                      </p>
+                    )}
+
+                    <div className="mt-3.5 flex items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-1.5 rounded-full border border-border-button-default bg-background-primary-default px-3 py-1 text-caption-1-medium text-text-secondary">
+                        <span>Role:</span>
+                        <select
+                          value={inviteRole}
+                          onChange={(e) => setInviteRole(e.target.value)}
+                          aria-label="Invitation role"
+                          style={{ outline: "none", boxShadow: "none" }}
+                          className="cursor-pointer border-0 bg-transparent font-medium text-text-primary outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                        >
+                          <option value="org:member">Member</option>
+                          <option value="org:admin">Admin</option>
+                        </select>
+                      </label>
+
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          onClick={() => {
+                            setIsInviteOpen(false);
+                            setInviteFeedback(null);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="small"
+                          disabled={inviteSending || !inviteEmails.trim()}
+                          onClick={handleSendInvitations}
+                          className="!rounded-full px-3.5"
+                        >
+                          {inviteSending ? "Sending…" : "Send invitations"}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </header>
+
+        {(isGuest || isViewer) && (
+          <RoleAccessNotice role={currentUserRole} variant="banner" />
+        )}
+
+        {actionError && (
+          <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-2.5 text-body-2-medium text-rose-500">
+            {actionError}
+          </div>
+        )}
+
+        {/* Row 1: BoardUI Footer StatCards */}
+        <StatCards variant="footer" stats={teamStats} />
+
+        {/* Row 2: Members Directory */}
+        <section className="flex min-w-0 flex-col gap-2 rounded-2xl bg-background-secondary-default p-2">
+          {/* Directory Toolbar */}
+          <div className="flex flex-col gap-2.5 px-2 pt-2 pb-1 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <p className="text-body-medium text-text-secondary">
+                Members directory
+              </p>
+              <Chip variant="caption" color="neutral" className="tabular-nums">
+                {filteredMembers.length}
+              </Chip>
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              {/* Inline search */}
+              <div className="relative flex items-center">
+                <RiSearchLine className="pointer-events-none absolute left-2.5 size-4 text-foreground-icon-tertiary" />
                 <input
                   type="text"
-                  placeholder="Filter by name or email..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-[200px] bg-surface-elevated border border-border rounded-md pl-9 pr-3 py-1 text-xs text-foreground placeholder:text-text-muted focus:outline-none focus:border-border-strong transition-colors"
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setPage(0);
+                  }}
+                  placeholder="Search members..."
+                  aria-label="Search members"
+                  className="h-8 w-full rounded-lg border border-border-button-default bg-background-inner-default pr-8 pl-8 text-body-2-medium text-text-primary placeholder:text-text-tertiary focus:border-border-focus-ring focus:outline-none sm:w-[220px]"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setPage(0);
+                    }}
+                    aria-label="Clear search"
+                    className="absolute right-2 cursor-pointer text-foreground-icon-tertiary hover:text-text-primary"
+                  >
+                    <RiCloseLine className="size-3.5" />
+                  </button>
+                )}
               </div>
 
-              {/* Mobile Search Icon Button */}
-              <button
-                type="button"
-                onClick={() => setIsSearchOpen(true)}
-                className={`sm:hidden h-[26px] w-[26px] flex items-center justify-center rounded-md border border-border transition-colors ${
-                  searchQuery
-                    ? "bg-surface-active text-foreground border-border-strong"
-                    : "bg-surface-hover text-text-muted hover:text-foreground"
-                }`}
-                aria-label="Search members"
-                title="Search members"
-              >
-                <Search size={14} />
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-
-      {actionError && (
-        <div className="mb-6 p-3 rounded-md bg-danger/10 border border-danger/20 text-danger text-[13px] flex items-center gap-2">
-          <span>{actionError}</span>
-          <button
-            onClick={() => setActionError(null)}
-            className="ml-auto hover:text-zinc-900 dark:hover:text-white"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
-      <div className="flex flex-col border border-border rounded-2xl bg-surface overflow-x-auto sm:overflow-visible shadow-xs mb-6">
-        {error ? (
-          <div className="p-8 text-center text-danger text-[13px]">{error}</div>
-        ) : members.length === 0 ? (
-          <div className="p-8 text-center text-zinc-400 dark:text-text-muted text-[13px]">
-            No members found
-          </div>
-        ) : (
-          <>
-            {/* Mobile Card List (< sm) */}
-            <div className="sm:hidden flex flex-col divide-y divide-border-subtle">
-              {filteredMembers.map((member) => (
-                <div key={member.id} className="p-3.5 flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div
-                        className={`w-7 h-7 rounded-full ${member.avatar_url ? "bg-black/5 dark:bg-white/10" : getAvatarColor(member.name, member.email)} flex items-center justify-center text-[11px] font-medium text-white overflow-hidden shrink-0`}
+              {/* Role filter chips */}
+              {presentRoles.length > 1 && (
+                <div className="overflow-x-auto scrollbar-hide">
+                  <SegmentedControl
+                    aria-label="Filter members by role"
+                    selectedKeys={[roleFilter]}
+                    onSelectionChange={(keys) => {
+                      const next = Array.from(keys)[0];
+                      if (next) {
+                        setRoleFilter(String(next));
+                        setPage(0);
+                      }
+                    }}
+                  >
+                    <SegmentedControlItem id="all" className="px-2.5 text-caption-1-medium">
+                      All ({totalMembers})
+                    </SegmentedControlItem>
+                    {presentRoles.map((role) => (
+                      <SegmentedControlItem
+                        key={role}
+                        id={role}
+                        className="px-2.5 text-caption-1-medium"
                       >
-                        {member.avatar_url ? (
-                          <img
-                            src={member.avatar_url}
-                            alt={member.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          getInitial(member.name, member.email)
-                        )}
-                      </div>
-                      <div className="flex flex-col min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[13px] font-medium text-foreground truncate">
-                            {member.name || member.email}
-                          </span>
-                          {member.email === currentUserEmail && (
-                            <span className="text-[10px] text-text-muted bg-surface-hover border border-border px-1.5 py-0.5 rounded-md shrink-0">
-                              You
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[12px] text-text-muted truncate">
-                          {member.email}
-                        </span>
-                      </div>
-                    </div>
-
-                    {canManageRoles &&
-                    member.role !== "Owner" &&
-                    member.email !== currentUserEmail && (
-                      <div className="relative shrink-0">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveActionMenu(
-                              activeActionMenu === member.id ? null : member.id,
-                            );
-                          }}
-                          className="w-7 h-7 rounded hover:bg-surface-hover transition-colors flex items-center justify-center text-text-muted hover:text-foreground"
-                        >
-                          <MoreHorizontal size={15} />
-                        </button>
-                        {activeActionMenu === member.id && (
-                          <div
-                            className="absolute right-0 top-full mt-1 w-40 bg-white dark:bg-[#18191b] border border-black/10 dark:border-white/[0.08] rounded-lg shadow-xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-100"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <button
-                              onClick={() => removeMember(member.id)}
-                              className="w-full text-left px-3 py-2 text-[13px] text-danger hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition-colors flex items-center"
-                            >
-                              Remove member
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between text-[12px] pt-2 border-t border-black/[0.05] dark:border-white/[0.04]">
-                    <div className="flex flex-col gap-0.5">
-                      <span className="text-zinc-500 dark:text-text-muted">
-                        Joined {member.joined_at ? new Date(member.joined_at).toLocaleDateString() : "-"}
-                      </span>
-                      <div className="flex items-center gap-1.5 text-[11.5px]">
-                        {Boolean(
-                          member.is_online ||
-                          (currentUserEmail && member.email === currentUserEmail) ||
-                          (user?.id && (String(member.id) === String(user.id) || member.clerk_user_id === user.id))
-                        ) ? (
-                          <>
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#22c55e] shrink-0" />
-                            <span className="text-zinc-900 dark:text-zinc-200 font-medium">Online</span>
-                          </>
-                        ) : (
-                          <span className="text-zinc-400 dark:text-text-muted">
-                            Last seen {formatLastSeen(member.last_seen_at || member.joined_at)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div>
-                      {canManageRoles && member.role !== "Owner" ? (
-                        <RoleDropdown
-                          value={member.role}
-                          onChange={(newRole) => updateRole(member.id, newRole)}
-                          disabled={member.email === currentUserEmail}
-                          disabledTitle={
-                            member.email === currentUserEmail
-                              ? "You cannot change your own role"
-                              : ""
-                          }
-                          dataTestId={`role-dropdown-btn-mobile-${member.id}`}
-                          options={ASSIGNABLE_ROLES}
-                        />
-                      ) : (
-                        <span className="text-zinc-900 dark:text-[#e8e8e8] font-medium">{member.role}</span>
-                      )}
-                    </div>
-                  </div>
+                        {role} ({roleCounts[role]})
+                      </SegmentedControlItem>
+                    ))}
+                  </SegmentedControl>
                 </div>
-              ))}
+              )}
             </div>
+          </div>
 
-            {/* Desktop Table (>= sm) */}
-            <table className="hidden sm:table w-full min-w-[550px] text-left border-collapse">
-              <thead>
-                <tr className="border-b border-border-subtle">
-                <th className="font-normal text-text-muted text-[13px] px-4 py-2.5">
-                  User
-                </th>
-                <th className="font-normal text-text-muted text-[13px] px-4 py-2.5">
-                  Joined
-                </th>
-                <th className="font-normal text-text-muted text-[13px] px-4 py-2.5">
-                  Role
-                </th>
-                <th className="font-normal text-text-muted text-[13px] px-4 py-2.5">
-                  Last seen
-                </th>
-                <th className="font-normal text-text-muted text-[13px] px-4 py-2.5">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredMembers.map((member) => (
-                <tr
-                  key={member.id}
-                  className="border-b border-border-subtle last:border-0 hover:bg-surface-hover transition-colors group"
-                >
-                  <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2.5">
-                      {/* Avatar */}
+          {/* Inner Directory Table Tile */}
+          <div className="overflow-hidden rounded-2lg bg-background-inner-default shadow-card">
+            {visibleMembers.length === 0 ? (
+              <div className="px-4 py-12 text-center text-body-regular text-text-tertiary">
+                No members match the current search or role filter.
+              </div>
+            ) : (
+              <div className="flex flex-col">
+                {/* Desktop column labels */}
+                <div className="hidden grid-cols-12 items-center gap-3 border-b border-separator-border px-4 py-2.5 text-caption-1-medium text-text-tertiary md:grid">
+                  <div className="col-span-4">Member</div>
+                  <div className="col-span-2">Role</div>
+                  <div className="col-span-3">Workload</div>
+                  <div className="col-span-2">Status</div>
+                  <div className="col-span-1 text-right">Actions</div>
+                </div>
+
+                <div className="flex flex-col divide-y divide-separator-border">
+                  {visibleMembers.map((member) => {
+                    const wl = getMemberWorkload(member);
+                    const isSelf = isMemberSelf(member);
+                    const isOnline = Boolean(member.is_online) || isSelf;
+                    const isOwner = member.role === "Owner";
+                    const canModify = canManageRoles && !isOwner && !isSelf && organization;
+
+                    return (
                       <div
-                        className={`w-7 h-7 rounded-full ${member.avatar_url ? "bg-black/5 dark:bg-white/10" : getAvatarColor(member.name, member.email)} flex items-center justify-center text-[11px] font-medium text-white overflow-hidden shrink-0`}
+                        key={member.id}
+                        className="group grid grid-cols-1 items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-background-primary-hover md:grid-cols-12"
                       >
-                        {member.avatar_url ? (
-                          <img
-                            src={member.avatar_url}
-                            alt={member.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          getInitial(member.name, member.email)
-                        )}
-                      </div>
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[13px] font-medium text-foreground">
-                            {member.name || member.email}
-                          </span>
-                          {member.email === currentUserEmail && (
-                            <span className="text-[10px] text-text-muted bg-surface-hover border border-border px-1.5 py-0.5 rounded-md">
-                              You
+                        {/* Identity */}
+                        <div className="flex min-w-0 items-center gap-3 md:col-span-4">
+                          <div className="relative shrink-0">
+                            {member.avatar_url ? (
+                              <img
+                                src={member.avatar_url}
+                                alt={member.name}
+                                className="size-9 rounded-full border border-border-button-default object-cover"
+                              />
+                            ) : (
+                              <div
+                                className={cx(
+                                  "flex size-9 items-center justify-center rounded-full text-caption-1-semibold text-white",
+                                  getAvatarColor(member.name, member.email),
+                                )}
+                              >
+                                {(member.name || "U").charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                            <span
+                              className={cx(
+                                "absolute right-0 bottom-0 size-2.5 rounded-full border-2 border-background-inner-default",
+                                isOnline ? "bg-emerald-500" : "bg-text-tertiary/50",
+                              )}
+                              aria-hidden
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-body-medium text-text-primary">
+                              {member.name || "Unnamed member"}
+                              {isSelf && (
+                                <span className="ml-1.5 text-caption-1-medium text-text-tertiary">
+                                  (you)
+                                </span>
+                              )}
+                            </p>
+                            <p className="truncate text-caption-1-medium text-text-tertiary">
+                              {member.email}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Role */}
+                        <div
+                          className="flex items-center md:col-span-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {canModify ? (
+                            <RoleDropdown
+                              value={member.role || "Member"}
+                              onChange={(newRole) => updateRole(member.id, newRole)}
+                            />
+                          ) : (
+                            <Chip
+                              variant="caption"
+                              color={ROLE_CHIP_COLOR[member.role] || "neutral"}
+                              className="py-0.5"
+                            >
+                              {member.role || "Member"}
+                            </Chip>
+                          )}
+                        </div>
+
+                        {/* Inline workload indicator */}
+                        <div className="flex flex-wrap items-center gap-1.5 tabular-nums md:col-span-3">
+                          {wl ? (
+                            <>
+                              <Chip variant="caption" color="soft" className="py-0.5">
+                                {wl.activeTasks || 0} active
+                              </Chip>
+                              {(wl.overdueTasks || 0) > 0 && (
+                                <Chip variant="caption" color="rose" className="py-0.5">
+                                  {wl.overdueTasks} overdue
+                                </Chip>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-caption-1-medium text-text-tertiary">
+                              No tasks
                             </span>
                           )}
                         </div>
-                        <span className="text-[12px] text-text-muted">
-                          {member.email}
-                        </span>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-2.5 text-[13px] text-foreground">
-                    {member.joined_at
-                      ? new Date(member.joined_at).toLocaleDateString()
-                      : "-"}
-                  </td>
-                  <td className="px-4 py-2.5 text-[13px] text-foreground">
-                    {canManageRoles && member.role !== "Owner" ? (
-                      <RoleDropdown
-                        value={member.role}
-                        onChange={(newRole) => updateRole(member.id, newRole)}
-                        disabled={member.email === currentUserEmail}
-                        disabledTitle={
-                          member.email === currentUserEmail
-                            ? "You cannot change your own role"
-                            : ""
-                        }
-                        dataTestId={`role-dropdown-btn-desktop-${member.id}`}
-                        options={ASSIGNABLE_ROLES}
-                      />
-                    ) : (
-                      <span>{member.role}</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 text-[13px]">
-                    {Boolean(
-                      member.is_online ||
-                      (currentUserEmail && member.email === currentUserEmail) ||
-                      (user?.id && (String(member.id) === String(user.id) || member.clerk_user_id === user.id))
-                    ) ? (
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-[#22c55e] shrink-0" />
-                        <span className="text-zinc-900 dark:text-zinc-200">Online</span>
-                      </div>
-                    ) : (
-                      <span className="text-zinc-500 dark:text-text-muted">
-                        {formatLastSeen(member.last_seen_at || member.joined_at)}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 text-[13px] text-text-muted">
-                    {canManageRoles &&
-                    member.role !== "Owner" &&
-                    member.email !== currentUserEmail ? (
-                      <div className="relative">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveActionMenu(
-                              activeActionMenu === member.id ? null : member.id,
-                            );
-                          }}
-                          className="w-7 h-7 rounded hover:bg-surface-hover transition-colors flex items-center justify-center text-text-muted hover:text-foreground"
+
+                        {/* Presence / last seen */}
+                        <div className="flex items-center md:col-span-2">
+                          {isOnline ? (
+                            <Chip variant="caption" color="lime" className="gap-1.5 py-0.5">
+                              <span
+                                className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+                                aria-hidden
+                              />
+                              Online
+                            </Chip>
+                          ) : (
+                            <span className="flex items-center gap-1.5 text-caption-1-medium text-text-secondary">
+                              <span
+                                className="size-1.5 shrink-0 rounded-full bg-text-tertiary/60"
+                                aria-hidden
+                              />
+                              <span className="truncate">
+                                {formatLastSeen(member.last_seen_at)}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Actions */}
+                        <div
+                          className="flex items-center justify-end gap-1 md:col-span-1"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <MoreHorizontal size={15} />
-                        </button>
-                        {activeActionMenu === member.id && (
-                          <div
-                            className="absolute right-0 top-full mt-1 w-40 bg-white dark:bg-[#18191b] border border-black/10 dark:border-white/[0.08] rounded-lg shadow-xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-100"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <button
+                          {canModify && (
+                            <Button
+                              variant="secondary"
+                              size="small"
+                              iconOnly
+                              leadingIcon={RiDeleteBinLine}
+                              aria-label={`Remove ${member.name || "member"}`}
                               onClick={() => removeMember(member.id)}
-                              className="w-full text-left px-3 py-2 text-[13px] text-danger hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition-colors flex items-center"
-                            >
-                              Remove member
-                            </button>
-                          </div>
-                        )}
+                              className="text-text-tertiary hover:text-rose-500"
+                            />
+                          )}
+                        </div>
                       </div>
-                    ) : (
-                      <div className="w-8 h-8" /> // placeholder for alignment
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </>
-        )}
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {totalPages > 1 && (
+            <div className="px-1 pt-0.5 pb-0.5">
+              <Pagination
+                page={safePage + 1}
+                totalPages={totalPages}
+                siblingCount={0}
+                onChange={(nextPage) => setPage(nextPage - 1)}
+                aria-label="Team members pagination"
+              />
+            </div>
+          )}
+        </section>
+
+        {/* Row 3: Restyled Team Workload Card */}
+        <TeamWorkloadCard
+          workspaceMembers={members}
+          onSelectMember={(member) => setSelectedMember(member)}
+        />
       </div>
 
-      {/* AI Team Workload & Allocation Intelligence */}
-      <TeamWorkloadCard workspaceMembers={members} />
+      {/* Member Detail Slide-Over Drawer */}
+      <MemberDetailDrawer
+        member={selectedMember}
+        isOpen={!!selectedMember}
+        onClose={() => setSelectedMember(null)}
+        tasks={tasks}
+        projects={projects}
+        workload={getMemberWorkload(selectedMember)}
+        canManageRoles={canManageRoles && Boolean(organization)}
+        isSelf={
+          Boolean(selectedMember) &&
+          ((selectedMember.email && selectedMember.email === currentUserEmail) ||
+            (selectedMember.clerk_user_id && selectedMember.clerk_user_id === user?.id))
+        }
+        onRoleChange={updateRole}
+        onOpenTask={(taskId) => setSelectedTaskId(taskId)}
+        onOpenProject={(slug) => {
+          setSelectedMember(null);
+          navigate(`/projects/${slug}`);
+        }}
+      />
 
-      {/* Confirm Modal */}
+      <TaskDetailsModal
+        isOpen={!!selectedTaskId}
+        onClose={() => setSelectedTaskId(null)}
+        taskId={selectedTaskId}
+        onTaskUpdated={() => fetchTeamHubData()}
+      />
+
       <ConfirmModal
         isOpen={confirmModal.isOpen}
+        title="Remove member"
+        message="Are you sure you want to remove this member from the workspace? They will lose access immediately."
+        confirmText="Remove member"
+        isDanger
+        onConfirm={executeRemoveMember}
         onClose={() => setConfirmModal({ isOpen: false, memberId: null })}
-        onConfirm={confirmRemoveMember}
-        title="Remove Member"
-        message="Are you sure you want to remove this member? They will lose access to all projects and tasks in this workspace."
-        confirmText="Remove"
-        isDanger={true}
       />
     </div>
   );

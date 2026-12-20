@@ -5,13 +5,19 @@ import { playUiSound } from "../lib/sound";
 import {
   generateThemePalette,
   applyThemeToElement,
+  clearAccentRampFromElement,
   isColorDark,
   getLuminance as engineGetLuminance,
   getAccessibleTextColor as engineGetAccessibleTextColor,
   getAccessibleMutedColor as engineGetAccessibleMutedColor,
   adjustBrightness as engineAdjustBrightness,
 } from "../lib/themeEngine";
-import { applyPreferencesToDom } from "../lib/userPreferences";
+import {
+  applyPreferencesToDom,
+  resolveAccentHex,
+  resolveAccentSelection,
+  syncStandardAccentFromHex,
+} from "../lib/userPreferences";
 
 const ThemeContext = createContext({
   theme: "system",
@@ -164,7 +170,7 @@ export function updateThemeColorMeta(color, isDark) {
     statusBarMeta.setAttribute("name", "apple-mobile-web-app-status-bar-style");
     document.head.appendChild(statusBarMeta);
   }
-  statusBarMeta.setAttribute("content", isDark ? "black" : "default");
+  statusBarMeta.setAttribute("content", "black-translucent");
 
   // 4. Update root and body color scheme & backgrounds
   const root = document.documentElement;
@@ -185,7 +191,13 @@ export function applyCustomThemeToRoot(root, customOpts = {}) {
   const accent =
     customOpts.accent ||
     (typeof window !== "undefined" ? localStorage.getItem("kriri-custom-theme-accent") : null) ||
-    "#575ac6";
+    (typeof window !== "undefined"
+      ? resolveAccentHex(
+          localStorage.getItem("kriri-accent-color"),
+          localStorage.getItem("kriri-custom-accent-hex")
+        )
+      : null) ||
+    "#5e6ad2";
   const bg =
     customOpts.bg ||
     (typeof window !== "undefined" ? localStorage.getItem("kriri-custom-theme-bg") : null) ||
@@ -222,6 +234,8 @@ export function applyCustomThemeToRoot(root, customOpts = {}) {
   });
 
   applyThemeToElement(palette, root);
+  const resolved = resolveAccentSelection(accent);
+  root.setAttribute("data-accent", resolved.accentColor);
 }
 
 export function clearCustomThemeProperties(root) {
@@ -230,6 +244,7 @@ export function clearCustomThemeProperties(root) {
   }
   if (!root) return;
   root.removeAttribute("data-accent");
+  clearAccentRampFromElement(root);
 }
 
 export function syncLandingTheme() {
@@ -275,11 +290,22 @@ export function syncDomTheme(theme, darkFlavor, lightFlavor, force = false) {
 
   if (theme === "custom") {
     applyCustomThemeToRoot(root);
+    if (typeof window !== "undefined") {
+      try {
+        applyPreferencesToDom("custom");
+      } catch (e) {}
+    }
   } else {
     clearCustomThemeProperties(root);
     const effectiveTheme = resolveEffectiveTheme(theme);
     const resolvedMode = effectiveTheme === "light" ? "light" : "dark";
-    const accent = typeof window !== "undefined" ? localStorage.getItem("kriri-accent-color") || "#5e6ad2" : "#5e6ad2";
+    const accent =
+      typeof window !== "undefined"
+        ? resolveAccentHex(
+            localStorage.getItem("kriri-accent-color"),
+            localStorage.getItem("kriri-custom-accent-hex")
+          )
+        : "#5e6ad2";
     const palette = generateThemePalette({
       themeMode: resolvedMode,
       darkFlavor: currentDarkFlavor,
@@ -291,7 +317,7 @@ export function syncDomTheme(theme, darkFlavor, lightFlavor, force = false) {
     // Refresh non-custom accent tint tokens from User Preferences
     if (typeof window !== "undefined") {
       try {
-        applyPreferencesToDom();
+        applyPreferencesToDom(theme === "pure-light" ? "light" : theme);
       } catch (e) {}
     }
   }
@@ -345,6 +371,11 @@ export function ThemeProvider({ children, defaultTheme }) {
   const [darkFlavor, setDarkFlavorState] = useState(getInitialDarkFlavor);
   const [lightFlavor, setLightFlavorState] = useState(getInitialLightFlavor);
   const activeUserIdRef = useRef(null);
+  const themeRef = useRef(theme);
+
+  useEffect(() => {
+    themeRef.current = theme;
+  }, [theme]);
 
   useEffect(() => {
     syncDomTheme(theme, darkFlavor, lightFlavor);
@@ -359,17 +390,44 @@ export function ThemeProvider({ children, defaultTheme }) {
 
   const applyTheme = useCallback((nextTheme) => {
     const sanitizedTheme = nextTheme === "pure-light" ? "light" : nextTheme;
-    setThemeState(sanitizedTheme);
-    syncDomTheme(sanitizedTheme, darkFlavor, lightFlavor);
+    const prevTheme = themeRef.current;
+    let syncedAccentUpdates = {};
+
     try {
+      // Keep accent color invariant across appearance mode switches (System / Dark / Light / Custom)
+      if (prevTheme === "custom" && sanitizedTheme !== "custom") {
+        const currentCustomHex = localStorage.getItem("kriri-custom-theme-accent");
+        if (currentCustomHex) {
+          const synced = syncStandardAccentFromHex(currentCustomHex);
+          syncedAccentUpdates = {
+            accentColor: synced.accentColor,
+            customAccentHex: synced.customAccentHex,
+            customAccent: synced.hex,
+          };
+        }
+      } else if (prevTheme !== "custom" && sanitizedTheme === "custom") {
+        const stdHex = resolveAccentHex(
+          localStorage.getItem("kriri-accent-color"),
+          localStorage.getItem("kriri-custom-accent-hex")
+        );
+        localStorage.setItem("kriri-custom-theme-accent", stdHex);
+        syncedAccentUpdates = { customAccent: stdHex };
+      }
+
+      // Persist STORAGE_KEY before syncDomTheme runs applyPreferencesToDom()
       localStorage.setItem(STORAGE_KEY, sanitizedTheme);
     } catch {}
+
+    themeRef.current = sanitizedTheme;
+    setThemeState(sanitizedTheme);
+    syncDomTheme(sanitizedTheme, darkFlavor, lightFlavor);
 
     if (activeUserIdRef.current) {
       saveUserThemeSettings(activeUserIdRef.current, {
         theme: sanitizedTheme,
         darkFlavor,
         lightFlavor,
+        ...syncedAccentUpdates,
         hasCustomized: true,
       });
     }
@@ -426,6 +484,7 @@ export function ThemeProvider({ children, defaultTheme }) {
 
     if (!userId) {
       // User logged out: restore defaults and pitch-dark landing
+      themeRef.current = "system";
       setThemeState("system");
       setDarkFlavorState("default");
       setLightFlavorState("shaded");
@@ -442,6 +501,7 @@ export function ThemeProvider({ children, defaultTheme }) {
       const userDarkFlavor = saved.darkFlavor || "default";
       const userLightFlavor = saved.lightFlavor || "shaded";
 
+      themeRef.current = userTheme;
       setThemeState(userTheme);
       setDarkFlavorState(userDarkFlavor);
       setLightFlavorState(userLightFlavor);
@@ -459,6 +519,14 @@ export function ThemeProvider({ children, defaultTheme }) {
         if (saved.sidebarContrast !== undefined) localStorage.setItem("kriri-custom-sidebar-contrast", String(saved.sidebarContrast));
         if (saved.accentColor) localStorage.setItem("kriri-accent-color", saved.accentColor);
         if (saved.customAccentHex) localStorage.setItem("kriri-custom-accent-hex", saved.customAccentHex);
+
+        // Keep standard and custom accent storage aligned on login/hydration
+        if (userTheme === "custom" && saved.customAccent) {
+          syncStandardAccentFromHex(saved.customAccent);
+        } else {
+          const unifiedHex = resolveAccentHex(saved.accentColor, saved.customAccentHex);
+          localStorage.setItem("kriri-custom-theme-accent", unifiedHex);
+        }
       } catch {}
 
       if (isAppRoute()) {
@@ -468,6 +536,7 @@ export function ThemeProvider({ children, defaultTheme }) {
       }
     } else {
       // User has not customized their app from settings: default to system
+      themeRef.current = "system";
       setThemeState("system");
       setDarkFlavorState("default");
       setLightFlavorState("shaded");

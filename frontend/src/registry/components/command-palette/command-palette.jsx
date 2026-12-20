@@ -92,17 +92,6 @@ export function CommandPalette({
     if (autoFocus) inputRef.current?.focus({ preventScroll: true });
   }, [autoFocus]);
 
-  useEffect(() => {
-    const focusShortcut = (event) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        inputRef.current?.focus();
-      }
-    };
-    document.addEventListener("keydown", focusShortcut);
-    return () => document.removeEventListener("keydown", focusShortcut);
-  }, []);
-
   // The results frame follows the list height, so filtering closes or opens the gap instead of snapping.
   useLayoutEffect(() => {
     const list = listRef.current;

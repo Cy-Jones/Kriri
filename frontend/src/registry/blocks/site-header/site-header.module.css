@@ -207,10 +207,14 @@
 .secondary {
   background: none;
   color: var(--text-secondary);
+  transition:
+    background var(--duration-quick) var(--ease-smooth-out),
+    color var(--duration-quick) var(--ease-smooth-out);
 }
 .primary {
   background: var(--foreground);
   color: var(--background);
+  transition: opacity var(--duration-quick) var(--ease-smooth-out);
 }
 @media (hover: hover) and (pointer: fine) {
   .secondary:hover {

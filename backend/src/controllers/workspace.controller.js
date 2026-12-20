@@ -1,5 +1,11 @@
 const db = require("../config/database");
 const { generateWorkspaceSlug } = require("../utils/slug");
+const { safeGetIO } = require("../socket");
+const {
+  isGuestRequest,
+  getGuestProjectPredicate,
+  getGuestTaskPredicate,
+} = require("../utils/permissions");
 
 exports.createWorkspace = async (req, res) => {
   const { name, slug: requestedSlug } = req.body;
@@ -446,7 +452,12 @@ exports.updateCurrentWorkspace = async (req, res) => {
   // 14. Default Member Role
   if (default_member_role !== undefined) {
     const cleanRole = String(default_member_role).trim().toLowerCase();
-    const roleMap = { member: "Member", viewer: "Viewer", admin: "Admin" };
+    const roleMap = {
+      member: "Member",
+      viewer: "Viewer",
+      admin: "Admin",
+      guest: "Guest",
+    };
     if (!roleMap[cleanRole]) {
       return res.status(400).json({ error: "Invalid default member role selection" });
     }
@@ -515,6 +526,14 @@ exports.getCurrentWorkspaceSummary = async (req, res) => {
   try {
     const wsId = req.workspace.id;
     const userId = req.user.id;
+    const isGuest = isGuestRequest(req);
+    const wsParams = isGuest ? [wsId, userId] : [wsId];
+    const guestProjFilter = isGuest
+      ? ` AND ${getGuestProjectPredicate("p", "$2")}`
+      : "";
+    const guestTaskFilter = isGuest
+      ? ` AND ${getGuestTaskPredicate("t", "p", "$2")}`
+      : "";
 
     const [
       projectSummaryRes,
@@ -528,14 +547,14 @@ exports.getCurrentWorkspaceSummary = async (req, res) => {
         `SELECT 
              COUNT(*) as "count",
              COUNT(*) as "total",
-             COUNT(*) FILTER (WHERE status = 'Done') as "completed",
+             COUNT(*) FILTER (WHERE status IN ('Completed', 'Done')) as "completed",
              COUNT(*) FILTER (WHERE status = 'In Progress') as "inProgress",
-             COUNT(*) FILTER (WHERE status = 'Planned' OR (status != 'Done' AND status != 'In Progress')) as "pending",
-             COUNT(*) FILTER (WHERE health = 'On Track') as "onTrack",
-             COUNT(*) FILTER (WHERE health = 'At Risk') as "atRisk",
-             COUNT(*) FILTER (WHERE health = 'Off Track') as "offTrack"
-           FROM projects WHERE workspace_id = $1 AND status != 'Archived'`,
-        [wsId],
+             COUNT(*) FILTER (WHERE status IN ('Planned', 'Planning', 'Backlog', 'Paused') OR (status NOT IN ('Completed', 'Done', 'In Progress', 'Canceled'))) as "pending",
+             COUNT(*) FILTER (WHERE health = 'On Track' OR status IN ('Completed', 'Done', 'Canceled')) as "onTrack",
+             COUNT(*) FILTER (WHERE health = 'At Risk' AND status NOT IN ('Completed', 'Done', 'Canceled')) as "atRisk",
+             COUNT(*) FILTER (WHERE health = 'Off Track' AND status NOT IN ('Completed', 'Done', 'Canceled')) as "offTrack"
+           FROM projects p WHERE p.workspace_id = $1 AND p.status != 'Archived'${guestProjFilter}`,
+        wsParams,
       ),
       db.query(
         `SELECT 
@@ -547,11 +566,26 @@ exports.getCurrentWorkspaceSummary = async (req, res) => {
             COUNT(*) FILTER (WHERE t.priority = 'Urgent' AND t.status != 'Done' AND t.status != 'Canceled') as "urgent",
             COUNT(*) FILTER (WHERE t.priority = 'High' AND t.status != 'Done' AND t.status != 'Canceled') as "high",
             COUNT(*) FILTER (WHERE t.priority = 'Medium' AND t.status != 'Done' AND t.status != 'Canceled') as "medium",
-            COUNT(*) FILTER (WHERE (t.priority = 'Low' OR (t.priority != 'Urgent' AND t.priority != 'High' AND t.priority != 'Medium')) AND t.status != 'Done' AND t.status != 'Canceled') as "low"
+            COUNT(*) FILTER (WHERE (t.priority = 'Low' OR (t.priority != 'Urgent' AND t.priority != 'High' AND t.priority != 'Medium')) AND t.status != 'Done' AND t.status != 'Canceled') as "low",
+            COUNT(*) as "totalTasks",
+            COUNT(*) FILTER (WHERE t.status = 'Backlog') as "statusBacklog",
+            COUNT(*) FILTER (WHERE t.status = 'Todo') as "statusTodo",
+            COUNT(*) FILTER (WHERE t.status = 'In Progress') as "statusInProgress",
+            COUNT(*) FILTER (WHERE t.status = 'In Review') as "statusInReview",
+            COUNT(*) FILTER (WHERE t.status = 'Done') as "statusDone",
+            COUNT(*) FILTER (WHERE t.status = 'Canceled') as "statusCanceled",
+            COUNT(*) FILTER (WHERE t.priority = 'Urgent' AND t.status = 'Done') as "urgentDone",
+            COUNT(*) FILTER (WHERE t.priority = 'Urgent' AND t.status != 'Canceled') as "urgentTotal",
+            COUNT(*) FILTER (WHERE t.priority = 'High' AND t.status = 'Done') as "highDone",
+            COUNT(*) FILTER (WHERE t.priority = 'High' AND t.status != 'Canceled') as "highTotal",
+            COUNT(*) FILTER (WHERE t.priority = 'Medium' AND t.status = 'Done') as "mediumDone",
+            COUNT(*) FILTER (WHERE t.priority = 'Medium' AND t.status != 'Canceled') as "mediumTotal",
+            COUNT(*) FILTER (WHERE (t.priority = 'Low' OR t.priority IS NULL OR t.priority NOT IN ('Urgent', 'High', 'Medium')) AND t.status = 'Done') as "lowDone",
+            COUNT(*) FILTER (WHERE (t.priority = 'Low' OR t.priority IS NULL OR t.priority NOT IN ('Urgent', 'High', 'Medium')) AND t.status != 'Canceled') as "lowTotal"
           FROM tasks t
           JOIN projects p ON t.project_id = p.id
-          WHERE p.workspace_id = $1`,
-        [wsId],
+          WHERE p.workspace_id = $1${guestTaskFilter}`,
+        wsParams,
       ),
       db.query(
         `SELECT t.id, t.title, t.status, t.priority, t.due_date, p.slug as project_slug, p.identifier as project_identifier
@@ -563,34 +597,49 @@ exports.getCurrentWorkspaceSummary = async (req, res) => {
         [wsId, userId],
       ),
       db.query(
-        `SELECT p.id, p.name, p.slug, p.identifier, p.status, p.health, p.progress, p.due_date, p.priority, p.updated_at
+        `SELECT p.id, p.name, p.slug, p.identifier, p.status, p.health, p.progress, p.due_date, p.priority, p.updated_at,
+                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'Done'${guestTaskFilter}) as "doneTaskCount",
+                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status != 'Canceled'${guestTaskFilter}) as "totalTaskCount"
           FROM projects p
-          WHERE p.workspace_id = $1
-          ORDER BY (CASE WHEN p.status = 'In Progress' THEN 1 WHEN p.status = 'Planned' THEN 2 ELSE 3 END) ASC, p.updated_at DESC
-          LIMIT 4`,
-        [wsId],
+          WHERE p.workspace_id = $1 AND p.status != 'Archived'${guestProjFilter}
+          ORDER BY
+            (CASE WHEN p.status IN ('Completed', 'Done', 'Canceled') THEN 1 ELSE 0 END) ASC,
+            (CASE p.health
+              WHEN 'Off Track' THEN 1
+              WHEN 'At Risk' THEN 2
+              WHEN 'On Track' THEN 3
+              ELSE 4
+            END) ASC,
+            (CASE
+              WHEN p.status IN ('In Progress', 'In Review') THEN 1
+              WHEN p.status IN ('Planned', 'Planning') THEN 2
+              ELSE 3
+            END) ASC,
+            p.updated_at DESC`,
+        wsParams,
       ),
       db.query(
         `SELECT m.id, m.name, m.description, m.status, m.due_date,
                 p.id as project_id, p.name as project_name, p.identifier as project_identifier, p.slug as project_slug
          FROM milestones m
          JOIN projects p ON m.project_id = p.id
-         WHERE p.workspace_id = $1 AND p.status != 'Archived'
+         WHERE p.workspace_id = $1 AND p.status != 'Archived'${guestProjFilter}
          ORDER BY (CASE WHEN m.status = 'In Progress' THEN 1 WHEN m.status = 'Pending' THEN 2 ELSE 3 END) ASC,
                   m.due_date ASC NULLS LAST
          LIMIT 6`,
-        [wsId],
+        wsParams,
       ),
       db.query(
         `SELECT 
            COUNT(*) as total,
-           COUNT(*) FILTER (WHERE m.status = 'Completed') as completed,
+           COUNT(*) FILTER (WHERE m.status IN ('Completed', 'Done')) as completed,
            COUNT(*) FILTER (WHERE m.status = 'In Progress') as in_progress,
-           COUNT(*) FILTER (WHERE m.status = 'Pending' OR (m.status != 'Completed' AND m.status != 'In Progress')) as pending
+           COUNT(*) FILTER (WHERE m.status = 'Pending' OR m.status IS NULL OR m.status NOT IN ('Completed', 'Done', 'In Progress')) as pending,
+           COUNT(*) FILTER (WHERE m.status NOT IN ('Completed', 'Done') AND m.due_date IS NOT NULL AND m.due_date < NOW()) as overdue
          FROM milestones m
          JOIN projects p ON m.project_id = p.id
-         WHERE p.workspace_id = $1 AND p.status != 'Archived'`,
-        [wsId],
+         WHERE p.workspace_id = $1 AND p.status != 'Archived'${guestProjFilter}`,
+        wsParams,
       ),
     ]);
 
@@ -601,6 +650,7 @@ exports.getCurrentWorkspaceSummary = async (req, res) => {
     const completedMilestones = parseInt(milestoneStatsRes.rows[0]?.completed || 0);
     const inProgressMilestones = parseInt(milestoneStatsRes.rows[0]?.in_progress || 0);
     const pendingMilestones = parseInt(milestoneStatsRes.rows[0]?.pending || 0);
+    const overdueMilestones = parseInt(milestoneStatsRes.rows[0]?.overdue || 0);
 
     const totalProjectsCount = parseInt(projStats.total || projStats.count) || 0;
     const onTrackCount = parseInt(projStats.onTrack || 0);
@@ -634,6 +684,7 @@ exports.getCurrentWorkspaceSummary = async (req, res) => {
         completed: completedMilestones,
         inProgress: inProgressMilestones,
         pending: pendingMilestones,
+        overdue: overdueMilestones,
         completionRate:
           totalMilestones > 0
             ? Math.round((completedMilestones / totalMilestones) * 100)
@@ -653,6 +704,41 @@ exports.getCurrentWorkspaceSummary = async (req, res) => {
         offTrack: offTrackCount,
         onTrackRate,
       },
+      statusDistribution: {
+        total: parseInt(taskStats.totalTasks || 0),
+        backlog: parseInt(taskStats.statusBacklog || 0),
+        todo: parseInt(taskStats.statusTodo || 0),
+        inProgress: parseInt(taskStats.statusInProgress || 0),
+        inReview: parseInt(taskStats.statusInReview || 0),
+        done: parseInt(taskStats.statusDone || 0),
+        canceled: parseInt(taskStats.statusCanceled || 0),
+      },
+      priorityCompletion: [
+        {
+          key: "urgent",
+          label: "Urgent",
+          done: parseInt(taskStats.urgentDone || 0),
+          total: parseInt(taskStats.urgentTotal || 0),
+        },
+        {
+          key: "high",
+          label: "High",
+          done: parseInt(taskStats.highDone || 0),
+          total: parseInt(taskStats.highTotal || 0),
+        },
+        {
+          key: "medium",
+          label: "Medium",
+          done: parseInt(taskStats.mediumDone || 0),
+          total: parseInt(taskStats.mediumTotal || 0),
+        },
+        {
+          key: "low",
+          label: "Low",
+          done: parseInt(taskStats.lowDone || 0),
+          total: parseInt(taskStats.lowTotal || 0),
+        },
+      ],
     };
     res.json(payload);
   } catch (err) {
@@ -672,16 +758,28 @@ exports.getCurrentWorkspaceNotifications = async (req, res) => {
     const result = await db.query(
       `SELECT 
          n.*,
+         CASE WHEN n.snoozed_until IS NOT NULL AND n.snoozed_until > NOW() THEN n.snoozed_until ELSE NULL END as snoozed_until,
          u.name as actor_name,
          u.avatar_url as actor_avatar,
-         p.name as project_name,
-         p.slug as project_identifier,
+         COALESCE(proj.name, p.name) as project_name,
+         COALESCE(proj.identifier, proj.slug, p.slug) as project_identifier,
+         COALESCE(proj.id, t.project_id) as project_id,
+         proj.status as project_status,
+         proj.priority as project_priority,
+         proj.health as project_health,
+         proj.due_date as project_due_date,
+         proj_lead.name as project_lead_name,
+         proj_lead.avatar_url as project_lead_avatar_url,
          t.title as task_title,
-         t.project_id as project_id
+         t.status as task_status,
+         t.priority as task_priority,
+         t.due_date as task_due_date
        FROM notifications n
        LEFT JOIN users u ON n.actor_id = u.clerk_user_id
        LEFT JOIN tasks t ON n.entity_type = 'task' AND n.entity_id = t.id
        LEFT JOIN projects p ON t.project_id = p.id
+       LEFT JOIN projects proj ON n.entity_type = 'project' AND n.entity_id = proj.id
+       LEFT JOIN users proj_lead ON proj.lead_id = proj_lead.id
        WHERE n.workspace_id = $1 AND n.user_id = $2 
        ORDER BY n.created_at DESC 
        LIMIT 50`,
@@ -716,6 +814,58 @@ exports.markNotificationAsRead = async (req, res) => {
     res.json(result.rows[0]);
   } catch (error) {
     console.error("Error marking notification as read:", error);
+    res.status(500).json({ error: "Server error" });
+  }
+};
+
+exports.snoozeNotification = async (req, res) => {
+  if (!req.workspace)
+    return res.status(404).json({ error: "No active workspace context" });
+  const { id } = req.params;
+  const userId = req.auth?.userId || req.user?.clerk_user_id;
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+
+  let snoozedUntil = null;
+  const rawValue = req.body?.snoozed_until;
+  const preset = req.body?.preset;
+
+  if (preset === "unsnooze" || rawValue === null) {
+    snoozedUntil = null;
+  } else if (preset) {
+    const target = new Date();
+    if (preset === "later_today") {
+      target.setHours(target.getHours() + 3);
+    } else if (preset === "tomorrow") {
+      target.setDate(target.getDate() + 1);
+      target.setHours(9, 0, 0, 0);
+    } else if (preset === "next_week") {
+      target.setDate(target.getDate() + 7);
+      target.setHours(9, 0, 0, 0);
+    }
+    snoozedUntil = target.toISOString();
+  } else if (rawValue) {
+    const parsed = new Date(rawValue);
+    if (Number.isNaN(parsed.getTime())) {
+      return res.status(400).json({ error: "Invalid snoozed_until timestamp" });
+    }
+    snoozedUntil = parsed.toISOString();
+  }
+
+  try {
+    const result = await db.query(
+      `UPDATE notifications
+       SET snoozed_until = $4
+       WHERE id = $1 AND user_id = $2 AND workspace_id = $3
+       RETURNING *`,
+      [id, userId, req.workspace.id, snoozedUntil],
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: "Notification not found" });
+    }
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error("Error snoozing notification:", error);
     res.status(500).json({ error: "Server error" });
   }
 };
@@ -767,40 +917,212 @@ exports.getCurrentWorkspaceAnalytics = async (req, res) => {
 
   try {
     const wsId = req.workspace.id;
+    const rawProjectId = req.query?.projectId ? parseInt(req.query.projectId, 10) : null;
+    const scopedProjId = Number.isInteger(rawProjectId) && rawProjectId > 0 ? rawProjectId : null;
+    const queryParams = scopedProjId ? [wsId, scopedProjId] : [wsId];
+    const projFilterT = scopedProjId ? " AND p.id = $2" : "";
+    const projFilterP = scopedProjId ? " AND id = $2" : "";
 
-    // 1. Completion rate, on-time delivery & total stats
-    const statsRes = await db.query(
-      `SELECT 
-         COUNT(*) as "totalIssues",
-         COUNT(*) FILTER (WHERE t.status = 'Done') as "completedIssues",
-         COUNT(*) FILTER (WHERE t.status != 'Done' AND t.status != 'Canceled') as "activeIssues",
-         COUNT(*) FILTER (WHERE t.status != 'Done' AND t.status != 'Canceled' AND t.due_date IS NOT NULL AND t.due_date < NOW()) as "overdueIssues",
-         COALESCE(ROUND((COUNT(*) FILTER (WHERE t.status = 'Done' AND (t.completed_at <= t.due_date OR t.updated_at <= t.due_date))::numeric / NULLIF(COUNT(*) FILTER (WHERE t.status = 'Done'), 0)) * 100, 1), 0) as "onTimeDelivery",
-         COUNT(*) FILTER (WHERE t.status = 'Done' AND t.updated_at >= NOW() - INTERVAL '30 days') as "completedThisPeriod",
-         COUNT(*) FILTER (WHERE t.status = 'Done' AND t.updated_at >= NOW() - INTERVAL '60 days' AND t.updated_at < NOW() - INTERVAL '30 days') as "completedPriorPeriod"
-       FROM tasks t
-       JOIN projects p ON t.project_id = p.id
-       WHERE p.workspace_id = $1`,
-      [wsId],
-    );
-
-    // 2. Project Health breakdown
-    const pStatsRes = await db.query(
-      `SELECT 
-         COUNT(*) as "totalProjects",
-         COUNT(*) FILTER (WHERE status = 'Done') as "completedProjects",
-         COUNT(*) FILTER (WHERE status = 'In Progress') as "inProgressProjects",
-         COUNT(*) FILTER (WHERE status = 'Planned' OR (status != 'Done' AND status != 'In Progress')) as "pendingProjects",
-         COUNT(*) FILTER (WHERE status != 'Done' AND status != 'Canceled') as "activeProjects",
-         COUNT(*) FILTER (WHERE health = 'On Track') as "onTrackProjects",
-         COUNT(*) FILTER (WHERE health = 'At Risk') as "atRiskProjects",
-         COUNT(*) FILTER (WHERE health = 'Off Track') as "offTrackProjects",
-         ROUND(AVG(COALESCE(progress, 0))) as "overallCompletion",
-         COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days') as "newProjectsThisPeriod"
-       FROM projects
-       WHERE workspace_id = $1`,
-      [wsId],
-    );
+    // 1. Completion rate, status/priority breakdowns, period stats & deep engineering diagnostics
+    const [
+      statsRes,
+      pStatsRes,
+      milestoneStatsRes,
+      cycleEffortRes,
+      agingRes,
+      domainEffortRes,
+      blockerStatsRes,
+      topBlockersRes,
+      projectEffortRes,
+      workspaceProjectsListRes,
+    ] = await Promise.all([
+      db.query(
+        `SELECT 
+           COUNT(*) as "totalIssues",
+           COUNT(*) FILTER (WHERE t.status = 'Done') as "completedIssues",
+           COUNT(*) FILTER (WHERE t.status != 'Done' AND t.status != 'Canceled') as "activeIssues",
+           COUNT(*) FILTER (WHERE t.status != 'Done' AND t.status != 'Canceled' AND t.due_date IS NOT NULL AND t.due_date < NOW()) as "overdueIssues",
+           COUNT(*) FILTER (WHERE t.status != 'Done' AND t.status != 'Canceled' AND t.due_date IS NOT NULL AND t.due_date::date = NOW()::date) as "dueTodayIssues",
+           COALESCE(ROUND((COUNT(*) FILTER (WHERE t.status = 'Done' AND (t.completed_at <= t.due_date OR t.updated_at <= t.due_date))::numeric / NULLIF(COUNT(*) FILTER (WHERE t.status = 'Done'), 0)) * 100, 1), 0) as "onTimeDelivery",
+           COUNT(*) FILTER (WHERE t.status = 'Done' AND COALESCE(t.completed_at, t.updated_at) >= NOW() - INTERVAL '7 days') as "completed7d",
+           COUNT(*) FILTER (WHERE t.status = 'Done' AND COALESCE(t.completed_at, t.updated_at) >= NOW() - INTERVAL '14 days' AND COALESCE(t.completed_at, t.updated_at) < NOW() - INTERVAL '7 days') as "completedPrior7d",
+           COUNT(*) FILTER (WHERE t.created_at >= NOW() - INTERVAL '7 days') as "created7d",
+           COUNT(*) FILTER (WHERE t.status = 'Done' AND COALESCE(t.completed_at, t.updated_at) >= NOW() - INTERVAL '30 days') as "completedThisPeriod",
+           COUNT(*) FILTER (WHERE t.status = 'Done' AND COALESCE(t.completed_at, t.updated_at) >= NOW() - INTERVAL '60 days' AND COALESCE(t.completed_at, t.updated_at) < NOW() - INTERVAL '30 days') as "completedPriorPeriod",
+           COUNT(*) FILTER (WHERE t.created_at >= NOW() - INTERVAL '30 days') as "created30d",
+           COUNT(*) FILTER (WHERE t.status = 'Done' AND COALESCE(t.completed_at, t.updated_at) >= NOW() - INTERVAL '90 days') as "completed90d",
+           COUNT(*) FILTER (WHERE t.status = 'Done' AND COALESCE(t.completed_at, t.updated_at) >= NOW() - INTERVAL '180 days' AND COALESCE(t.completed_at, t.updated_at) < NOW() - INTERVAL '90 days') as "completedPrior90d",
+           COUNT(*) FILTER (WHERE t.created_at >= NOW() - INTERVAL '90 days') as "created90d",
+           COUNT(*) FILTER (WHERE t.status = 'Backlog') as "statusBacklog",
+           COUNT(*) FILTER (WHERE t.status = 'Todo') as "statusTodo",
+           COUNT(*) FILTER (WHERE t.status = 'In Progress') as "statusInProgress",
+           COUNT(*) FILTER (WHERE t.status = 'In Review') as "statusInReview",
+           COUNT(*) FILTER (WHERE t.status = 'Done') as "statusDone",
+           COUNT(*) FILTER (WHERE t.status = 'Canceled') as "statusCanceled",
+           COUNT(*) FILTER (WHERE t.priority = 'Urgent' AND t.status = 'Done') as "urgentDone",
+           COUNT(*) FILTER (WHERE t.priority = 'Urgent' AND t.status != 'Canceled') as "urgentTotal",
+           COUNT(*) FILTER (WHERE t.priority = 'High' AND t.status = 'Done') as "highDone",
+           COUNT(*) FILTER (WHERE t.priority = 'High' AND t.status != 'Canceled') as "highTotal",
+           COUNT(*) FILTER (WHERE t.priority = 'Medium' AND t.status = 'Done') as "mediumDone",
+           COUNT(*) FILTER (WHERE t.priority = 'Medium' AND t.status != 'Canceled') as "mediumTotal",
+           COUNT(*) FILTER (WHERE (t.priority = 'Low' OR t.priority IS NULL OR t.priority NOT IN ('Urgent', 'High', 'Medium')) AND t.status = 'Done') as "lowDone",
+           COUNT(*) FILTER (WHERE (t.priority = 'Low' OR t.priority IS NULL OR t.priority NOT IN ('Urgent', 'High', 'Medium')) AND t.status != 'Canceled') as "lowTotal"
+         FROM tasks t
+         JOIN projects p ON t.project_id = p.id
+         WHERE p.workspace_id = $1${projFilterT}`,
+        queryParams,
+      ),
+      db.query(
+        `SELECT 
+           COUNT(*) as "totalProjects",
+           COUNT(*) FILTER (WHERE status IN ('Completed', 'Done')) as "completedProjects",
+           COUNT(*) FILTER (WHERE status = 'In Progress') as "inProgressProjects",
+           COUNT(*) FILTER (WHERE status IN ('Planned', 'Planning', 'Backlog', 'Paused') OR (status NOT IN ('Completed', 'Done', 'In Progress', 'Canceled'))) as "pendingProjects",
+           COUNT(*) FILTER (WHERE status NOT IN ('Completed', 'Done', 'Canceled', 'Archived')) as "activeProjects",
+           COUNT(*) FILTER (WHERE health = 'On Track') as "onTrackProjects",
+           COUNT(*) FILTER (WHERE health = 'At Risk') as "atRiskProjects",
+           COUNT(*) FILTER (WHERE health = 'Off Track') as "offTrackProjects",
+           ROUND(AVG(COALESCE(progress, 0))) as "overallCompletion",
+           COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days') as "newProjects7d",
+           COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days') as "newProjectsThisPeriod",
+           COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '90 days') as "newProjects90d",
+           COUNT(*) FILTER (WHERE status IN ('Completed', 'Done') AND updated_at >= NOW() - INTERVAL '7 days') as "completedProjects7d",
+           COUNT(*) FILTER (WHERE status IN ('Completed', 'Done') AND updated_at >= NOW() - INTERVAL '30 days') as "completedProjects30d",
+           COUNT(*) FILTER (WHERE status IN ('Completed', 'Done') AND updated_at >= NOW() - INTERVAL '90 days') as "completedProjects90d"
+         FROM projects
+         WHERE workspace_id = $1${projFilterP}`,
+        queryParams,
+      ),
+      db.query(
+        `SELECT
+           COUNT(*) as total,
+           COUNT(*) FILTER (WHERE m.status IN ('Completed', 'Done')) as completed,
+           COUNT(*) FILTER (WHERE m.status = 'In Progress') as in_progress,
+           COUNT(*) FILTER (WHERE m.status = 'Pending' OR m.status IS NULL OR m.status NOT IN ('Completed', 'Done', 'In Progress')) as pending,
+           COUNT(*) FILTER (WHERE m.status NOT IN ('Completed', 'Done') AND m.due_date IS NOT NULL AND m.due_date < NOW()) as overdue
+         FROM milestones m
+         JOIN projects p ON m.project_id = p.id
+         WHERE p.workspace_id = $1 AND p.status != 'Archived'${projFilterT}`,
+        queryParams,
+      ),
+      db.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE t.status = 'Done')::int as "doneCount",
+           COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (COALESCE(t.completed_at, t.updated_at) - t.created_at)) / 3600.0) FILTER (WHERE t.status = 'Done' AND COALESCE(t.completed_at, t.updated_at) >= t.created_at)::numeric, 1), 0) as "avgCycleHours",
+           COALESCE(ROUND((PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (COALESCE(t.completed_at, t.updated_at) - t.created_at)) / 3600.0) FILTER (WHERE t.status = 'Done' AND COALESCE(t.completed_at, t.updated_at) >= t.created_at))::numeric, 1), 0) as "medianCycleHours",
+           COALESCE(ROUND((PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (COALESCE(t.completed_at, t.updated_at) - t.created_at)) / 3600.0) FILTER (WHERE t.status = 'Done' AND COALESCE(t.completed_at, t.updated_at) >= t.created_at))::numeric, 1), 0) as "p90CycleHours",
+           COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (COALESCE(t.completed_at, t.updated_at) - t.created_at)) / 3600.0) FILTER (WHERE t.status = 'Done' AND t.priority = 'Urgent' AND COALESCE(t.completed_at, t.updated_at) >= t.created_at)::numeric, 1), 0) as "urgentCycleHours",
+           COUNT(*) FILTER (WHERE t.status = 'Done' AND t.priority = 'Urgent')::int as "urgentDoneCount",
+           COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (COALESCE(t.completed_at, t.updated_at) - t.created_at)) / 3600.0) FILTER (WHERE t.status = 'Done' AND t.priority = 'High' AND COALESCE(t.completed_at, t.updated_at) >= t.created_at)::numeric, 1), 0) as "highCycleHours",
+           COUNT(*) FILTER (WHERE t.status = 'Done' AND t.priority = 'High')::int as "highDoneCount",
+           COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (COALESCE(t.completed_at, t.updated_at) - t.created_at)) / 3600.0) FILTER (WHERE t.status = 'Done' AND t.priority = 'Medium' AND COALESCE(t.completed_at, t.updated_at) >= t.created_at)::numeric, 1), 0) as "mediumCycleHours",
+           COUNT(*) FILTER (WHERE t.status = 'Done' AND t.priority = 'Medium')::int as "mediumDoneCount",
+           COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (COALESCE(t.completed_at, t.updated_at) - t.created_at)) / 3600.0) FILTER (WHERE t.status = 'Done' AND (t.priority = 'Low' OR t.priority IS NULL OR t.priority NOT IN ('Urgent','High','Medium')) AND COALESCE(t.completed_at, t.updated_at) >= t.created_at)::numeric, 1), 0) as "lowCycleHours",
+           COUNT(*) FILTER (WHERE t.status = 'Done' AND (t.priority = 'Low' OR t.priority IS NULL OR t.priority NOT IN ('Urgent','High','Medium')))::int as "lowDoneCount",
+           COALESCE(ROUND(SUM(t.estimated_hours)::numeric, 1), 0) as "totalEstimatedHours",
+           COALESCE(ROUND(SUM(t.actual_hours)::numeric, 1), 0) as "totalActualHours",
+           COUNT(*) FILTER (WHERE t.estimated_hours IS NOT NULL AND t.actual_hours IS NOT NULL AND t.actual_hours > t.estimated_hours)::int as "overrunCount",
+           COUNT(*) FILTER (WHERE t.estimated_hours IS NOT NULL AND t.actual_hours IS NOT NULL)::int as "trackedEffortCount"
+         FROM tasks t
+         JOIN projects p ON t.project_id = p.id
+         WHERE p.workspace_id = $1${projFilterT}`,
+        queryParams,
+      ),
+      db.query(
+        `SELECT
+           COALESCE(t.status, 'Todo') as status,
+           COUNT(*) FILTER (WHERE EXTRACT(EPOCH FROM (NOW() - t.created_at)) / 86400.0 < 3)::int as d3,
+           COUNT(*) FILTER (WHERE EXTRACT(EPOCH FROM (NOW() - t.created_at)) / 86400.0 >= 3 AND EXTRACT(EPOCH FROM (NOW() - t.created_at)) / 86400.0 <= 7)::int as d7,
+           COUNT(*) FILTER (WHERE EXTRACT(EPOCH FROM (NOW() - t.created_at)) / 86400.0 > 7 AND EXTRACT(EPOCH FROM (NOW() - t.created_at)) / 86400.0 <= 14)::int as d14,
+           COUNT(*) FILTER (WHERE EXTRACT(EPOCH FROM (NOW() - t.created_at)) / 86400.0 > 14)::int as d14p,
+           COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (NOW() - t.created_at)) / 86400.0)::numeric, 1), 0) as "avgAgeDays",
+           COUNT(*)::int as total
+         FROM tasks t
+         JOIN projects p ON t.project_id = p.id
+         WHERE p.workspace_id = $1${projFilterT} AND t.status NOT IN ('Done', 'Canceled')
+         GROUP BY COALESCE(t.status, 'Todo')`,
+        queryParams,
+      ),
+      db.query(
+        `SELECT
+           LOWER(lbl) as domain,
+           COUNT(DISTINCT p.id)::int as "projectCount",
+           COUNT(t.id)::int as "totalTasks",
+           COUNT(t.id) FILTER (WHERE t.status = 'Done')::int as "doneTasks",
+           COALESCE(ROUND(SUM(t.estimated_hours)::numeric, 1), 0) as "estimatedHours",
+           COALESCE(ROUND(SUM(t.actual_hours)::numeric, 1), 0) as "actualHours"
+         FROM projects p
+         CROSS JOIN LATERAL jsonb_array_elements_text(
+           CASE WHEN jsonb_typeof(p.labels) = 'array' AND jsonb_array_length(p.labels) > 0
+                THEN p.labels ELSE '["general"]'::jsonb END
+         ) as lbl
+         LEFT JOIN tasks t ON t.project_id = p.id
+         WHERE p.workspace_id = $1${projFilterT}
+         GROUP BY LOWER(lbl)
+         ORDER BY "estimatedHours" DESC, "totalTasks" DESC`,
+        queryParams,
+      ),
+      db.query(
+        `SELECT
+           COUNT(*)::int as "dependencyCount",
+           COUNT(DISTINCT td.task_id) FILTER (WHERE dt.status NOT IN ('Done', 'Canceled') AND bt.status NOT IN ('Done', 'Canceled'))::int as "blockedTaskCount",
+           COUNT(DISTINCT td.depends_on_task_id) FILTER (WHERE dt.status NOT IN ('Done', 'Canceled') AND bt.status NOT IN ('Done', 'Canceled'))::int as "unresolvedBlockerCount"
+         FROM task_dependencies td
+         JOIN tasks dt ON td.task_id = dt.id
+         JOIN projects p ON dt.project_id = p.id
+         JOIN tasks bt ON td.depends_on_task_id = bt.id
+         WHERE td.workspace_id = $1${projFilterT}`,
+        queryParams,
+      ),
+      db.query(
+        `SELECT
+           bt.id as "blockerId",
+           bt.title as "blockerTitle",
+           bt.status as "blockerStatus",
+           bt.priority as "blockerPriority",
+           bp.id as "projectId",
+           bp.identifier as "projectIdentifier",
+           bp.name as "projectName",
+           COUNT(DISTINCT td.task_id)::int as "blockedCount"
+         FROM task_dependencies td
+         JOIN tasks dt ON td.task_id = dt.id
+         JOIN projects p ON dt.project_id = p.id
+         JOIN tasks bt ON td.depends_on_task_id = bt.id
+         JOIN projects bp ON bt.project_id = bp.id
+         WHERE td.workspace_id = $1
+           AND dt.status NOT IN ('Done', 'Canceled')
+           AND bt.status NOT IN ('Done', 'Canceled')${projFilterT}
+         GROUP BY bt.id, bt.title, bt.status, bt.priority, bp.id, bp.identifier, bp.name
+         ORDER BY "blockedCount" DESC, bt.id ASC`,
+        queryParams,
+      ),
+      db.query(
+        `SELECT
+           p.id,
+           p.name,
+           p.identifier,
+           p.health,
+           p.status,
+           p.progress,
+           COALESCE(ROUND(SUM(t.estimated_hours)::numeric, 1), 0) as "estimatedHours",
+           COALESCE(ROUND(SUM(t.actual_hours)::numeric, 1), 0) as "actualHours",
+           COUNT(t.id) FILTER (WHERE t.status != 'Done' AND t.status != 'Canceled' AND t.due_date IS NOT NULL AND t.due_date < NOW())::int as "overdueTasks",
+           (SELECT COUNT(*)::int FROM milestones m WHERE m.project_id = p.id AND m.status NOT IN ('Completed', 'Done') AND m.due_date IS NOT NULL AND m.due_date < NOW()) as "overdueMilestones"
+         FROM projects p
+         LEFT JOIN tasks t ON t.project_id = p.id
+         WHERE p.workspace_id = $1${projFilterT}
+         GROUP BY p.id, p.name, p.identifier, p.health, p.status, p.progress
+         ORDER BY (COALESCE(SUM(t.actual_hours), 0) - COALESCE(SUM(t.estimated_hours), 0)) DESC, "overdueTasks" DESC`,
+        queryParams,
+      ),
+      db.query(
+        `SELECT id, name, identifier, status, health
+         FROM projects
+         WHERE workspace_id = $1 AND status != 'Archived'
+         ORDER BY name ASC`,
+        [wsId],
+      ),
+    ]);
 
     // 3. Projects to watch and all projects for bracket drilldowns
     const pAllRes = await db.query(
@@ -810,9 +1132,9 @@ exports.getCurrentWorkspaceAnalytics = async (req, res) => {
          u.name as "leadName"
        FROM projects p
        LEFT JOIN users u ON p.lead_id = u.id
-       WHERE p.workspace_id = $1
+       WHERE p.workspace_id = $1${projFilterT}
        ORDER BY p.position ASC, p.id ASC`,
-      [wsId],
+      queryParams,
     );
 
     const formatProjectRow = (r) => {
@@ -844,8 +1166,8 @@ exports.getCurrentWorkspaceAnalytics = async (req, res) => {
     // 4. Real Velocity Buckets Generator for 7d, 30d, 90d (Optimized & Trimmed)
     const tVelocityRows = await db.query(
       `SELECT 
-         DATE(t.updated_at) as update_date,
-         DATE(t.created_at) as create_date,
+         COALESCE(t.completed_at, t.updated_at) as update_ts,
+         t.created_at as create_ts,
          t.status,
          p.id as project_id,
          p.name as project_name,
@@ -854,14 +1176,14 @@ exports.getCurrentWorkspaceAnalytics = async (req, res) => {
          p.health as project_health
        FROM tasks t
        JOIN projects p ON t.project_id = p.id
-       WHERE p.workspace_id = $1 AND (t.updated_at >= NOW() - INTERVAL '90 days' OR t.created_at >= NOW() - INTERVAL '90 days')
-       ORDER BY t.updated_at DESC LIMIT 5000`,
-      [wsId],
+       WHERE p.workspace_id = $1${projFilterT} AND (COALESCE(t.completed_at, t.updated_at) >= NOW() - INTERVAL '90 days' OR t.created_at >= NOW() - INTERVAL '90 days')
+       ORDER BY COALESCE(t.completed_at, t.updated_at) DESC LIMIT 5000`,
+      queryParams,
     );
 
     const pVelocityRows = await db.query(
       `SELECT 
-         DATE(p.updated_at) as update_date,
+         p.updated_at as update_ts,
          p.id as project_id,
          p.name as project_name,
          p.identifier as project_identifier,
@@ -869,33 +1191,37 @@ exports.getCurrentWorkspaceAnalytics = async (req, res) => {
          p.health as project_health,
          p.status
        FROM projects p
-       WHERE p.workspace_id = $1 AND p.updated_at >= NOW() - INTERVAL '90 days' AND p.status = 'Done'
+       WHERE p.workspace_id = $1${projFilterT} AND p.updated_at >= NOW() - INTERVAL '90 days' AND p.status IN ('Completed', 'Done')
        ORDER BY p.updated_at DESC LIMIT 1000`,
-      [wsId],
+      queryParams,
     );
 
     const parsedTasks = tVelocityRows.rows.map((r) => ({
       ...r,
-      updateTime: r.update_date ? new Date(r.update_date).getTime() : 0,
-      createTime: r.create_date ? new Date(r.create_date).getTime() : 0,
+      updateTime: r.update_ts ? new Date(r.update_ts).getTime() : 0,
+      createTime: r.create_ts ? new Date(r.create_ts).getTime() : 0,
     }));
 
     const parsedProjects = pVelocityRows.rows.map((r) => ({
       ...r,
-      updateTime: r.update_date ? new Date(r.update_date).getTime() : 0,
+      updateTime: r.update_ts ? new Date(r.update_ts).getTime() : 0,
     }));
 
+    const nowMs = Date.now();
     const computeVelocityBuckets = (days, bucketCount) => {
-      const now = new Date();
       const buckets = [];
-      const stepDays = days / bucketCount;
+      const stepMs = (days * 86400000) / bucketCount;
+      const baseStartMs = nowMs - days * 86400000;
 
       for (let i = 0; i < bucketCount; i++) {
-        const startMs = now.getTime() - (days - i * stepDays) * 86400000;
-        const endMs = now.getTime() - (days - (i + 1) * stepDays) * 86400000;
+        const startMs = Math.round(baseStartMs + i * stepMs);
+        const endMs = Math.round(i === bucketCount - 1 ? nowMs : baseStartMs + (i + 1) * stepMs);
 
+        const bucketStart = new Date(startMs);
         const bucketEnd = new Date(endMs);
         const dateLabel = bucketEnd.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        const startLabel = bucketStart.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        const rangeLabel = stepMs <= 86400000 + 60000 ? dateLabel : `${startLabel} – ${dateLabel}`;
 
         const completedTaskRows = parsedTasks.filter((r) => {
           return r.status === "Done" && r.updateTime >= startMs && r.updateTime <= endMs;
@@ -935,12 +1261,15 @@ exports.getCurrentWorkspaceAnalytics = async (req, res) => {
           identifier: r.project_identifier,
           progress: 100,
           health: r.project_health || "On Track",
-          status: "Done",
+          status: "Completed",
           count: 1,
         }));
 
         buckets.push({
           date: dateLabel,
+          rangeLabel,
+          startIso: bucketStart.toISOString(),
+          endIso: bucketEnd.toISOString(),
           completed: completedTaskRows.length,
           created: createdTaskRows.length,
           shipped: shippedProjectRows.length,
@@ -963,18 +1292,26 @@ exports.getCurrentWorkspaceAnalytics = async (req, res) => {
       "90 days": computeVelocityBuckets(90, 10),
     };
 
-    // 5. Workload by user
+    // 5. Enriched contributor throughput & open workload by workspace member
     const workloadRes = await db.query(
       `SELECT 
+         u.id,
          u.name as user,
-         COUNT(t.id) as "openIssues"
-       FROM tasks t
-       JOIN projects p ON t.project_id = p.id
-       JOIN users u ON t.assignee_id = u.id
-       WHERE p.workspace_id = $1 AND t.status != 'Done' AND t.status != 'Canceled'
-       GROUP BY u.name
-       ORDER BY "openIssues" DESC`,
-      [wsId],
+         u.email,
+         u.avatar_url,
+         COALESCE(wm.role, 'Member') as role,
+         COUNT(t.id) FILTER (WHERE t.status != 'Done' AND t.status != 'Canceled')::int as "openIssues",
+         COUNT(t.id) FILTER (WHERE t.status = 'Done')::int as "completedIssues",
+         COUNT(t.id) FILTER (WHERE t.status != 'Done' AND t.status != 'Canceled' AND t.due_date IS NOT NULL AND t.due_date < NOW())::int as "overdueIssues",
+         COUNT(t.id) FILTER (WHERE t.status = 'In Progress' OR t.status = 'In Review')::int as "inProgressIssues"
+       FROM workspace_members wm
+       JOIN users u ON wm.user_id = u.id
+       LEFT JOIN tasks t ON t.assignee_id = u.id
+         AND t.project_id IN (SELECT id FROM projects WHERE workspace_id = $1${scopedProjId ? " AND id = $2" : ""})
+       WHERE wm.workspace_id = $1
+       GROUP BY u.id, u.name, u.email, u.avatar_url, wm.role
+       ORDER BY "completedIssues" DESC, "openIssues" DESC, u.name ASC`,
+      queryParams,
     );
 
     const stats = statsRes.rows[0] || {};
@@ -982,12 +1319,27 @@ exports.getCurrentWorkspaceAnalytics = async (req, res) => {
     const completedIssues = parseInt(stats.completedIssues) || 0;
     const activeIssues = parseInt(stats.activeIssues) || 0;
     const overdueIssues = parseInt(stats.overdueIssues) || 0;
+    const dueTodayIssues = parseInt(stats.dueTodayIssues) || 0;
     const onTimeDelivery = parseFloat(stats.onTimeDelivery) || 0;
-    const completedThisPeriod = parseInt(stats.completedThisPeriod) || completedIssues;
+
+    const completed7d = parseInt(stats.completed7d) || 0;
+    const completedPrior7d = parseInt(stats.completedPrior7d) || 0;
+    const created7d = parseInt(stats.created7d) || 0;
+    const completedThisPeriod = parseInt(stats.completedThisPeriod) || 0;
     const completedPriorPeriod = parseInt(stats.completedPriorPeriod) || 0;
-    const taskChangePct = completedPriorPeriod > 0 
-      ? Math.round(((completedThisPeriod - completedPriorPeriod) / completedPriorPeriod) * 100) 
-      : 0;
+    const created30d = parseInt(stats.created30d) || 0;
+    const completed90d = parseInt(stats.completed90d) || 0;
+    const completedPrior90d = parseInt(stats.completedPrior90d) || 0;
+    const created90d = parseInt(stats.created90d) || 0;
+
+    const calcDeltaPct = (curr, prev) => {
+      if (prev > 0) return Math.round(((curr - prev) / prev) * 100);
+      return curr > 0 ? 100 : 0;
+    };
+    const taskChangePct =
+      completedPriorPeriod > 0
+        ? Math.round(((completedThisPeriod - completedPriorPeriod) / completedPriorPeriod) * 100)
+        : 0;
 
     const pStats = pStatsRes.rows[0] || {};
     const totalProjects = parseInt(pStats.totalProjects) || 0;
@@ -998,14 +1350,71 @@ exports.getCurrentWorkspaceAnalytics = async (req, res) => {
     const atRiskProjects = parseInt(pStats.atRiskProjects) || 0;
     const offTrackProjects = parseInt(pStats.offTrackProjects) || 0;
     const overallCompletion = parseInt(pStats.overallCompletion) || 0;
+    const newProjects7d = parseInt(pStats.newProjects7d) || 0;
     const newProjectsThisPeriod = parseInt(pStats.newProjectsThisPeriod) || 0;
+    const newProjects90d = parseInt(pStats.newProjects90d) || 0;
+    const completedProjects7d = parseInt(pStats.completedProjects7d) || 0;
+    const completedProjects30d = parseInt(pStats.completedProjects30d) || 0;
+    const completedProjects90d = parseInt(pStats.completedProjects90d) || 0;
+
+    const mStats = milestoneStatsRes.rows[0] || {};
+    const totalMilestones = parseInt(mStats.total) || 0;
+    const completedMilestones = parseInt(mStats.completed) || 0;
+    const inProgressMilestones = parseInt(mStats.in_progress) || 0;
+    const pendingMilestones = parseInt(mStats.pending) || 0;
+    const overdueMilestones = parseInt(mStats.overdue) || 0;
+
+    const ce = cycleEffortRes.rows[0] || {};
+    const avgCycleHours = parseFloat(ce.avgCycleHours) || 0;
+    const medianCycleHours = parseFloat(ce.medianCycleHours) || 0;
+    const p90CycleHours = parseFloat(ce.p90CycleHours) || 0;
+    const totalEstimatedHours = parseFloat(ce.totalEstimatedHours) || 0;
+    const totalActualHours = parseFloat(ce.totalActualHours) || 0;
+    const effortAccuracyPct =
+      totalEstimatedHours > 0
+        ? Math.max(
+            0,
+            Math.round(
+              100 -
+                (Math.abs(totalActualHours - totalEstimatedHours) / totalEstimatedHours) * 100,
+            ),
+          )
+        : 100;
+
+    const stageOrder = ["In Review", "In Progress", "Todo", "Backlog"];
+    const agingByStage = stageOrder.map((st) => {
+      const found = agingRes.rows.find((r) => r.status === st);
+      return {
+        status: st,
+        d3: found?.d3 || 0,
+        d7: found?.d7 || 0,
+        d14: found?.d14 || 0,
+        d14p: found?.d14p || 0,
+        avgAgeDays: parseFloat(found?.avgAgeDays) || 0,
+        total: found?.total || 0,
+      };
+    });
+    const agingBuckets = agingByStage.reduce(
+      (acc, r) => ({
+        d3: acc.d3 + r.d3,
+        d7: acc.d7 + r.d7,
+        d14: acc.d14 + r.d14,
+        d14p: acc.d14p + r.d14p,
+        total: acc.total + r.total,
+      }),
+      { d3: 0, d7: 0, d14: 0, d14p: 0, total: 0 },
+    );
+
+    const bStat = blockerStatsRes.rows[0] || {};
 
     const payload = {
+      selectedProjectId: scopedProjId,
       stats: {
         totalIssues,
         completedIssues,
         activeIssues,
         overdueIssues,
+        dueTodayIssues,
         totalProjects,
         completedProjects,
         inProgressProjects,
@@ -1018,8 +1427,82 @@ exports.getCurrentWorkspaceAnalytics = async (req, res) => {
         overallCompletion,
         completionRate:
           totalIssues > 0 ? Math.round((completedIssues / totalIssues) * 100) : 0,
+        onTrackRate:
+          totalProjects > 0 ? Math.round((onTrackProjects / totalProjects) * 100) : 100,
         taskChangePct,
         newProjectsThisPeriod,
+      },
+      statsByRange: {
+        "7 days": {
+          completedIssues: completed7d,
+          priorCompletedIssues: completedPrior7d,
+          createdIssues: created7d,
+          taskChangePct: calcDeltaPct(completed7d, completedPrior7d),
+          newProjects: newProjects7d,
+          completedProjects: completedProjects7d,
+        },
+        "30 days": {
+          completedIssues: completedThisPeriod,
+          priorCompletedIssues: completedPriorPeriod,
+          createdIssues: created30d,
+          taskChangePct: calcDeltaPct(completedThisPeriod, completedPriorPeriod),
+          newProjects: newProjectsThisPeriod,
+          completedProjects: completedProjects30d,
+        },
+        "90 days": {
+          completedIssues: completed90d,
+          priorCompletedIssues: completedPrior90d,
+          createdIssues: created90d,
+          taskChangePct: calcDeltaPct(completed90d, completedPrior90d),
+          newProjects: newProjects90d,
+          completedProjects: completedProjects90d,
+        },
+      },
+      statusDistribution: {
+        total: totalIssues,
+        backlog: parseInt(stats.statusBacklog) || 0,
+        todo: parseInt(stats.statusTodo) || 0,
+        inProgress: parseInt(stats.statusInProgress) || 0,
+        inReview: parseInt(stats.statusInReview) || 0,
+        done: parseInt(stats.statusDone) || 0,
+        canceled: parseInt(stats.statusCanceled) || 0,
+      },
+      priorityCompletion: [
+        {
+          key: "urgent",
+          label: "Urgent",
+          done: parseInt(stats.urgentDone) || 0,
+          total: parseInt(stats.urgentTotal) || 0,
+        },
+        {
+          key: "high",
+          label: "High",
+          done: parseInt(stats.highDone) || 0,
+          total: parseInt(stats.highTotal) || 0,
+        },
+        {
+          key: "medium",
+          label: "Medium",
+          done: parseInt(stats.mediumDone) || 0,
+          total: parseInt(stats.mediumTotal) || 0,
+        },
+        {
+          key: "low",
+          label: "Low",
+          done: parseInt(stats.lowDone) || 0,
+          total: parseInt(stats.lowTotal) || 0,
+        },
+      ],
+      milestoneStats: {
+        total: totalMilestones,
+        completed: completedMilestones,
+        inProgress: inProgressMilestones,
+        pending: pendingMilestones,
+        overdue: overdueMilestones,
+        completionRate:
+          totalMilestones > 0
+            ? Math.round((completedMilestones / totalMilestones) * 100)
+            : 0,
       },
       velocity: velocitySeries,
       projectHealth: {
@@ -1034,23 +1517,196 @@ exports.getCurrentWorkspaceAnalytics = async (req, res) => {
           onTrack: allFormattedProjects.filter((p) => p.health === "On Track"),
           atRisk: allFormattedProjects.filter((p) => p.health === "At Risk"),
           offTrack: allFormattedProjects.filter((p) => p.health === "Off Track"),
-          completed: allFormattedProjects.filter((p) => p.status === "Done"),
+          completed: allFormattedProjects.filter(
+            (p) => p.status === "Completed" || p.status === "Done",
+          ),
           inProgress: allFormattedProjects.filter(
             (p) =>
+              p.status !== "Completed" &&
               p.status !== "Done" &&
+              p.status !== "Canceled" &&
               p.health !== "At Risk" &&
               p.health !== "Off Track",
           ),
         },
       },
       projectsToWatch: pWatchList,
+      allProjects: allFormattedProjects,
       workload: workloadRes.rows,
+      diagnostics: {
+        cycleTime: {
+          avgHours: avgCycleHours,
+          medianHours: medianCycleHours,
+          p90Hours: p90CycleHours,
+          doneCount: parseInt(ce.doneCount) || 0,
+          byPriority: [
+            {
+              key: "urgent",
+              label: "Urgent",
+              avgHours: parseFloat(ce.urgentCycleHours) || 0,
+              count: parseInt(ce.urgentDoneCount) || 0,
+            },
+            {
+              key: "high",
+              label: "High",
+              avgHours: parseFloat(ce.highCycleHours) || 0,
+              count: parseInt(ce.highDoneCount) || 0,
+            },
+            {
+              key: "medium",
+              label: "Medium",
+              avgHours: parseFloat(ce.mediumCycleHours) || 0,
+              count: parseInt(ce.mediumDoneCount) || 0,
+            },
+            {
+              key: "low",
+              label: "Low",
+              avgHours: parseFloat(ce.lowCycleHours) || 0,
+              count: parseInt(ce.lowDoneCount) || 0,
+            },
+          ],
+        },
+        effort: {
+          totalEstimatedHours,
+          totalActualHours,
+          varianceHours: Math.round((totalActualHours - totalEstimatedHours) * 10) / 10,
+          accuracyPct: effortAccuracyPct,
+          overrunCount: parseInt(ce.overrunCount) || 0,
+          trackedCount: parseInt(ce.trackedEffortCount) || 0,
+          byDomain: domainEffortRes.rows.map((r) => ({
+            domain: r.domain,
+            projectCount: r.projectCount || 0,
+            totalTasks: r.totalTasks || 0,
+            doneTasks: r.doneTasks || 0,
+            estimatedHours: parseFloat(r.estimatedHours) || 0,
+            actualHours: parseFloat(r.actualHours) || 0,
+          })),
+          byProject: projectEffortRes.rows.map((r) => ({
+            id: r.id,
+            name: r.name,
+            identifier: r.identifier,
+            health: r.health || "On Track",
+            status: r.status,
+            progress: r.progress || 0,
+            estimatedHours: parseFloat(r.estimatedHours) || 0,
+            actualHours: parseFloat(r.actualHours) || 0,
+            overdueTasks: r.overdueTasks || 0,
+            overdueMilestones: r.overdueMilestones || 0,
+          })),
+        },
+        aging: {
+          buckets: agingBuckets,
+          byStage: agingByStage,
+        },
+        blockers: {
+          dependencyCount: bStat.dependencyCount || 0,
+          blockedTaskCount: bStat.blockedTaskCount || 0,
+          unresolvedBlockerCount: bStat.unresolvedBlockerCount || 0,
+          topBlockers: topBlockersRes.rows.map((r) => ({
+            ...r,
+            blockerIdentifier: r.projectIdentifier
+              ? `${r.projectIdentifier}-${r.blockerId}`
+              : `TASK-${r.blockerId}`,
+          })),
+        },
+        projectsList: workspaceProjectsListRes.rows,
+      },
     };
 
     res.json(payload);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Server error" });
+  }
+};
+
+exports.getAnalyticsDrilldown = async (req, res) => {
+  if (!req.workspace)
+    return res.status(404).json({ error: "No active workspace context" });
+
+  const wsId = req.workspace.id;
+  const metric = String(req.query.metric || "completed");
+  const startRaw = req.query.start;
+  const endRaw = req.query.end;
+  const rawProjectId = req.query?.projectId ? parseInt(req.query.projectId, 10) : null;
+  const scopedProjId = Number.isInteger(rawProjectId) && rawProjectId > 0 ? rawProjectId : null;
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 40, 1), 100);
+
+  const startDate = new Date(startRaw);
+  const endDate = new Date(endRaw);
+  if (
+    !startRaw ||
+    !endRaw ||
+    Number.isNaN(startDate.getTime()) ||
+    Number.isNaN(endDate.getTime())
+  ) {
+    return res.status(400).json({ error: "Valid start and end timestamps are required" });
+  }
+
+  try {
+    const params = scopedProjId
+      ? [wsId, startDate.toISOString(), endDate.toISOString(), limit, scopedProjId]
+      : [wsId, startDate.toISOString(), endDate.toISOString(), limit];
+    const projScopeSql = scopedProjId ? " AND p.id = $5" : "";
+
+    if (metric === "shipped") {
+      const { rows } = await db.query(
+        `SELECT p.id, p.name, p.identifier, p.progress, p.health, p.status,
+                (SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id) as count
+         FROM projects p
+         WHERE p.workspace_id = $1
+           AND p.status IN ('Completed', 'Done')
+           AND p.updated_at >= $2
+           AND p.updated_at <= $3${projScopeSql}
+         ORDER BY p.updated_at DESC
+         LIMIT $4`,
+        params,
+      );
+      return res.json({ tasks: [], projects: rows });
+    }
+
+    const timeFilter =
+      metric === "created"
+        ? `t.created_at >= $2 AND t.created_at <= $3`
+        : `t.status = 'Done' AND COALESCE(t.completed_at, t.updated_at) >= $2 AND COALESCE(t.completed_at, t.updated_at) <= $3`;
+
+    const orderCol =
+      metric === "created"
+        ? `t.created_at DESC`
+        : `COALESCE(t.completed_at, t.updated_at) DESC`;
+
+    const { rows } = await db.query(
+      `SELECT
+         t.id,
+         t.title,
+         t.status,
+         t.priority,
+         t.due_date,
+         p.id as "projectId",
+         p.name as "projectName",
+         p.identifier as "projectIdentifier",
+         u.name as "assigneeName",
+         u.avatar_url as "assigneeAvatar"
+       FROM tasks t
+       JOIN projects p ON t.project_id = p.id
+       LEFT JOIN users u ON t.assignee_id = u.id
+       WHERE p.workspace_id = $1 AND ${timeFilter}${projScopeSql}
+       ORDER BY ${orderCol}
+       LIMIT $4`,
+      params,
+    );
+
+    const tasks = rows.map((r) => ({
+      ...r,
+      taskIdentifier: r.projectIdentifier
+        ? `${r.projectIdentifier}-${r.id}`
+        : `TASK-${r.id}`,
+    }));
+
+    return res.json({ tasks });
+  } catch (err) {
+    console.error("Error fetching analytics drilldown:", err);
+    return res.status(500).json({ error: "Server error" });
   }
 };
 
@@ -1227,6 +1883,15 @@ exports.updateWorkspaceMemberRole = async (req, res) => {
     );
 
     await client.query("COMMIT");
+    try {
+      safeGetIO()
+        ?.to(`workspace_${req.workspace.id}`)
+        .emit("MEMBER_ROLE_UPDATED", {
+          workspaceId: req.workspace.id,
+          userId: rows[0]?.user_id ?? parseInt(userId, 10),
+          role: rows[0]?.role ?? role,
+        });
+    } catch (e) {}
     res.json(rows[0]);
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});

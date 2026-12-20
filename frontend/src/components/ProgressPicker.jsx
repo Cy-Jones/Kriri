@@ -1,58 +1,49 @@
-import { useRef, useEffect } from "react";
+import { useEffect } from "react";
+import { RiCheckLine } from "@remixicon/react";
+import PickerPortal from "./PickerPortal";
+import { cx } from "@/utils/cx";
 
 export default function ProgressPicker({ value, onChange, onClose, align = "left" }) {
-  const popoverRef = useRef(null);
-
   useEffect(() => {
-    function handleClickOutside(event) {
-      if (popoverRef.current && !popoverRef.current.contains(event.target)) {
-        onClose();
-      }
+    function handleKeyDown(e) {
+      if (e.key === "Escape") onClose();
     }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
   const options = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
-  const alignClass = align === "right" ? "right-0" : "left-0";
 
   return (
-    <div
-      ref={popoverRef}
-      className={`absolute top-full ${alignClass} mt-2 bg-white dark:bg-[var(--surface-elevated,#1e1f21)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-xl shadow-2xl w-[200px] z-50 text-zinc-900 dark:text-white py-2 max-h-[300px] overflow-y-auto`}
-    >
-      <div className="px-3 pb-2 mb-2 border-b border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] text-[12px] text-zinc-500 dark:text-[#8a8f98]">
-        Set progress
-      </div>
-      {options.map((opt) => (
-        <div
-          key={opt}
-          onClick={() => {
-            onChange(opt);
-            onClose();
-          }}
-          className={`flex items-center justify-between px-3 py-1.5 cursor-pointer hover:bg-black/5 dark:hover:bg-white/[0.06] rounded-md transition-colors mx-1 ${
-            value === opt ? "bg-black/[0.04] dark:bg-white/[0.04]" : ""
-          }`}
-        >
-          <span className="text-[13px] text-zinc-800 dark:text-[#d1d2d5]">{opt}%</span>
-          {value === opt && (
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="text-zinc-800 dark:text-[#d1d2d5]"
-            >
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          )}
+    <PickerPortal onClose={onClose} align={align}>
+      <div className="flex w-[184px] max-h-[300px] flex-col overflow-hidden rounded-[14px] border border-border-button-default bg-background-primary-default text-text-primary shadow-dropdown animate-in fade-in-0 zoom-in-95 duration-150">
+        <div className="border-b border-separator-border px-3 py-2 text-caption-1-medium text-text-secondary">
+          Set progress
         </div>
-      ))}
-    </div>
+        <div className="custom-scrollbar flex flex-col gap-0.5 overflow-y-auto p-1">
+          {options.map((opt) => {
+            const isSelected = value === opt;
+            return (
+              <button
+                type="button"
+                key={opt}
+                onClick={() => {
+                  onChange(opt);
+                  onClose();
+                }}
+                className={cx(
+                  "flex w-full cursor-pointer items-center justify-between rounded-2lg px-2 py-1.5 text-start transition-colors outline-none",
+                  "hover:bg-dropdown-item-hover-background focus-visible:bg-dropdown-item-hover-background",
+                  isSelected && "bg-dropdown-item-hover-background"
+                )}
+              >
+                <span className="text-body-2-medium text-text-primary tabular-nums">{opt}%</span>
+                {isSelected && <RiCheckLine className="size-4 text-foreground-icon-primary" />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </PickerPortal>
   );
 }

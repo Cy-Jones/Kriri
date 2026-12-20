@@ -1,18 +1,16 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "motion/react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { Search, X } from "lucide-react";
+import { Modal } from "@/components/base/modal/modal";
+import { CloseButton } from "@/components/base/buttons/close-button";
 import {
   shortcutTokens,
   shortcutFromEvent,
-  normalizeShortcut,
 } from "@/registry/components/shortcut-recorder/shortcut-recorder";
 import {
   getPlatformPreference,
   setPlatformPreference,
   getCustomShortcuts,
   saveCustomShortcut,
-  DEFAULT_SHORTCUTS,
 } from "../lib/shortcutsConfig";
 
 export default function KeyboardShortcutsHelp({ isOpen, onOpenChange }) {
@@ -105,13 +103,6 @@ export default function KeyboardShortcutsHelp({ isOpen, onOpenChange }) {
         return;
       }
 
-      // Close on escape when not recording
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onOpenChange(false);
-        return;
-      }
-
       // Held key detection for cheatsheet
       setHeldKeys((prev) => {
         const next = new Set(prev);
@@ -155,26 +146,16 @@ export default function KeyboardShortcutsHelp({ isOpen, onOpenChange }) {
       setLiveMods([]);
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("keyup", handleKeyUp, true);
     window.addEventListener("blur", handleWindowBlur);
 
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("keyup", handleKeyUp, true);
       window.removeEventListener("blur", handleWindowBlur);
     };
   }, [isOpen, recordingField, platform, onOpenChange]);
-
-  // Lock body scroll when modal is open
-  useEffect(() => {
-    if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = originalOverflow;
-    };
-  }, [isOpen]);
 
   // Cheatsheet Group Definitions (synced dynamically with actual Kriri commands)
   const cheatsheetGroups = useMemo(() => {
@@ -186,6 +167,11 @@ export default function KeyboardShortcutsHelp({ isOpen, onOpenChange }) {
             label: "Open command palette",
             shortcut: shortcuts.openCommandMenu || "mod+k",
             keywords: "search cmd k spotlight palette actions menu",
+          },
+          {
+            label: "Search sidebar",
+            shortcut: "mod+l",
+            keywords: "sidebar search filter nav navigation cmd l",
           },
           {
             label: "Create task",
@@ -248,9 +234,14 @@ export default function KeyboardShortcutsHelp({ isOpen, onOpenChange }) {
             keywords: "kanban board workflow cards status",
           },
           {
-            label: "Go to Settings",
+            label: "Open Preferences",
             shortcut: "g then s",
-            keywords: "settings preferences account configuration",
+            keywords: "preferences theme appearance notifications shortcuts account",
+          },
+          {
+            label: "Workspace Settings",
+            shortcut: "g then k",
+            keywords: "workspace settings organization members administration configuration",
           },
           {
             label: "Go to Team",
@@ -395,7 +386,7 @@ export default function KeyboardShortcutsHelp({ isOpen, onOpenChange }) {
     return (
       <span
         key={label}
-        className={`inline-flex items-center justify-center font-mono font-medium select-none transition-all ${
+        className={`inline-flex items-center justify-center font-mono font-medium select-none transition-[transform,background-color,box-shadow] ${
           isSm
             ? "min-w-[22px] h-[22px] px-1.5 rounded-[5px] text-[11px]"
             : "min-w-[26px] h-[26px] px-2 rounded-[7px] text-[12px]"
@@ -434,7 +425,7 @@ export default function KeyboardShortcutsHelp({ isOpen, onOpenChange }) {
             setRecordingField(fieldKey);
             setLiveMods([]);
           }}
-          className={`h-[42px] px-3 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${
+          className={`h-[42px] px-3 rounded-xl border flex items-center justify-between cursor-pointer transition-colors ${
             isRecording
               ? "bg-black/[0.04] dark:bg-[#1f2026] border-zinc-900/40 dark:border-white/40 ring-1 ring-zinc-900/20 dark:ring-white/20"
               : "bg-white dark:bg-[#18191c] border-black/10 dark:border-white/[0.08] hover:border-black/20 dark:hover:border-white/20"
@@ -482,200 +473,184 @@ export default function KeyboardShortcutsHelp({ isOpen, onOpenChange }) {
     );
   };
 
-  return createPortal(
-    <AnimatePresence>
-      {isOpen ? (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="shortcuts-dialog-title"
-        >
-          {/* Dimmed backdrop */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            onClick={() => onOpenChange(false)}
-            className="fixed inset-0 bg-black/60 [backdrop-filter:blur(8px)]"
-          />
+  return (
+    <Modal
+      size="2xl"
+      isOpen={Boolean(isOpen)}
+      onOpenChange={onOpenChange}
+      isKeyboardDismissDisabled={Boolean(recordingField)}
+      aria-label="Shortcuts"
+      className="flex-col md:flex-row p-7 sm:p-8 gap-8 sm:gap-10 max-h-[90vh] text-text-primary"
+    >
+      {/* LEFT COLUMN: Core Rebindable Commands */}
+      <div className="w-full md:w-[310px] flex-none flex flex-col justify-between space-y-6">
+        <div className="space-y-5">
+          {/* Header: Title + Mac/Windows Segmented Toggle */}
+          <div className="flex items-center justify-between gap-2">
+            <h2
+              id="shortcuts-dialog-title"
+              className="text-title-3-semibold text-text-primary tracking-tight"
+            >
+              Shortcuts
+            </h2>
 
-          {/* Dialog Container */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 8 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[860px] bg-white dark:bg-[var(--surface-elevated,#141517)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] rounded-[28px] shadow-2xl dark:shadow-[0_24px_64px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col md:flex-row p-7 sm:p-8 gap-8 sm:gap-10 max-h-[90vh]"
-          >
-            {/* LEFT COLUMN: Core Rebindable Commands */}
-            <div className="w-full md:w-[310px] flex-none flex flex-col justify-between space-y-6">
-              <div className="space-y-5">
-                {/* Header: Title + Mac/Windows Segmented Toggle */}
-                <div className="flex items-center justify-between">
-                  <h2
-                    id="shortcuts-dialog-title"
-                    className="text-lg font-semibold text-zinc-900 dark:text-white tracking-tight"
-                  >
-                    Shortcuts
-                  </h2>
-
-                  {/* Segmented Pill Switcher */}
-                  <div className="bg-black/[0.04] dark:bg-[#1f2024] p-1 rounded-full border border-black/10 dark:border-white/[0.06] flex items-center gap-0.5">
-                    <button
-                      type="button"
-                      onClick={() => handleTogglePlatform("mac")}
-                      className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
-                        platform === "mac"
-                          ? "bg-white text-zinc-900 dark:bg-[#2c2d33] dark:text-white shadow-sm"
-                          : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
-                      }`}
-                    >
-                      Mac
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleTogglePlatform("other")}
-                      className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
-                        platform === "other"
-                          ? "bg-white text-zinc-900 dark:bg-[#2c2d33] dark:text-white shadow-sm"
-                          : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
-                      }`}
-                    >
-                      Windows
-                    </button>
-                  </div>
-                </div>
-
-                {/* 3 Core Commands Recorders */}
-                <div className="space-y-4">
-                  {renderRecorderField("Open command menu", "openCommandMenu")}
-                  {renderRecorderField("Create task", "createIssue")}
-                  {renderRecorderField("Toggle sidebar", "toggleSidebar")}
-                </div>
-              </div>
-
-              {/* Bottom Test Link / Interactive Hint */}
-              <div
-                onClick={handleTestCommand}
-                className="pt-4 border-t border-black/[0.08] dark:border-white/[0.06] group cursor-pointer"
+            {/* Segmented Pill Switcher */}
+            <div className="bg-segmented-control-background p-1 rounded-full border border-separator-border flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => handleTogglePlatform("mac")}
+                className={`px-3 py-1 rounded-full text-caption-1-medium transition-colors cursor-pointer ${
+                  platform === "mac"
+                    ? "bg-segmented-control-selected-background text-text-primary shadow-card"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
               >
-                <div className="flex items-center gap-1.5 text-[13px] text-zinc-600 group-hover:text-zinc-900 dark:text-zinc-400 dark:group-hover:text-zinc-200 transition-colors">
-                  <span>Press</span>
-                  <div className="inline-flex items-center gap-1">
-                    {shortcutTokens(
-                      shortcuts.openCommandMenu || "mod+k",
-                      platform
-                    ).map((token) => renderKeyCap(token.label, false, true, token.id))}
-                  </div>
-                </div>
-                <div className="text-[12px] text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300 transition-colors mt-0.5">
-                  here to open the command menu
-                </div>
-              </div>
+                Mac
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTogglePlatform("other")}
+                className={`px-3 py-1 rounded-full text-caption-1-medium transition-colors cursor-pointer ${
+                  platform === "other"
+                    ? "bg-segmented-control-selected-background text-text-primary shadow-card"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                Windows
+              </button>
             </div>
+          </div>
 
-            {/* RIGHT COLUMN: Searchable Cheatsheet */}
-            <div className="flex-1 min-w-0 flex flex-col space-y-3">
-              {/* Search Bar */}
-              <div className="relative flex items-center h-[42px] px-3.5 rounded-xl bg-black/[0.03] dark:bg-[var(--surface,#18191c)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.08))] focus-within:border-black/20 dark:focus-within:border-[var(--kriri-accent,#5e6ad2)] transition-colors flex-none">
-                <Search className="w-4 h-4 text-zinc-400 flex-none mr-2.5" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search shortcuts"
-                  className="w-full bg-transparent text-[13px] text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 outline-none"
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery("");
-                      searchInputRef.current?.focus();
-                    }}
-                    className="p-1 rounded text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors flex-none"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              {/* Grouped Shortcuts List */}
-              <div className="flex-1 overflow-y-auto pr-1 space-y-5 scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-white/10 scrollbar-track-transparent">
-                {filteredGroups.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-zinc-400 dark:text-zinc-500">
-                    No shortcuts match “{searchQuery}”
-                  </div>
-                ) : (
-                  filteredGroups.map((group) => (
-                    <div key={group.label} className="space-y-1.5">
-                      <div className="text-[12px] font-medium text-zinc-600 dark:text-zinc-400 select-none">
-                        {group.label}
-                      </div>
-                      <div className="space-y-0.5">
-                        {group.items.map((item) => {
-                          const tokens = shortcutTokens(item.shortcut, platform);
-                          const tokenIds = tokens.map((t) => t.id);
-
-                          // Holding modifier logic: light caps and dim non-matching rows
-                          const hasHeldModifiers = isHeldModifierActive;
-                          const matchesHeld =
-                            hasHeldModifiers &&
-                            tokenIds.some((id) => heldKeys.has(id));
-                          const isDimmed =
-                            hasHeldModifiers && !matchesHeld;
-
-                          return (
-                            <div
-                              key={item.label}
-                              className={`flex items-center justify-between py-2 px-2.5 -mx-2.5 rounded-lg transition-all ${
-                                matchesHeld
-                                  ? "bg-black/[0.05] text-zinc-900 dark:bg-white/[0.06] dark:text-white"
-                                  : isDimmed
-                                  ? "opacity-35"
-                                  : "hover:bg-black/[0.03] dark:hover:bg-white/[0.03]"
-                              }`}
-                            >
-                              <span className="text-[13px] text-zinc-700 dark:text-zinc-300 truncate pr-3 select-none">
-                                {item.label}
-                              </span>
-
-                              <div className="flex items-center gap-1 flex-none">
-                                {tokens.map((token) => {
-                                  const isCapLit =
-                                    heldKeys.has(token.id) ||
-                                    (token.id === "meta" && heldKeys.has("meta")) ||
-                                    (token.id === "ctrl" && heldKeys.has("ctrl")) ||
-                                    (token.id === "alt" && heldKeys.has("alt")) ||
-                                    (token.id === "shift" && heldKeys.has("shift"));
-
-                                  return renderKeyCap(
-                                    token.label,
-                                    isCapLit,
-                                    false,
-                                    token.id
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </motion.div>
+          {/* 3 Core Commands Recorders */}
+          <div className="space-y-4">
+            {renderRecorderField("Open command menu", "openCommandMenu")}
+            {renderRecorderField("Create task", "createIssue")}
+            {renderRecorderField("Toggle sidebar", "toggleSidebar")}
+          </div>
         </div>
-      ) : null}
-    </AnimatePresence>,
-    document.body
+
+        {/* Bottom Test Link / Interactive Hint */}
+        <div
+          onClick={handleTestCommand}
+          className="pt-4 border-t border-separator-border group cursor-pointer"
+        >
+          <div className="flex items-center gap-1.5 text-body-2-regular text-text-secondary group-hover:text-text-primary transition-colors">
+            <span>Press</span>
+            <div className="inline-flex items-center gap-1">
+              {shortcutTokens(
+                shortcuts.openCommandMenu || "mod+k",
+                platform
+              ).map((token) => renderKeyCap(token.label, false, true, token.id))}
+            </div>
+          </div>
+          <div className="text-caption-1-regular text-text-tertiary group-hover:text-text-secondary transition-colors mt-0.5">
+            here to open the command menu
+          </div>
+        </div>
+      </div>
+
+      {/* RIGHT COLUMN: Searchable Cheatsheet */}
+      <div className="flex-1 min-w-0 flex flex-col space-y-3 min-h-0">
+        {/* Search Bar + Close */}
+        <div className="flex items-center gap-2 flex-none">
+          <div className="relative flex flex-1 items-center h-[42px] px-3.5 rounded-xl bg-background-secondary-default border border-separator-border focus-within:border-border-focus-ring transition-colors">
+            <Search className="w-4 h-4 text-text-tertiary flex-none mr-2.5" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search shortcuts"
+              className="w-full bg-transparent text-body-2-regular text-text-primary placeholder:text-text-placeholder outline-none"
+              spellCheck={false}
+              autoComplete="off"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  searchInputRef.current?.focus();
+                }}
+                className="p-1 rounded text-text-tertiary hover:text-text-primary transition-colors flex-none cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <CloseButton
+            size="sm"
+            aria-label="Close"
+            onClick={() => onOpenChange(false)}
+          />
+        </div>
+
+        {/* Grouped Shortcuts List */}
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-5 scrollbar-thin">
+          {filteredGroups.length === 0 ? (
+            <div className="py-12 text-center text-caption-1-regular text-text-tertiary">
+              No shortcuts match “{searchQuery}”
+            </div>
+          ) : (
+            filteredGroups.map((group) => (
+              <div key={group.label} className="space-y-1.5">
+                <div className="text-caption-1-medium text-text-secondary select-none">
+                  {group.label}
+                </div>
+                <div className="space-y-0.5">
+                  {group.items.map((item) => {
+                    const tokens = shortcutTokens(item.shortcut, platform);
+                    const tokenIds = tokens.map((t) => t.id);
+
+                    // Holding modifier logic: light caps and dim non-matching rows
+                    const hasHeldModifiers = isHeldModifierActive;
+                    const matchesHeld =
+                      hasHeldModifiers &&
+                      tokenIds.some((id) => heldKeys.has(id));
+                    const isDimmed =
+                      hasHeldModifiers && !matchesHeld;
+
+                    return (
+                      <div
+                        key={item.label}
+                        className={`flex items-center justify-between py-2 px-2.5 -mx-2.5 rounded-lg transition-all ${
+                          matchesHeld
+                            ? "bg-background-primary-hover text-text-primary"
+                            : isDimmed
+                            ? "opacity-35"
+                            : "hover:bg-background-primary-hover/70"
+                        }`}
+                      >
+                        <span className="text-body-2-regular text-text-primary truncate pr-3 select-none">
+                          {item.label}
+                        </span>
+
+                        <div className="flex items-center gap-1 flex-none">
+                          {tokens.map((token) => {
+                            const isCapLit =
+                              heldKeys.has(token.id) ||
+                              (token.id === "meta" && heldKeys.has("meta")) ||
+                              (token.id === "ctrl" && heldKeys.has("ctrl")) ||
+                              (token.id === "alt" && heldKeys.has("alt")) ||
+                              (token.id === "shift" && heldKeys.has("shift"));
+
+                            return renderKeyCap(
+                              token.label,
+                              isCapLit,
+                              false,
+                              token.id
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </Modal>
   );
 }

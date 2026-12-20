@@ -11,15 +11,15 @@ const {
 router.use(verifyToken);
 
 // Viewers and above can view tasks
-router.get("/", requireMinimumRole("Viewer"), taskController.getAllTasks);
-router.get("/:id", requireMinimumRole("Viewer"), taskController.getTaskById);
+router.get("/", requireMinimumRole("Guest"), taskController.getAllTasks);
+router.get("/:id", requireMinimumRole("Guest"), taskController.getTaskById);
 
 // Subtasks (Module 15)
-router.get("/:id/subtasks", requireMinimumRole("Viewer"), taskController.getSubtasks);
+router.get("/:id/subtasks", requireMinimumRole("Guest"), taskController.getSubtasks);
 router.post("/:id/subtasks", requireMinimumRole("Member"), taskController.createSubtask);
 
 // Dependencies (Module 16)
-router.get("/:id/dependencies", requireMinimumRole("Viewer"), taskController.getTaskDependencies);
+router.get("/:id/dependencies", requireMinimumRole("Guest"), taskController.getTaskDependencies);
 router.post("/:id/dependencies", requireMinimumRole("Member"), taskController.addTaskDependency);
 router.delete("/:id/dependencies/:dependsOnTaskId", requireMinimumRole("Member"), taskController.removeTaskDependency);
 

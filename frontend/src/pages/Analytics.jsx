@@ -1,36 +1,61 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useUser, useOrganization } from "@clerk/react";
+import { useSocket } from "../contexts/useSocket";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Cell,
-} from "recharts";
+  createAnalyticsRefreshScheduler,
+  subscribeAnalyticsRealtime,
+} from "../lib/analyticsRealtime";
 import {
-  ArrowUp,
-  ArrowDown,
-  ArrowUpRight,
-  ChevronDown,
-  Layers,
-  Cpu,
-  Smartphone,
+  RefreshCw,
+  Download,
+  Filter,
+  MoreHorizontal,
+  Check,
   X,
-  CheckCircle2,
+  RotateCcw,
+  Layers,
   Menu,
 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
-import ViewSwitcher from "../components/ViewSwitcher";
+import {
+  RiGitBranchLine,
+  RiHourglassLine,
+  RiSpeedUpLine,
+  RiTimeLine,
+} from "@remixicon/react";
+import { StatCards } from "@/components/application/dashboard/stat-cards";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@/components/base/segmented-control/segmented-control";
+import { Button } from "@/components/base/buttons/button";
 import { AnalyticsSkeleton } from "../components/skeletons/PageSkeletons";
 import TaskDetailsModal from "../components/TaskDetailsModal";
+import {
+  ActionMenu,
+  ActionMenuItem,
+  ActionMenuSeparator,
+} from "../components/ActionMenu";
+import ActionTooltip from "../components/ActionTooltip";
+import { getStatusIcon } from "../components/StatusPicker";
+import { getHealthIcon } from "../components/HealthPicker";
+import { normalizeProjectStatus } from "../lib/projectStatuses";
 import { Plot as Chart } from "@lucasmarkes/hairline/react";
 import { useTheme } from "../contexts/ThemeContext";
 import { useDeferredSkeleton } from "../hooks/useDeferredSkeleton";
+import { playUiSound } from "../lib/sound";
+import RoleAccessNotice from "../components/RoleAccessNotice";
+import { useWorkspaceRole } from "../hooks/useWorkspaceRole";
+import {
+  WorkVelocityPanel,
+  CycleTimeBreakdownPanel,
+  QueueAgingMatrixPanel,
+  DomainEffortPanel,
+  BlockerChainsPanel,
+  ProjectVariancePanel,
+  formatDurationHours,
+} from "../components/analytics/AnalyticsPanels";
 
 export default function Analytics() {
   const navigate = useNavigate();
@@ -42,54 +67,147 @@ export default function Analytics() {
       try {
         const stored = localStorage.getItem("kriri:cache:analytics_data");
         if (stored) return JSON.parse(stored);
-      } catch {}
+      } catch {
+        // Ignore storage read error
+      }
     }
     return null;
   });
-  const [loading, setLoading] = useState(() => (typeof window !== "undefined" && import.meta.env.DEV && (window.__AUDIT_MOCK_AUTH__ || window.localStorage.getItem("audit_mock_auth") === "true") ? false : !data));
+  const [loading, setLoading] = useState(() =>
+    typeof window !== "undefined" &&
+    import.meta.env.DEV &&
+    (window.__AUDIT_MOCK_AUTH__ ||
+      window.localStorage.getItem("audit_mock_auth") === "true")
+      ? false
+      : !data,
+  );
+  const [refreshing, setRefreshing] = useState(false);
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [projectSearchTerm, setProjectSearchTerm] = useState("");
+  const filterSearchInputRef = useRef(null);
   const [timeRange, setTimeRange] = useState("30 days");
-  const [velocityMetric, setVelocityMetric] = useState("completed"); // "completed" | "created" | "shipped"
-  const [velocityDrilldownView, setVelocityDrilldownView] = useState("tasks"); // "tasks" | "projects"
+  const [velocityMetric, setVelocityMetric] = useState("completed");
+  const [velocityDrilldownView, setVelocityDrilldownView] = useState("tasks");
   const [selectedVelocityDate, setSelectedVelocityDate] = useState(null);
+  const [drilldownState, setDrilldownState] = useState({
+    loading: false,
+    tasks: [],
+    projects: [],
+  });
   const [selectedTaskId, setSelectedTaskId] = useState(null);
-  const [expandedBracket, setExpandedBracket] = useState(null); // "completed" | "inProgress" | "atRisk" | null
   const { user, isLoaded } = useUser();
   const { organization } = useOrganization();
+  const { role: workspaceRole, isGuest, canViewAnalytics } = useWorkspaceRole();
+  const socket = useSocket();
+  const isMountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+  const drilldownSeqRef = useRef(0);
+  const lastFetchedAtRef = useRef(0);
 
   useEffect(() => {
-    setSelectedVelocityDate(null);
-  }, [timeRange, velocityMetric]);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
-  const fetchAnalytics = async () => {
-    try {
-      const res = await api.get("/workspaces/current/analytics");
-      setData(res);
-      api.setCached("/workspaces/current/analytics", res);
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem("kriri:cache:analytics_data", JSON.stringify(res));
-        } catch {}
+  const analyticsEndpoint = selectedProjectId
+    ? `/workspaces/current/analytics?projectId=${encodeURIComponent(selectedProjectId)}`
+    : "/workspaces/current/analytics";
+
+  const fetchAnalytics = useCallback(
+    async (forceFresh = false, { silent = false } = {}) => {
+      if (organization?.id && !canViewAnalytics) return;
+      const seq = ++requestSeqRef.current;
+      if (forceFresh && !silent) setRefreshing(true);
+      try {
+        const res = await api.get(analyticsEndpoint, {
+          noCache: forceFresh,
+        });
+        if (!isMountedRef.current || seq !== requestSeqRef.current) return;
+        lastFetchedAtRef.current = Date.now();
+        setData(res);
+        if (!selectedProjectId) {
+          api.setCached("/workspaces/current/analytics", res);
+          if (typeof window !== "undefined") {
+            try {
+              localStorage.setItem("kriri:cache:analytics_data", JSON.stringify(res));
+            } catch {
+              // Ignore quota error
+            }
+          }
+        }
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          console.error("Error fetching analytics:", err);
+        }
+      } finally {
+        if (forceFresh && !silent && isMountedRef.current) {
+          setRefreshing(false);
+        }
       }
-    } catch (err) {
-      console.error("Error fetching analytics:", err);
-    }
-  };
+    },
+    [analyticsEndpoint, selectedProjectId],
+  );
 
   useEffect(() => {
+    let isActive = true;
     const init = async () => {
       try {
         if (!data) setLoading(true);
-        await fetchAnalytics();
+        await fetchAnalytics(false);
       } finally {
-        setLoading(false);
+        if (isActive) setLoading(false);
       }
     };
-    if ((isLoaded && user) || (typeof window !== "undefined" && import.meta.env.DEV && (window.__AUDIT_MOCK_AUTH__ || window.localStorage.getItem("audit_mock_auth") === "true"))) {
+    const isMock =
+      typeof window !== "undefined" &&
+      import.meta.env.DEV &&
+      (window.__AUDIT_MOCK_AUTH__ ||
+        window.localStorage.getItem("audit_mock_auth") === "true");
+    if ((isLoaded && user) || isMock) {
       init();
     }
-  }, [organization?.id, isLoaded, user?.id]);
+    return () => {
+      isActive = false;
+    };
+  }, [organization?.id, isLoaded, user?.id, fetchAnalytics]);
 
-  // Real velocity data from backend database aggregation
+  useEffect(() => {
+    if (!isFilterOpen) return;
+    const handleEsc = (e) => {
+      if (e.key === "Escape") {
+        setIsFilterOpen(false);
+        setProjectSearchTerm("");
+      }
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  }, [isFilterOpen]);
+
+  const handleTimeRangeChange = (nextRange) => {
+    playUiSound("select");
+    setTimeRange(nextRange);
+    setSelectedVelocityDate(null);
+    setDrilldownState({ loading: false, tasks: [], projects: [] });
+  };
+
+  const handleVelocityMetricChange = (nextMetric) => {
+    setVelocityMetric(nextMetric);
+    setSelectedVelocityDate(null);
+    setDrilldownState({ loading: false, tasks: [], projects: [] });
+  };
+
+  const handleProjectChange = (nextProjId) => {
+    playUiSound("select");
+    setSelectedProjectId(nextProjId);
+    setSelectedVelocityDate(null);
+    setDrilldownState({ loading: false, tasks: [], projects: [] });
+    setIsFilterOpen(false);
+    setProjectSearchTerm("");
+  };
+
   const velocityData = useMemo(() => {
     if (data?.velocity?.[timeRange]?.length) {
       return data.velocity[timeRange];
@@ -97,49 +215,207 @@ export default function Analytics() {
     return [];
   }, [data, timeRange]);
 
-  // Derive stats directly from real database metrics
-  const completedIssuesCount = data?.stats?.completedIssues ?? 0;
-  const totalIssuesCount = data?.stats?.totalIssues ?? 0;
-  const activeIssuesCount = data?.stats?.activeIssues ?? 0;
-  const overdueTasksCount = String(data?.stats?.overdueIssues ?? 0).padStart(2, "0");
-  const onTimeDeliveryRate = data?.stats?.onTimeDelivery ?? 0;
-  const taskChangePct = data?.stats?.taskChangePct ?? 0;
-
-  const totalProjectsCount = data?.projectHealth?.totalProjects ?? 0;
-  const activeProjectsCount = data?.stats?.activeProjects ?? 0;
-  const onTrackProjectsCount = data?.projectHealth?.onTrack ?? 0;
-  const atRiskProjectsCount = data?.projectHealth?.atRisk ?? 0;
-  const offTrackProjectsCount = data?.projectHealth?.offTrack ?? 0;
-  const completedProjectsCount = data?.projectHealth?.completed ?? 0;
-  const overallCompletionRate = data?.projectHealth?.overallCompletion ?? 0;
-  const newProjectsCount = data?.stats?.newProjectsThisPeriod ?? 0;
-
-  // Real projects to watch from active workspace
-  const projectsToWatch = data?.projectsToWatch || [];
-
-  // Dynamic sum for the active metric across the selected time period
-  const velocityTitleStat = useMemo(() => {
-    if (!velocityData.length) {
-      return velocityMetric === "completed"
-        ? completedIssuesCount
-        : velocityMetric === "created"
-          ? totalIssuesCount
-          : completedProjectsCount;
-    }
-    return velocityData.reduce(
-      (acc, curr) => acc + (curr[velocityMetric] || 0),
-      0,
-    );
-  }, [velocityData, velocityMetric, completedIssuesCount, totalIssuesCount, completedProjectsCount]);
-
   const selectedVelocityBucket = useMemo(() => {
     if (!selectedVelocityDate || !velocityData.length) return null;
     return velocityData.find((b) => b.date === selectedVelocityDate) || null;
   }, [velocityData, selectedVelocityDate]);
 
+  const loadDrilldown = useCallback(
+    async (bucket, metric, projId, { silent = false } = {}) => {
+      if (!bucket?.startIso || !bucket?.endIso) {
+        setDrilldownState({ loading: false, tasks: [], projects: [] });
+        return;
+      }
+
+      const seq = ++drilldownSeqRef.current;
+      const params = new URLSearchParams({
+        metric,
+        start: bucket.startIso,
+        end: bucket.endIso,
+      });
+      if (projId) params.set("projectId", projId);
+
+      if (!silent) {
+        setDrilldownState((prev) => ({ ...prev, loading: true }));
+      }
+
+      try {
+        const res = await api.get(
+          `/workspaces/current/analytics/drilldown?${params.toString()}`,
+          { noCache: silent },
+        );
+        if (!isMountedRef.current || seq !== drilldownSeqRef.current) return;
+        setDrilldownState({
+          loading: false,
+          tasks: Array.isArray(res?.tasks) ? res.tasks : [],
+          projects: Array.isArray(res?.projects) ? res.projects : [],
+        });
+      } catch (err) {
+        console.error("Failed to load analytics bar drilldown:", err);
+        if (isMountedRef.current && seq === drilldownSeqRef.current) {
+          setDrilldownState((prev) => ({ ...prev, loading: false }));
+        }
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    loadDrilldown(selectedVelocityBucket, velocityMetric, selectedProjectId);
+  }, [loadDrilldown, selectedVelocityBucket, velocityMetric, selectedProjectId]);
+
+  const realtimeRefreshRef = useRef(null);
+  useEffect(() => {
+    realtimeRefreshRef.current = () => {
+      fetchAnalytics(true, { silent: true });
+      if (selectedVelocityBucket?.startIso && selectedVelocityBucket?.endIso) {
+        loadDrilldown(selectedVelocityBucket, velocityMetric, selectedProjectId, {
+          silent: true,
+        });
+      }
+    };
+  }, [
+    fetchAnalytics,
+    loadDrilldown,
+    selectedVelocityBucket,
+    velocityMetric,
+    selectedProjectId,
+  ]);
+
+  useEffect(() => {
+    const scheduler = createAnalyticsRefreshScheduler({
+      onRefresh: () => realtimeRefreshRef.current?.(),
+      delayMs: 280,
+    });
+
+    const unsubscribe = subscribeAnalyticsRealtime({
+      socket,
+      onEvent: scheduler.schedule,
+      getLastFetchedAt: () => lastFetchedAtRef.current,
+      staleAfterMs: 5000,
+    });
+
+    return () => {
+      unsubscribe();
+      scheduler.cancel();
+    };
+  }, [socket]);
+
+  const diagnostics = data?.diagnostics || {};
+  const cycleTime = diagnostics.cycleTime || {
+    avgHours: 0,
+    medianHours: 0,
+    p90Hours: 0,
+    doneCount: 0,
+    byPriority: [],
+  };
+  const effort = diagnostics.effort || {
+    totalEstimatedHours: 0,
+    totalActualHours: 0,
+    varianceHours: 0,
+    accuracyPct: 100,
+    overrunCount: 0,
+    byDomain: [],
+    byProject: [],
+  };
+  const aging = diagnostics.aging || {
+    buckets: { d3: 0, d7: 0, d14: 0, d14p: 0, total: 0 },
+    byStage: [],
+  };
+  const blockers = diagnostics.blockers || {
+    dependencyCount: 0,
+    blockedTaskCount: 0,
+    unresolvedBlockerCount: 0,
+    topBlockers: [],
+  };
+  const projectsList = diagnostics.projectsList || [];
+
+  const selectedProject = useMemo(
+    () => projectsList.find((p) => String(p.id) === String(selectedProjectId)) || null,
+    [projectsList, selectedProjectId],
+  );
+
+  const filteredProjectsList = useMemo(() => {
+    const q = projectSearchTerm.trim().toLowerCase();
+    if (!q) return projectsList;
+    return projectsList.filter(
+      (p) =>
+        (p.name || "").toLowerCase().includes(q) ||
+        (p.identifier || "").toLowerCase().includes(q),
+    );
+  }, [projectsList, projectSearchTerm]);
+
+  const totalIssuesCount = data?.stats?.totalIssues ?? 0;
+  const totalProjectsCount = data?.projectHealth?.totalProjects ?? 0;
+  const onTimeDeliveryRate = Number(data?.stats?.onTimeDelivery ?? 0);
+
+  const rangeStats = useMemo(() => {
+    const fallbackCompleted = velocityData.reduce(
+      (sum, item) => sum + (Number(item.completed) || 0),
+      0,
+    );
+    const r = data?.statsByRange?.[timeRange];
+    return {
+      completedIssues: r?.completedIssues ?? fallbackCompleted,
+      priorCompletedIssues: r?.priorCompletedIssues ?? 0,
+      taskChangePct: r?.taskChangePct ?? data?.stats?.taskChangePct ?? 0,
+    };
+  }, [data, timeRange, velocityData]);
+
+  const velocityTitleStat = useMemo(
+    () =>
+      velocityData.reduce(
+        (acc, curr) => acc + (Number(curr[velocityMetric]) || 0),
+        0,
+      ),
+    [velocityData, velocityMetric],
+  );
+
   const handleBarClick = (date) => {
-    if (!date) return;
+    if (!date) {
+      setSelectedVelocityDate(null);
+      return;
+    }
+    playUiSound("select");
     setSelectedVelocityDate((prev) => (prev === date ? null : date));
+  };
+
+  const handleExportCsv = () => {
+    playUiSound("select");
+    const lines = [
+      ["Section", "Metric", "Value"],
+      ["Completion Speed", "Average Hours", cycleTime.avgHours],
+      ["Completion Speed", "Typical (Median) Hours", cycleTime.medianHours],
+      ["Completion Speed", "90% Completed Within Hours", cycleTime.p90Hours],
+      ["Time Estimates", "Planned Hours", effort.totalEstimatedHours],
+      ["Time Estimates", "Logged Hours", effort.totalActualHours],
+      ["Time Estimates", "Estimate Accuracy (%)", effort.accuracyPct],
+      ["Blocked Issues", "Currently Blocked Issues", blockers.blockedTaskCount],
+      ["Blocked Issues", "Unfinished Blocker Tasks", blockers.unresolvedBlockerCount],
+      ["Open Issues by Age", "Open Over 14 Days", aging.buckets.d14p],
+      ...velocityData.map((b) => [
+        `Work Activity (${timeRange})`,
+        b.rangeLabel || b.date,
+        `completed=${b.completed};created=${b.created};projects_completed=${b.shipped}`,
+      ]),
+    ];
+    const csv = lines
+      .map((row) =>
+        row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(","),
+      )
+      .join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute(
+      "download",
+      `kriri-analytics-${selectedProjectId || "workspace"}-${timeRange.replace(/\s+/g, "")}.csv`,
+    );
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const showSkeleton = useDeferredSkeleton(loading && !data, 180);
@@ -148,12 +424,23 @@ export default function Analytics() {
     return <AnalyticsSkeleton />;
   }
 
-  const hasData = data && (totalProjectsCount > 0 || totalIssuesCount > 0);
+  const hasData =
+    data && (totalProjectsCount > 0 || totalIssuesCount > 0 || projectsList.length > 0);
+
+  if (organization && isGuest) {
+    return (
+      <RoleAccessNotice
+        role={workspaceRole}
+        variant="restricted"
+        featureName="Workspace Analytics & Velocity Reports"
+      />
+    );
+  }
 
   if (!hasData) {
     return (
-      <div className="w-full flex flex-col h-full animate-in fade-in duration-300">
-        <div className="flex items-center justify-between gap-3 mb-4 sm:mb-6 min-h-[38px]">
+      <div className="w-full flex flex-col min-h-full">
+        <div className="flex items-center justify-between gap-3 mb-4 min-h-[38px]">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -163,995 +450,463 @@ export default function Analytics() {
             >
               <Menu size={18} strokeWidth={1.75} />
             </button>
-            <h1 className="text-base font-semibold tracking-tight text-zinc-900 dark:text-white truncate">
+            <h1 className="text-base font-semibold tracking-tight text-foreground truncate">
               Analytics
             </h1>
           </div>
         </div>
 
-        <div className="flex flex-col items-center justify-center flex-1 max-w-sm mx-auto text-center gap-6 mt-10 animate-in fade-in zoom-in-95 duration-500">
+        <div className="flex flex-col items-center justify-center flex-1 max-w-sm mx-auto text-center gap-6 mt-10">
           <div className="w-64 h-64 flex items-center justify-center relative overflow-visible">
-            <Chart theme={effectiveTheme} intensity={0.7} className="w-full h-full text-zinc-500 dark:text-[#8a8f98] opacity-80" />
+            <Chart
+              theme={effectiveTheme}
+              intensity={0.7}
+              className="w-full h-full text-zinc-500 dark:text-[#8a8f98] opacity-80"
+            />
           </div>
 
           <div className="flex flex-col gap-2">
-            <h2 className="text-lg font-semibold text-zinc-900 dark:text-white tracking-tight">
+            <h2 className="text-lg font-semibold text-foreground tracking-tight">
               No analytics data yet
             </h2>
-            <p className="text-[14px] text-zinc-500 dark:text-text-muted leading-relaxed">
-              Once you start creating projects, issues, and tracking progress in this workspace, your velocity and completion insights will appear here.
+            <p className="text-[14px] text-text-muted leading-relaxed">
+              Create projects and issues with time estimates or due dates to see
+              completion speed, aging open issues, blockers, and delivery trends.
             </p>
           </div>
 
-          <div className="flex items-center gap-3 mt-2">
-            <button
-              onClick={() => navigate("/projects")}
-              className="h-8 px-4 bg-zinc-900 text-white dark:bg-white dark:text-black rounded-md font-medium text-[13px] hover:bg-zinc-800 dark:hover:bg-gray-100 transition-colors shadow-sm flex items-center gap-2"
-            >
-              Go to Projects
-            </button>
-          </div>
+          <Button
+            variant="primary"
+            size="small"
+            onClick={() => navigate("/projects")}
+            className="px-4 text-[13px]"
+          >
+            Go to Projects
+          </Button>
         </div>
       </div>
     );
   }
 
+  const avgCycleInDays = Number(cycleTime.avgHours) >= 48;
+  const cycleCardValue = avgCycleInDays
+    ? Math.round((Number(cycleTime.avgHours) / 24) * 10) / 10
+    : cycleTime.avgHours;
+  const staleTotalOpen = aging.buckets?.total || 0;
+  const stalePct =
+    staleTotalOpen > 0
+      ? Math.round(((aging.buckets?.d14p || 0) / staleTotalOpen) * 100)
+      : 0;
+  const estVariance = Math.round(Math.abs(Number(effort.varianceHours) || 0) * 10) / 10;
+  const estimatePill =
+    effort.totalEstimatedHours === 0 && effort.totalActualHours === 0
+      ? "No estimates"
+      : effort.varianceHours > 0
+        ? `${estVariance}h over`
+        : effort.varianceHours < 0
+          ? `${estVariance}h under`
+          : "On plan";
+  const openAgedMid = (aging.buckets?.d7 || 0) + (aging.buckets?.d14 || 0);
+  const blockedCount = blockers.blockedTaskCount || 0;
+  const unresolvedCount = blockers.unresolvedBlockerCount || 0;
+  const depCount = blockers.dependencyCount || 0;
+  const staleOver14Count = aging.buckets?.d14p || 0;
+  const hasEffortEstimates =
+    effort.totalEstimatedHours > 0 || effort.totalActualHours > 0;
+
+  const analyticsKpiStats = [
+    {
+      icon: RiTimeLine,
+      label: "Avg Completion Time",
+      value: `${cycleCardValue}${avgCycleInDays ? "d" : "h"}`,
+      tone: "blue",
+      hint: "Average time from task creation to Done",
+      caption: `Typical ${formatDurationHours(cycleTime.medianHours)}`,
+      delta: `${onTimeDeliveryRate}% on time`,
+      deltaColor:
+        onTimeDeliveryRate >= 70
+          ? "lime"
+          : onTimeDeliveryRate > 0
+            ? "neutral"
+            : "rose",
+    },
+    {
+      icon: RiSpeedUpLine,
+      label: "Time Estimate Accuracy",
+      value: `${effort.accuracyPct}%`,
+      tone: effort.accuracyPct >= 75 ? "emerald" : "orange",
+      hint: "How closely logged hours match planned estimates",
+      caption: `${effort.totalActualHours}h / ${effort.totalEstimatedHours}h planned`,
+      delta: estimatePill,
+      deltaColor: !hasEffortEstimates
+        ? "neutral"
+        : effort.accuracyPct >= 75
+          ? "lime"
+          : "rose",
+      trend: effort.varianceHours > 0 ? "down" : "up",
+    },
+    {
+      icon: RiGitBranchLine,
+      label: "Blocked Issues",
+      value: String(blockedCount),
+      tone: blockedCount > 0 ? "orange" : "emerald",
+      hint: "Open issues waiting on unfinished tasks",
+      caption: `Across ${depCount} task ${depCount === 1 ? "link" : "links"}`,
+      delta: `${unresolvedCount} ${unresolvedCount === 1 ? "blocker" : "blockers"}`,
+      deltaColor: blockedCount === 0 ? "lime" : "rose",
+      trend: blockedCount === 0 ? "down" : "up",
+    },
+    {
+      icon: RiHourglassLine,
+      label: "Open Over 14 Days",
+      value: String(staleOver14Count),
+      tone: staleOver14Count > 0 ? "rose" : "emerald",
+      hint: "Open issues created over 14 days ago",
+      caption: `${openAgedMid} open 3–14 days`,
+      delta: `${stalePct}% of open`,
+      deltaColor: staleOver14Count === 0 ? "lime" : "rose",
+      trend: staleOver14Count > 0 ? "up" : "down",
+      onClick: () => navigate("/tasks"),
+    },
+  ];
+
   return (
-    <div className="w-full flex flex-col min-h-full md:h-full min-w-0 select-none text-zinc-900 dark:text-[#e8e8e8]">
-      {/* 1. PAGE HEADER */}
-      <div className="flex items-center justify-between gap-3 mb-4 sm:mb-6 flex-shrink-0 min-h-[38px]">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent("open-mobile-nav"))}
-            className="md:hidden p-1.5 -ml-1 text-zinc-500 hover:text-zinc-900 rounded-md hover:bg-black/[0.06] dark:text-[#8a8f98] dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors shrink-0"
-            aria-label="Open menu"
-          >
-            <Menu size={18} strokeWidth={1.75} />
-          </button>
-          <h1 className="text-base font-semibold tracking-tight text-zinc-900 dark:text-white truncate">
-            Analytics
-          </h1>
-        </div>
-
-        {/* Time range switcher to the far right, matching header button size */}
-        <ViewSwitcher
-          views={[
-            { value: "7 days", label: "7 days", mobileLabel: "7d" },
-            { value: "30 days", label: "30 days", mobileLabel: "30d" },
-            { value: "90 days", label: "90 days", mobileLabel: "90d" },
-          ]}
-          activeView={timeRange}
-          onViewChange={setTimeRange}
-          layoutId="timeRangeActivePill"
-          fullWidth={false}
-        />
-      </div>
-
-      {/* 2. SCROLLABLE CONTENT BODY */}
-      <div className="w-full md:flex-1 md:overflow-y-auto scrollbar-hide">
-        <div className="flex flex-col gap-5 max-w-6xl mx-auto w-full pb-6 sm:pb-16">
-          {/* 4 TOP KPI CARDS */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-            {/* Card 1: Tasks completed */}
-            <div className="p-4 sm:p-5.5 rounded-xl sm:rounded-2xl border border-border bg-surface flex flex-col justify-between hover:border-border-strong hover:bg-surface-hover shadow-xs transition-all duration-300">
-              <div>
-                <div className="text-[13px] font-medium text-text-muted">
-                  Tasks completed
-                </div>
-                <div className="text-2xl sm:text-[28px] font-semibold text-foreground tracking-tight mt-0.5">
-                  {completedIssuesCount}
-                </div>
-                {taskChangePct !== 0 ? (
-                  <div className={`text-[12px] ${taskChangePct >= 0 ? "text-emerald-500 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400"} font-medium flex items-center gap-1 mt-1`}>
-                    {taskChangePct >= 0 ? <ArrowUp size={11} strokeWidth={2.5} /> : <ArrowDown size={11} strokeWidth={2.5} />}
-                    <span>{Math.abs(taskChangePct)}% vs previous period</span>
-                  </div>
-                ) : (
-                  <div className="text-[12px] text-text-muted font-medium flex items-center gap-1 mt-1">
-                    <span>No change vs previous period</span>
-                  </div>
-                )}
-              </div>
-              {/* Clear Context Progress */}
-              <div className="flex flex-col gap-1.5 mt-5">
-                <div className="flex items-center justify-between text-[12px] text-text-muted">
-                  <span>
-                    {completedIssuesCount} of {totalIssuesCount} total
-                  </span>
-                  <span className="font-mono text-foreground font-medium">
-                    {totalIssuesCount > 0
-                      ? Math.round(
-                          (completedIssuesCount / totalIssuesCount) * 100,
-                        )
-                      : 0}
-                    %
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-black/10 dark:bg-white/10 rounded-full overflow-hidden">
-                  <div
-                    style={{
-                      width: `${totalIssuesCount > 0 ? Math.round((completedIssuesCount / totalIssuesCount) * 100) : 0}%`,
-                    }}
-                    className="h-full bg-zinc-900 dark:bg-white rounded-full transition-all duration-700 ease-out"
-                  />
-                </div>
-              </div>
+    <div className="w-full flex flex-col min-h-full select-none text-foreground">
+      <div className="flex flex-col gap-5 w-full pb-24 md:pb-14">
+        {/* ================================================================
+            HEADER BAR (Standard App Filter Popover + Time Range + ActionMenu)
+            ================================================================ */}
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between max-w-full">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 max-w-full">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("open-mobile-nav"))}
+              className="md:hidden p-1.5 -ml-1 text-zinc-500 hover:text-zinc-900 rounded-md hover:bg-black/[0.06] dark:text-[#8a8f98] dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
+              aria-label="Open menu"
+            >
+              <Menu size={18} strokeWidth={1.75} />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-[-0.02em] text-text-primary truncate">
+                Analytics
+              </h1>
+              <p className="text-[13.5px] sm:text-[14px] text-text-secondary truncate tabular-nums mt-0.5">
+                {selectedProject
+                  ? `${selectedProject.name} · ${totalIssuesCount} issues · ${onTimeDeliveryRate}% on time`
+                  : `${totalProjectsCount} projects · ${totalIssuesCount} issues · ${onTimeDeliveryRate}% on time`}
+              </p>
             </div>
 
-            {/* Card 2: Active projects */}
-            <div className="p-4 sm:p-5.5 rounded-xl sm:rounded-2xl border border-border bg-surface flex flex-col justify-between hover:border-border-strong hover:bg-surface-hover shadow-xs transition-all duration-300">
-              <div>
-                <div className="text-[13px] font-medium text-text-muted">
-                  Active projects
-                </div>
-                <div className="text-2xl sm:text-[28px] font-semibold text-foreground tracking-tight mt-0.5">
-                  {activeProjectsCount}
-                </div>
-                <div className="text-[12px] text-emerald-500 dark:text-emerald-400 font-medium flex items-center gap-1 mt-1">
-                  <ArrowUp size={11} strokeWidth={2.5} />
-                  <span>{newProjectsCount} new in this period</span>
-                </div>
-              </div>
-              {/* Clear Context Progress */}
-              <div className="flex flex-col gap-1.5 mt-5">
-                <div className="flex items-center justify-between text-[12px] text-text-muted">
-                  <span>
-                    {activeProjectsCount} of {totalProjectsCount} projects
-                  </span>
-                  <span className="font-mono text-foreground font-medium">
-                    {totalProjectsCount > 0
-                      ? Math.round(
-                          (activeProjectsCount / totalProjectsCount) * 100,
-                        )
-                      : 0}
-                    %
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-black/10 dark:bg-white/10 rounded-full overflow-hidden">
-                  <div
-                    style={{
-                      width: `${totalProjectsCount > 0 ? Math.round((activeProjectsCount / totalProjectsCount) * 100) : 0}%`,
-                    }}
-                    className="h-full bg-foreground rounded-full transition-all duration-700 ease-out"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Card 3: On-time delivery */}
-            <div className="p-4 sm:p-5.5 rounded-xl sm:rounded-2xl border border-border bg-surface flex flex-col justify-between hover:border-border-strong hover:bg-surface-hover shadow-xs transition-all duration-300">
-              <div>
-                <div className="text-[13px] font-medium text-text-muted">
-                  On-time delivery
-                </div>
-                <div className="text-2xl sm:text-[28px] font-semibold text-foreground tracking-tight mt-0.5">
-                  {onTimeDeliveryRate}%
-                </div>
-                {completedIssuesCount > 0 ? (
-                  <div className="text-[12px] text-emerald-500 dark:text-emerald-400 font-medium flex items-center gap-1 mt-1">
-                    <ArrowUp size={11} strokeWidth={2.5} />
-                    <span>{onTimeDeliveryRate >= 90 ? "Exceeding benchmark" : "Below benchmark"}</span>
-                  </div>
-                ) : (
-                  <div className="text-[12px] text-text-muted font-medium flex items-center gap-1 mt-1">
-                    <span>Based on completed tasks</span>
-                  </div>
-                )}
-              </div>
-              {/* Clear Context Progress */}
-              <div className="flex flex-col gap-1.5 mt-5">
-                <div className="flex items-center justify-between text-[11.5px] sm:text-[12px] text-text-muted">
-                  <span>Target: 90.0% benchmark</span>
-                  <span className={`font-mono font-medium ${onTimeDeliveryRate >= 90 ? "text-emerald-500 dark:text-emerald-400" : "text-text-muted"}`}>
-                    {completedIssuesCount > 0 ? (onTimeDeliveryRate >= 90 ? "Exceeding" : "On track") : "-"}
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-black/10 dark:bg-white/10 rounded-full overflow-hidden">
-                  <div
-                    style={{ width: `${Math.min(100, onTimeDeliveryRate)}%` }}
-                    className="h-full bg-zinc-900 dark:bg-white rounded-full transition-all duration-700 ease-out"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Card 4: Overdue tasks */}
-            <div className="p-4 sm:p-5.5 rounded-xl sm:rounded-2xl border border-border bg-surface flex flex-col justify-between hover:border-border-strong hover:bg-surface-hover shadow-xs transition-all duration-300">
-              <div>
-                <div className="text-[13px] font-medium text-text-muted">
-                  Overdue tasks
-                </div>
-                <div className="text-2xl sm:text-[28px] font-semibold text-foreground tracking-tight mt-0.5">
-                  {overdueTasksCount}
-                </div>
-                <div className={`text-[12px] font-medium flex items-center gap-1 mt-1 ${parseInt(overdueTasksCount) > 0 ? "text-rose-500 dark:text-rose-400" : "text-emerald-500 dark:text-emerald-400"}`}>
-                  {parseInt(overdueTasksCount) > 0 ? (
-                    <span>Requires attention</span>
-                  ) : (
-                    <span>No overdue tasks</span>
-                  )}
-                </div>
-              </div>
-              {/* Clear Context Progress */}
-              <div className="flex flex-col gap-1.5 mt-5">
-                <div className="flex items-center justify-between text-[11.5px] sm:text-[12px] text-text-muted">
-                  <span>
-                    {overdueTasksCount} of {activeIssuesCount} active
-                  </span>
-                  <span className="font-mono text-[#f87171] font-medium">
-                    {activeIssuesCount > 0
-                      ? Math.round(
-                          ((parseInt(overdueTasksCount) || 0) /
-                            activeIssuesCount) *
-                            100,
-                        )
-                      : 0}
-                    %
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-black/10 dark:bg-white/10 rounded-full overflow-hidden">
-                  <div
-                    style={{
-                      width: `${activeIssuesCount > 0 ? Math.min(100, Math.round(((parseInt(overdueTasksCount) || 0) / activeIssuesCount) * 100)) : 0}%`,
-                    }}
-                    className="h-full bg-[#f87171] rounded-full transition-all duration-700 ease-out"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* MAIN VELOCITY CHART CARD */}
-          <div className="p-4 sm:p-6.5 rounded-xl sm:rounded-2xl border border-border bg-surface flex flex-col gap-4 sm:gap-5 hover:border-border-strong hover:bg-surface-hover shadow-xs transition-all duration-300">
-            {/* Header & Big Stat Row */}
-            <div className="flex flex-col gap-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="text-[15px] font-semibold text-foreground tracking-tight">
-                    Work velocity
-                  </h2>
-                  <p className="text-[11.5px] text-text-muted mt-0.5 hidden sm:block">
-                    Velocity trend and distribution across this interval
-                  </p>
-                </div>
-
-                {/* Big Stat on Right */}
-                <div className="text-right shrink-0">
-                  <div className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight leading-none">
-                    {velocityTitleStat}
-                  </div>
-                  {taskChangePct !== 0 ? (
-                    <div
-                      className={`text-[11px] font-medium flex items-center justify-end gap-1 mt-1 ${
-                        taskChangePct >= 0
-                          ? "text-emerald-500 dark:text-emerald-400"
-                          : "text-rose-500 dark:text-rose-400"
-                      }`}
-                    >
-                      {taskChangePct >= 0 ? (
-                        <ArrowUp size={11} strokeWidth={2.5} />
-                      ) : (
-                        <ArrowDown size={11} strokeWidth={2.5} />
-                      )}
-                      <span>{Math.abs(taskChangePct)}% vs prior</span>
-                    </div>
-                  ) : (
-                    <div className="text-[11px] text-text-muted font-medium flex items-center justify-end gap-1 mt-1">
-                      <span>Steady vs prior</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Switcher Pills: balanced 3-column segmented control on mobile, flex on desktop */}
-              <div className="w-full sm:w-fit grid grid-cols-3 sm:flex items-center gap-1 p-1 rounded-xl sm:rounded-full bg-black/[0.04] dark:bg-white/[0.04] border border-black/[0.06] dark:border-white/[0.06] relative">
-                {[
-                  {
-                    id: "completed",
-                    label: "Tasks completed",
-                    mobileLabel: "Completed",
-                  },
-                  {
-                    id: "created",
-                    label: "Tasks created",
-                    mobileLabel: "Created",
-                  },
-                  {
-                    id: "shipped",
-                    label: "Projects completed",
-                    mobileLabel: "Projects",
-                  },
-                ].map((tab) => {
-                  const isActive = velocityMetric === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setVelocityMetric(tab.id)}
-                      className={`relative text-[11px] sm:text-[11.5px] px-2 sm:px-3.5 py-1.5 rounded-lg sm:rounded-full font-medium transition-colors flex items-center justify-center gap-1.5 cursor-pointer text-center select-none ${
-                        isActive
-                          ? "text-zinc-900 dark:text-white font-semibold"
-                          : "text-zinc-600 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white"
-                      }`}
-                    >
-                      {isActive && (
-                        <motion.div
-                          layoutId="velocityMetricActivePill"
-                          className="absolute inset-0 bg-white dark:bg-white/[0.12] border border-black/10 dark:border-white/10 rounded-lg sm:rounded-full shadow-xs pointer-events-none"
-                          transition={{
-                            type: "spring",
-                            stiffness: 450,
-                            damping: 35,
-                          }}
-                        />
-                      )}
-                      <span className="relative z-10 flex items-center justify-center gap-1.5 truncate">
-                        {isActive && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-zinc-900 dark:bg-white shadow-[0_0_6px_rgba(0,0,0,0.3)] dark:shadow-[0_0_6px_rgba(255,255,255,0.8)] shrink-0" />
-                        )}
-                        <span className="hidden sm:inline whitespace-nowrap">
-                          {tab.label}
-                        </span>
-                        <span className="sm:hidden truncate">
-                          {tab.mobileLabel}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Recharts Bar Chart with Soft Rounded Bar Tops & Fluid Animation */}
-            <div className="h-[220px] w-full pt-2">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={velocityData}
-                  margin={{ top: 10, right: 10, left: -22, bottom: 0 }}
-                  barCategoryGap="20%"
-                  onClick={(state) => {
-                    if (state?.activeLabel) {
-                      handleBarClick(state.activeLabel);
-                    } else if (state?.activePayload?.[0]?.payload?.date) {
-                      handleBarClick(state.activePayload[0].payload.date);
-                    }
-                  }}
+            {selectedProject && (
+              <span className="inline-flex items-center gap-1.5 h-6 pl-2 pr-1.5 rounded-full bg-black/[0.05] dark:bg-white/[0.08] border border-black/[0.07] dark:border-white/[0.1] text-[11.5px] font-medium text-foreground max-w-[190px] sm:max-w-[260px]">
+                <span className="shrink-0">
+                  {getStatusIcon(normalizeProjectStatus(selectedProject.status))}
+                </span>
+                <span className="truncate">
+                  {selectedProject.identifier
+                    ? `${selectedProject.identifier} · ${selectedProject.name}`
+                    : selectedProject.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleProjectChange("")}
+                  title="Clear project filter"
+                  aria-label="Clear project filter"
+                  className="p-0.5 rounded-full text-zinc-500 hover:text-foreground hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors cursor-pointer shrink-0"
                 >
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    stroke={effectiveTheme === "dark" ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.06)"}
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="date"
-                    tick={{ fill: effectiveTheme === "dark" ? "#8a8f98" : "#71717a", fontSize: 11 }}
-                    stroke={effectiveTheme === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.08)"}
-                    tickLine={false}
-                    axisLine={{ stroke: effectiveTheme === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.08)" }}
-                    dy={6}
-                  />
-                  <YAxis
-                    tick={{ fill: effectiveTheme === "dark" ? "#8a8f98" : "#71717a", fontSize: 11 }}
-                    stroke={effectiveTheme === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.08)"}
-                    tickLine={false}
-                    axisLine={false}
-                    domain={[0, "auto"]}
-                  />
-                  <Tooltip
-                    cursor={{ fill: effectiveTheme === "dark" ? "rgba(255, 255, 255, 0.03)" : "rgba(0, 0, 0, 0.03)" }}
-                    content={({ active, payload }) => {
-                      if (active && payload && payload.length) {
-                        const item = payload[0].payload;
-                        const val = item[velocityMetric];
-                        return (
-                          <div className="bg-white dark:bg-[#1c1d22]/95 border border-black/10 dark:border-white/10 rounded-2xl px-3.5 py-2.5 shadow-xl flex flex-col gap-0.5 backdrop-blur-md">
-                            <span className="text-[11px] font-mono text-zinc-500 dark:text-[#8a8f98]">
-                              {item.date}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[13.5px] font-bold text-zinc-900 dark:text-white">
-                                {val}
-                              </span>
-                              <span className="text-[11px] text-zinc-500 dark:text-[#8a8f98] capitalize">
-                                {velocityMetric}
-                              </span>
-                            </div>
-                            <span className="text-[10px] text-emerald-500 dark:text-emerald-400 font-medium">
-                              {item.isCurrent
-                                ? "● Current period"
-                                : "● Previous pace"}
-                            </span>
-                            <span className="text-[10px] text-zinc-400 dark:text-[#8a8f98]/80 mt-1 pt-1 border-t border-black/5 dark:border-white/[0.08]">
-                              Click bar to inspect details
-                            </span>
-                          </div>
-                        );
-                      }
-                      return null;
-                    }}
-                  />
-                  <Bar
-                    dataKey={velocityMetric}
-                    radius={[6, 6, 0, 0]}
-                    maxBarSize={34}
-                    isAnimationActive={false}
-                    onClick={(entry) => {
-                      if (entry?.date) handleBarClick(entry.date);
-                    }}
-                  >
-                    {velocityData.map((entry, index) => {
-                      const isSelected =
-                        selectedVelocityBucket?.date === entry.date;
-                      return (
-                        <Cell
-                          key={`cell-${index}`}
-                          fill={
-                            isSelected
-                              ? (effectiveTheme === "dark" ? "#ffffff" : "#09090b")
-                              : entry.isCurrent
-                              ? (effectiveTheme === "dark" ? "#e4e6eb" : "#27272a")
-                              : (effectiveTheme === "dark" ? "#3b3e47" : "#e4e4e7")
-                          }
-                          stroke={isSelected ? "#5e6ad2" : "none"}
-                          strokeWidth={isSelected ? 2 : 0}
-                          onClick={(e) => {
-                            e?.stopPropagation?.();
-                            handleBarClick(entry.date);
-                          }}
-                          className="transition-colors duration-300 hover:opacity-85 cursor-pointer"
-                        />
-                      );
-                    })}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-
-            {/* Bottom Chart Legend & Interaction Hint */}
-            <div className="flex items-center justify-between text-[11.5px] text-zinc-500 dark:text-[#8a8f98] pt-1">
-              <div className="flex items-center gap-5">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-zinc-800 dark:bg-[#e4e6eb]" />
-                  <span>Current period</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-zinc-300 dark:bg-[#3b3e47]" />
-                  <span>Previous period</span>
-                </div>
-              </div>
-              <span className="text-[11px] text-zinc-400 dark:text-[#8a8f98]/70 hidden sm:inline">
-                Click any bar to inspect projects or tasks
+                  <X size={10} />
+                </button>
               </span>
-            </div>
-
-            {/* Selected Velocity Bucket Drilldown with Smooth AnimatePresence */}
-            <AnimatePresence>
-              {selectedVelocityBucket &&
-                (() => {
-                  const bucketProjects =
-                    selectedVelocityBucket.details?.[velocityMetric] || [];
-                  const bucketTasks =
-                    selectedVelocityBucket.details?.[
-                      velocityMetric === "completed"
-                        ? "completedTasks"
-                        : "createdTasks"
-                    ] || [];
-                  const metricLabel =
-                    velocityMetric === "shipped"
-                      ? "Projects Completed"
-                      : velocityMetric === "created"
-                      ? "Tasks Created"
-                      : "Tasks Completed";
-
-                  return (
-                    <motion.div
-                      key={`drilldown-${selectedVelocityBucket.date}`}
-                      initial={{ opacity: 0, height: 0, y: -6 }}
-                      animate={{ opacity: 1, height: "auto", y: 0 }}
-                      exit={{ opacity: 0, height: 0, y: -6 }}
-                      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                      className="overflow-hidden"
-                    >
-                      <div className="mt-4 pt-4 border-t border-black/[0.08] dark:border-white/[0.08] flex flex-col gap-2.5">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                          {/* Date and Count Label on the left + Mobile Close button */}
-                          <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 w-full sm:w-auto">
-                            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                              <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-black/[0.04] dark:bg-white/[0.06] border border-black/10 dark:border-white/10 text-zinc-900 dark:text-white font-medium shrink-0">
-                                {selectedVelocityBucket.date}
-                              </span>
-                              <span className="text-[12px] sm:text-[13px] font-semibold text-zinc-900 dark:text-white truncate">
-                                {selectedVelocityBucket[velocityMetric]} {metricLabel}
-                              </span>
-                            </div>
-
-                            {/* Mobile-only close button */}
-                            <button
-                              type="button"
-                              onClick={() => setSelectedVelocityDate(null)}
-                              className="sm:hidden p-1 text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white rounded-lg hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
-                              title="Close details"
-                            >
-                              <X size={15} />
-                            </button>
-                          </div>
-
-                          {/* Sub-tab switcher + Desktop Close button */}
-                          <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0">
-                            {velocityMetric !== "shipped" ? (
-                              <div className="grid grid-cols-2 sm:flex items-center bg-black/[0.04] dark:bg-white/[0.04] p-0.5 rounded-lg sm:rounded-full border border-black/10 dark:border-white/10 relative w-full sm:w-auto">
-                                {[
-                                  {
-                                    id: "tasks",
-                                    label: `Tasks (${bucketTasks.length})`,
-                                  },
-                                  {
-                                    id: "projects",
-                                    label: `By Project (${bucketProjects.length})`,
-                                  },
-                                ].map((subTab) => {
-                                  const isSubActive =
-                                    velocityDrilldownView === subTab.id;
-                                  return (
-                                    <button
-                                      key={subTab.id}
-                                      type="button"
-                                      onClick={() =>
-                                        setVelocityDrilldownView(subTab.id)
-                                      }
-                                      className={`relative px-2.5 py-1 sm:px-3 text-[11px] rounded-md sm:rounded-full font-medium transition-colors cursor-pointer text-center justify-center shrink-0 whitespace-nowrap ${
-                                        isSubActive
-                                          ? "text-zinc-900 dark:text-white font-semibold"
-                                          : "text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white"
-                                      }`}
-                                    >
-                                      {isSubActive && (
-                                        <motion.div
-                                          layoutId="velocityDrilldownSubPill"
-                                          className="absolute inset-0 bg-white dark:bg-white/[0.12] border border-black/10 dark:border-white/10 rounded-md sm:rounded-full shadow-xs pointer-events-none"
-                                          transition={{
-                                            type: "spring",
-                                            stiffness: 450,
-                                            damping: 35,
-                                          }}
-                                        />
-                                      )}
-                                      <span className="relative z-10">
-                                        {subTab.label}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            ) : (
-                              <span className="text-[11px] sm:text-[11.5px] text-zinc-500 dark:text-[#8a8f98] whitespace-nowrap">
-                                ({bucketProjects.length}{" "}
-                                {bucketProjects.length === 1
-                                  ? "project"
-                                  : "projects"}
-                                )
-                              </span>
-                            )}
-
-                            {/* Desktop-only close button */}
-                            <button
-                              type="button"
-                              onClick={() => setSelectedVelocityDate(null)}
-                              className="hidden sm:flex p-1 text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white rounded-lg hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
-                              title="Close details"
-                            >
-                              <X size={14} />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col divide-y divide-black/[0.04] dark:divide-white/[0.04] max-h-56 overflow-y-auto scrollbar-hide mt-1">
-                          {velocityMetric !== "shipped" &&
-                          velocityDrilldownView === "tasks" ? (
-                            bucketTasks.length === 0 ? (
-                              <div className="text-[12px] text-zinc-500 dark:text-[#8a8f98] py-2 px-1">
-                                No tasks recorded for this metric in this interval.
-                              </div>
-                            ) : (
-                              bucketTasks.map((task) => (
-                                <div
-                                  key={task.id}
-                                  onClick={() => setSelectedTaskId(task.id)}
-                                  className="flex items-center justify-between py-2.5 px-3 -mx-1.5 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.05] hover:border-black/10 dark:hover:border-white/10 border border-transparent transition-all duration-200 cursor-pointer group"
-                                >
-                                  <div className="flex items-center gap-2.5 min-w-0 pr-3">
-                                    <CheckCircle2
-                                      size={13}
-                                      className={`shrink-0 ${
-                                        velocityMetric === "completed"
-                                          ? "text-emerald-500 dark:text-emerald-400"
-                                          : "text-[#5e6ad2]"
-                                      }`}
-                                    />
-                                    <span className="font-mono text-[11px] text-zinc-500 dark:text-[#8a8f98] group-hover:text-zinc-900 dark:group-hover:text-white transition-colors tracking-tight shrink-0">
-                                      {task.taskIdentifier}
-                                    </span>
-                                    <span className="text-[12.5px] font-medium text-zinc-800 dark:text-white/90 truncate group-hover:text-zinc-900 dark:group-hover:text-white transition-colors">
-                                      {task.title}
-                                    </span>
-                                  </div>
-
-                                  <div className="flex items-center gap-2.5 shrink-0">
-                                    <span className="text-[11px] text-zinc-500 dark:text-[#8a8f98] px-2 py-0.5 rounded-md bg-black/[0.03] dark:bg-white/[0.04] border border-black/[0.06] dark:border-white/[0.06] hidden sm:inline-block max-w-[160px] truncate">
-                                      {task.projectName}
-                                    </span>
-                                    <span className="text-[10.5px] font-medium px-1.5 py-0.5 rounded-md text-zinc-500 dark:text-[#8a8f98] bg-black/[0.03] dark:bg-white/[0.03]">
-                                      {task.priority}
-                                    </span>
-                                    <ArrowUpRight
-                                      size={12}
-                                      className="text-zinc-400 dark:text-[#8a8f98]/60 group-hover:text-zinc-900 dark:group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all"
-                                    />
-                                  </div>
-                                </div>
-                              ))
-                            )
-                          ) : bucketProjects.length === 0 ? (
-                            <div className="text-[12px] text-zinc-500 dark:text-[#8a8f98] py-2 px-1">
-                              No projects recorded for this metric in this interval.
-                            </div>
-                          ) : (
-                            bucketProjects.map((proj) => (
-                              <div
-                                key={proj.id}
-                                onClick={() => navigate(`/projects/${proj.id}`)}
-                                className="flex items-center justify-between py-2.5 px-3 -mx-1.5 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.05] hover:border-black/10 dark:hover:border-white/10 border border-transparent transition-all duration-200 cursor-pointer group"
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0 pr-3">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-[#5e6ad2] shrink-0" />
-                                  <span className="font-mono text-[11px] text-zinc-500 dark:text-[#8a8f98] group-hover:text-zinc-900 dark:group-hover:text-white transition-colors tracking-tight shrink-0">
-                                    {proj.identifier || `P-${proj.id}`}
-                                  </span>
-                                  <span className="text-[12.5px] font-medium text-zinc-800 dark:text-white/90 truncate group-hover:text-zinc-900 dark:group-hover:text-white transition-colors">
-                                    {proj.name}
-                                  </span>
-                                </div>
-
-                                <div className="flex items-center gap-3 shrink-0">
-                                  {velocityMetric !== "shipped" && proj.count && (
-                                    <span className="text-[11px] font-medium text-zinc-500 dark:text-[#8a8f98]">
-                                      {proj.count}{" "}
-                                      {proj.count === 1 ? "task" : "tasks"}
-                                    </span>
-                                  )}
-                                  <div className="w-14 h-1.5 bg-black/[0.08] dark:bg-white/10 rounded-full overflow-hidden hidden sm:block">
-                                    <div
-                                      style={{ width: `${proj.progress || 0}%` }}
-                                      className="h-full bg-zinc-900 dark:bg-white/80 rounded-full"
-                                    />
-                                  </div>
-                                  <span className="text-[11px] font-mono text-zinc-500 dark:text-[#8a8f98] w-8 text-right">
-                                    {proj.progress || 0}%
-                                  </span>
-                                  <ArrowUpRight
-                                    size={12}
-                                    className="text-zinc-400 dark:text-[#8a8f98]/60 group-hover:text-zinc-900 dark:group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all"
-                                  />
-                                </div>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    </motion.div>
-                  );
-                })()}
-            </AnimatePresence>
+            )}
           </div>
 
-          {/* 3. BOTTOM SECTION: PROJECT HEALTH & PROJECTS TO WATCH */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
-            {/* Card A: Project Health */}
-            <div className="p-5 sm:p-6.5 rounded-xl sm:rounded-2xl border border-border bg-surface flex flex-col justify-between hover:border-black/15 dark:hover:border-white/12 hover:bg-surface-hover shadow-xs transition-all duration-300">
-              <div>
-                {/* Header */}
-                <div>
-                  <h3 className="text-[15px] font-semibold text-zinc-900 dark:text-white tracking-tight">
-                    Project health
-                  </h3>
-                  <p className="text-[11.5px] text-zinc-500 dark:text-[#8a8f98] mt-0.5">
-                    Overall completion
-                  </p>
-                  <div className="text-2xl sm:text-3xl font-semibold text-zinc-900 dark:text-white tracking-tight mt-1.5">
-                    {overallCompletionRate}%
-                  </div>
-                </div>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <SegmentedControl
+              aria-label="Analytics timeframe"
+              selectedKeys={[timeRange]}
+              onSelectionChange={(keys) => {
+                const next = Array.from(keys)[0];
+                if (next && next !== timeRange) {
+                  handleTimeRangeChange(String(next));
+                }
+              }}
+            >
+              <SegmentedControlItem id="7 days">
+                <span className="hidden sm:inline">7 days</span>
+                <span className="sm:hidden">7d</span>
+              </SegmentedControlItem>
+              <SegmentedControlItem id="30 days">
+                <span className="hidden sm:inline">30 days</span>
+                <span className="sm:hidden">30d</span>
+              </SegmentedControlItem>
+              <SegmentedControlItem id="90 days">
+                <span className="hidden sm:inline">90 days</span>
+                <span className="sm:hidden">90d</span>
+              </SegmentedControlItem>
+            </SegmentedControl>
 
-                {/* Progress Breakdown Rows with Clickable Drilldown */}
-                <div className="flex flex-col gap-4 mt-6">
-                  {[
-                    {
-                      key: "onTrack",
-                      label: "On Track",
-                      color: "#22c55e",
-                      count: onTrackProjectsCount,
-                      barColor: "bg-[#22c55e]",
-                      barWidth:
-                        totalProjectsCount > 0
-                          ? Math.round(
-                              (onTrackProjectsCount / totalProjectsCount) * 100,
-                            )
-                          : 0,
-                      projects: data?.projectHealth?.brackets?.onTrack || [],
-                    },
-                    {
-                      key: "atRisk",
-                      label: "At Risk",
-                      color: "#f59e0b",
-                      count: atRiskProjectsCount,
-                      barColor: "bg-[#f59e0b]",
-                      barWidth:
-                        totalProjectsCount > 0
-                          ? Math.round(
-                              (atRiskProjectsCount / totalProjectsCount) * 100,
-                            )
-                          : 0,
-                      projects: data?.projectHealth?.brackets?.atRisk || [],
-                    },
-                    {
-                      key: "offTrack",
-                      label: "Off Track",
-                      color: "#ef4444",
-                      count: offTrackProjectsCount,
-                      barColor: "bg-[#ef4444]",
-                      barWidth:
-                        totalProjectsCount > 0
-                          ? Math.round(
-                              (offTrackProjectsCount / totalProjectsCount) *
-                                100,
-                            )
-                          : 0,
-                      projects: data?.projectHealth?.brackets?.offTrack || [],
-                    },
-                  ].map((bracket) => {
-                    const isExpanded = expandedBracket === bracket.key;
-                    return (
-                      <div key={bracket.key} className="flex flex-col gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedBracket(isExpanded ? null : bracket.key)
-                          }
-                          className={`w-full flex items-center justify-between text-[12.5px] p-2.5 -mx-1.5 rounded-xl transition-all duration-200 cursor-pointer ${
-                            isExpanded
-                              ? "bg-black/[0.04] dark:bg-white/[0.06] text-zinc-900 dark:text-white"
-                              : "hover:bg-black/[0.03] dark:hover:bg-white/[0.04] text-zinc-800 dark:text-white/90"
-                          }`}
-                          title={`Click to ${isExpanded ? "hide" : "show"} individual projects`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <svg
-                              width="13"
-                              height="13"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke={bracket.color}
-                              strokeWidth="2.75"
-                              className="shrink-0"
-                            >
-                              <circle cx="12" cy="12" r="9" />
-                            </svg>
-                            <span className="font-medium text-zinc-900 dark:text-white">
-                              {bracket.label}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[11.5px] text-zinc-500 dark:text-[#8a8f98]">
-                            <span>{bracket.count} projects</span>
-                            <ChevronDown
-                              size={14}
-                              className={`text-zinc-400 dark:text-[#8a8f98] transition-transform duration-250 ease-out ${
-                                isExpanded ? "rotate-180 text-zinc-900 dark:text-white" : "rotate-0"
-                              }`}
-                            />
-                          </div>
-                        </button>
-
-                        <div className="w-full h-1.5 bg-black/[0.08] dark:bg-white/10 rounded-full overflow-hidden">
-                          <div
-                            style={{ width: `${bracket.barWidth}%` }}
-                            className={`h-full ${bracket.barColor} rounded-full transition-all duration-700 ease-out`}
-                          />
-                        </div>
-
-                        {/* Individual Projects List within that bracket with AnimatePresence */}
-                        <AnimatePresence>
-                          {isExpanded && (
-                            <motion.div
-                              key={`health-bracket-${bracket.key}`}
-                              initial={{ opacity: 0, height: 0 }}
-                              animate={{ opacity: 1, height: "auto" }}
-                              exit={{ opacity: 0, height: 0 }}
-                              transition={{
-                                duration: 0.28,
-                                ease: [0.16, 1, 0.3, 1],
-                              }}
-                              className="overflow-hidden"
-                            >
-                              <div className="mt-2 flex flex-col divide-y divide-black/[0.04] dark:divide-white/[0.04] max-h-56 overflow-y-auto scrollbar-hide border-t border-black/[0.06] dark:border-white/[0.06] pt-1">
-                                {bracket.projects.length === 0 ? (
-                                  <div className="text-[11.5px] text-zinc-500 dark:text-[#8a8f98] py-2 px-1">
-                                    No projects in this bracket.
-                                  </div>
-                                ) : (
-                                  bracket.projects.map((proj) => (
-                                    <div
-                                      key={proj.id}
-                                      onClick={() =>
-                                        navigate(`/projects/${proj.id}`)
-                                      }
-                                      className="flex items-center justify-between py-2.5 px-3 -mx-1.5 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.05] hover:border-black/10 dark:hover:border-white/10 border border-transparent transition-all duration-200 cursor-pointer group"
-                                    >
-                                      <div className="flex items-center gap-2.5 min-w-0 pr-3">
-                                        <svg
-                                          width="12"
-                                          height="12"
-                                          viewBox="0 0 24 24"
-                                          fill="none"
-                                          stroke={bracket.color}
-                                          strokeWidth="2.75"
-                                          className="shrink-0"
-                                        >
-                                          <circle cx="12" cy="12" r="9" />
-                                        </svg>
-                                        <span className="font-mono text-[11px] text-zinc-500 dark:text-[#8a8f98] group-hover:text-zinc-900 dark:group-hover:text-white transition-colors tracking-tight shrink-0">
-                                          {proj.identifier || `P-${proj.id}`}
-                                        </span>
-                                        <span className="text-[12.5px] font-medium text-zinc-800 dark:text-white/90 truncate group-hover:text-zinc-900 dark:group-hover:text-white transition-colors">
-                                          {proj.name}
-                                        </span>
-                                      </div>
-
-                                      <div className="flex items-center gap-2.5 shrink-0">
-                                        <div className="flex items-center gap-2">
-                                          <div className="w-12 h-1.5 bg-black/[0.08] dark:bg-white/10 rounded-full overflow-hidden hidden sm:block">
-                                            <div
-                                              style={{
-                                                width: `${proj.progress || 0}%`,
-                                              }}
-                                              className={`h-full rounded-full ${bracket.barColor}`}
-                                            />
-                                          </div>
-                                          <span className="text-[11px] font-mono text-zinc-500 dark:text-[#8a8f98] w-7 text-right">
-                                            {proj.progress || 0}%
-                                          </span>
-                                        </div>
-                                        <ArrowUpRight
-                                          size={12}
-                                          className="text-zinc-400 dark:text-[#8a8f98]/60 group-hover:text-zinc-900 dark:group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all"
-                                        />
-                                      </div>
-                                    </div>
-                                  ))
-                                )}
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Card B: Projects to watch */}
-            <div className="p-5 sm:p-6.5 rounded-xl sm:rounded-2xl border border-border bg-surface flex flex-col justify-between hover:border-black/15 dark:hover:border-white/12 hover:bg-surface-hover shadow-xs transition-all duration-300">
-              <div>
-                {/* Header */}
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-[15px] font-semibold text-zinc-900 dark:text-white tracking-tight">
-                    Projects to watch
-                  </h3>
+            {/* Standard Kriri Filter Popover (Matches Issues, Projects & Inbox) */}
+            {projectsList.length > 0 && (
+              <div className="relative flex items-center">
+                <ActionTooltip label="Filter by project">
                   <button
                     type="button"
-                    onClick={() => navigate("/projects")}
-                    className="text-xs text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white px-2.5 py-1 rounded-lg hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-all duration-200 flex items-center gap-1 group cursor-pointer"
+                    aria-label="Filter analytics by project"
+                    aria-expanded={isFilterOpen}
+                    onClick={() => {
+                      const next = !isFilterOpen;
+                      setIsFilterOpen(next);
+                      setProjectSearchTerm("");
+                      if (next) {
+                        setTimeout(() => filterSearchInputRef.current?.focus(), 40);
+                      }
+                    }}
+                    className={`relative w-[28px] h-[28px] rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+                      isFilterOpen || selectedProjectId
+                        ? "bg-black/[0.08] text-zinc-900 dark:bg-white/[0.12] dark:text-white"
+                        : "bg-transparent text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:bg-white/[0.06] dark:hover:text-[#e8e8e8]"
+                    }`}
                   >
-                    <span>View all</span>
-                    <ArrowUpRight
-                      size={12}
-                      className="group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"
-                    />
+                    <Filter size={13} />
+                    {selectedProjectId && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-accent text-white text-[9.5px] font-bold flex items-center justify-center shadow-xs">
+                        1
+                      </span>
+                    )}
                   </button>
-                </div>
+                </ActionTooltip>
 
-                {/* Project Rows */}
-                <div className="flex flex-col divide-y divide-black/[0.04] dark:divide-white/[0.04]">
-                  {projectsToWatch.length === 0 ? (
-                    <div className="text-xs text-zinc-500 dark:text-[#8a8f98] py-4 text-center">
-                      No active projects in this workspace yet.
-                    </div>
-                  ) : (
-                    projectsToWatch.slice(0, 3).map((proj, idx) => {
-                      const healthNorm = (proj.health || "").toLowerCase();
-                      const healthColor = healthNorm.includes("off")
-                        ? "#ef4444"
-                        : healthNorm.includes("risk")
-                        ? "#f59e0b"
-                        : "#22c55e";
-                      const healthLabel = healthNorm.includes("off")
-                        ? "Off Track"
-                        : healthNorm.includes("risk")
-                        ? "At Risk"
-                        : "On Track";
-
-                      return (
-                        <div
-                          key={proj.id || idx}
-                          onClick={() => navigate(`/projects/${proj.id}`)}
-                          className="py-3 px-0 border-b border-black/[0.04] dark:border-white/[0.04] last:border-b-0 hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-all duration-200 flex flex-col gap-2 group cursor-pointer"
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-7 h-7 rounded-lg bg-black/[0.04] dark:bg-white/[0.04] border border-black/[0.08] dark:border-white/[0.08] flex items-center justify-center text-zinc-500 dark:text-[#8a8f98] group-hover:text-zinc-900 dark:group-hover:text-white group-hover:border-black/15 dark:group-hover:border-white/15 group-hover:bg-black/[0.06] dark:group-hover:bg-white/[0.08] transition-all shrink-0">
-                                {idx === 0 ? (
-                                  <Layers size={13} />
-                                ) : idx === 1 ? (
-                                  <Cpu size={13} />
-                                ) : (
-                                  <Smartphone size={13} />
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-[12.5px] font-medium text-zinc-900 dark:text-white group-hover:text-zinc-900 dark:group-hover:text-white transition-colors truncate">
-                                  {proj.name}
-                                </div>
-                                <div className="text-[11px] text-zinc-500 dark:text-[#8a8f98] truncate">
-                                  {proj.subtitle ||
-                                    `${proj.category || "General"} · ${proj.identifier || ""}`}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <svg
-                                width="12"
-                                height="12"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke={healthColor}
-                                strokeWidth="2.75"
-                                className="shrink-0"
-                              >
-                                <circle cx="12" cy="12" r="9" />
-                              </svg>
-                              <span
-                                className="text-[11px] font-medium"
-                                style={{ color: healthColor }}
-                              >
-                                {healthLabel}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Progress Bar & Percentage */}
-                          <div className="flex items-center gap-3 pl-[38px]">
-                            <div className="flex-1 h-1.5 bg-black/[0.08] dark:bg-white/10 rounded-full overflow-hidden">
-                              <div
-                                style={{
-                                  width: `${proj.progress || 0}%`,
-                                  backgroundColor: healthColor,
-                                }}
-                                className="h-full rounded-full transition-all duration-700 ease-out"
-                              />
-                            </div>
-                            <span className="text-[11px] text-zinc-500 dark:text-[#8a8f98] font-mono shrink-0 w-8 text-right">
-                              {proj.progress || 0}%
-                            </span>
-                          </div>
+                {isFilterOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => {
+                        setIsFilterOpen(false);
+                        setProjectSearchTerm("");
+                      }}
+                    />
+                    <div
+                      role="dialog"
+                      aria-label="Project filter menu"
+                      className="absolute right-0 top-[calc(100%+8px)] w-[272px] max-w-[calc(100vw-24px)] bg-white dark:bg-[#1c1c1e] border border-black/[0.08] dark:border-white/[0.1] rounded-xl shadow-2xl py-2 z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col text-foreground"
+                    >
+                      <div className="px-2.5 pb-2 border-b border-black/[0.06] dark:border-white/[0.08] mb-1">
+                        <div className="flex items-center gap-1.5 px-1">
+                          <input
+                            ref={filterSearchInputRef}
+                            type="text"
+                            placeholder="Filter projects..."
+                            value={projectSearchTerm}
+                            onChange={(e) => setProjectSearchTerm(e.target.value)}
+                            className="w-full bg-transparent text-[12.5px] text-foreground placeholder:text-zinc-400 dark:placeholder:text-[#8a8f98] py-1 outline-none font-medium"
+                          />
+                          {projectSearchTerm && (
+                            <button
+                              type="button"
+                              onClick={() => setProjectSearchTerm("")}
+                              className="text-zinc-400 hover:text-foreground p-0.5 cursor-pointer"
+                              aria-label="Clear project search"
+                            >
+                              <X size={12} />
+                            </button>
+                          )}
                         </div>
-                      );
-                    })
-                  )}
-                </div>
+                      </div>
+
+                      <div className="flex flex-col px-1.5 max-h-[280px] overflow-y-auto custom-scrollbar gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleProjectChange("")}
+                          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12.5px] transition-colors cursor-pointer ${
+                            !selectedProjectId
+                              ? "bg-black/[0.05] dark:bg-white/[0.08] font-medium text-foreground"
+                              : "text-zinc-700 dark:text-[#d0d3d9] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <Layers size={13} className="text-zinc-400 dark:text-[#8a8f98] shrink-0" />
+                            <span className="truncate">All Projects</span>
+                            <span className="text-[11px] font-mono text-zinc-400 dark:text-[#6e737d]">
+                              ({projectsList.length})
+                            </span>
+                          </span>
+                          {!selectedProjectId && (
+                            <Check size={13} className="text-foreground shrink-0" />
+                          )}
+                        </button>
+
+                        <div className="h-px bg-black/[0.06] dark:bg-white/[0.06] my-1" />
+
+                        {filteredProjectsList.length === 0 ? (
+                          <div className="px-2.5 py-3 text-[12px] text-zinc-500 dark:text-[#8a8f98] text-center">
+                            No matching projects
+                          </div>
+                        ) : (
+                          filteredProjectsList.map((proj) => {
+                            const isSelected = String(proj.id) === String(selectedProjectId);
+                            const normalizedStatus = normalizeProjectStatus(proj.status);
+                            return (
+                              <button
+                                key={proj.id}
+                                type="button"
+                                onClick={() => handleProjectChange(String(proj.id))}
+                                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[12.5px] transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? "bg-black/[0.05] dark:bg-white/[0.08] font-medium text-foreground"
+                                    : "text-zinc-700 dark:text-[#d0d3d9] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                                }`}
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  <span className="shrink-0">
+                                    {getStatusIcon(normalizedStatus)}
+                                  </span>
+                                  {proj.identifier && (
+                                    <span className="font-mono text-[11px] text-zinc-400 dark:text-[#8a8f98] shrink-0">
+                                      {proj.identifier}
+                                    </span>
+                                  )}
+                                  <span className="truncate">{proj.name}</span>
+                                </span>
+                                <span className="flex items-center gap-1.5 shrink-0">
+                                  {proj.health && (
+                                    <span>{getHealthIcon(proj.health)}</span>
+                                  )}
+                                  {isSelected && (
+                                    <Check size={13} className="text-foreground" />
+                                  )}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      {selectedProjectId && (
+                        <div className="mt-1.5 pt-1.5 px-1.5 border-t border-black/[0.06] dark:border-white/[0.08]">
+                          <button
+                            type="button"
+                            onClick={() => handleProjectChange("")}
+                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 text-[12px] font-medium transition-colors cursor-pointer"
+                          >
+                            <span>Reset to workspace</span>
+                            <RotateCcw size={12} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
-            </div>
+            )}
+
+            {/* Standard Kriri ActionMenu (Matches Inbox, Team & Details) */}
+            <ActionMenu
+              trigger={
+                <button
+                  type="button"
+                  aria-label="Analytics options"
+                  title="More actions"
+                  className="w-[28px] h-[28px] rounded-md flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  <MoreHorizontal size={15} />
+                </button>
+              }
+            >
+              <ActionMenuItem onClick={handleExportCsv}>
+                <Download size={13.5} className="mr-2 text-zinc-400 dark:text-[#8a8f98]" />
+                <span>Export CSV report</span>
+              </ActionMenuItem>
+              <ActionMenuSeparator />
+              <ActionMenuItem
+                onClick={() => {
+                  playUiSound("select");
+                  fetchAnalytics(true);
+                }}
+              >
+                <RefreshCw
+                  size={13.5}
+                  className={`mr-2 text-zinc-400 dark:text-[#8a8f98] ${
+                    refreshing ? "animate-spin" : ""
+                  }`}
+                />
+                <span>Refresh data</span>
+              </ActionMenuItem>
+            </ActionMenu>
+          </div>
+        </header>
+
+        {/* ================================================================
+            ROW 1: BOARDUI FOOTER STAT CARDS
+            ================================================================ */}
+        <StatCards variant="footer" stats={analyticsKpiStats} />
+
+        {/* ================================================================
+            ROW 2: DELIVERY VELOCITY (8 cols) + CYCLE TIME BY PRIORITY (4 cols)
+            ================================================================ */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-8 flex flex-col">
+            <WorkVelocityPanel
+              velocityData={velocityData}
+              velocityMetric={velocityMetric}
+              onMetricChange={handleVelocityMetricChange}
+              timeRange={timeRange}
+              velocityTitleStat={velocityTitleStat}
+              periodDeltaPct={rangeStats.taskChangePct}
+              priorCompletedIssues={rangeStats.priorCompletedIssues}
+              selectedBucket={selectedVelocityBucket}
+              onSelectBucket={handleBarClick}
+              drilldownData={drilldownState}
+              drilldownView={velocityDrilldownView}
+              onDrilldownViewChange={setVelocityDrilldownView}
+              onOpenTask={(taskId) => setSelectedTaskId(taskId)}
+              onOpenProject={(projId) => navigate(`/projects/${projId}`)}
+              effectiveTheme={effectiveTheme}
+            />
+          </div>
+
+          <div className="lg:col-span-4 flex flex-col">
+            <CycleTimeBreakdownPanel cycleTime={cycleTime} />
+          </div>
+        </div>
+
+        {/* ================================================================
+            ROW 3: QUEUE AGING MATRIX (6 cols) + EFFORT BUDGET VS ACTUAL (6 cols)
+            ================================================================ */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-6 flex flex-col">
+            <QueueAgingMatrixPanel
+              aging={aging}
+              onOpenIssues={(status) =>
+                navigate(
+                  status
+                    ? `/tasks?status=${encodeURIComponent(status)}`
+                    : "/tasks",
+                )
+              }
+            />
+          </div>
+
+          <div className="lg:col-span-6 flex flex-col">
+            <DomainEffortPanel effort={effort} />
+          </div>
+        </div>
+
+        {/* ================================================================
+            ROW 4: CRITICAL BLOCKER CHAINS (6 cols) + PROJECT EFFORT VARIANCE (6 cols)
+            ================================================================ */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-6 flex flex-col">
+            <BlockerChainsPanel
+              blockers={blockers}
+              onOpenTask={(taskId) => setSelectedTaskId(taskId)}
+            />
+          </div>
+
+          <div className="lg:col-span-6 flex flex-col">
+            <ProjectVariancePanel
+              projects={effort.byProject || []}
+              onOpenProject={(projId) => navigate(`/projects/${projId}`)}
+            />
           </div>
         </div>
       </div>
@@ -1160,7 +915,7 @@ export default function Analytics() {
         isOpen={!!selectedTaskId}
         onClose={() => setSelectedTaskId(null)}
         taskId={selectedTaskId}
-        onTaskUpdated={fetchAnalytics}
+        onTaskUpdated={() => fetchAnalytics(true)}
       />
     </div>
   );

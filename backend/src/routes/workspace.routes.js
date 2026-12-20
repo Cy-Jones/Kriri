@@ -16,7 +16,7 @@ router.post("/", workspaceController.createWorkspace);
 router.get("/", workspaceController.getUserWorkspaces);
 router.get(
   "/current/summary",
-  requireMinimumRole("Viewer"),
+  requireMinimumRole("Guest"),
   workspaceController.getCurrentWorkspaceSummary,
 );
 router.get(
@@ -25,23 +25,33 @@ router.get(
   workspaceController.getCurrentWorkspaceAnalytics,
 );
 router.get(
-  "/current/notifications",
+  "/current/analytics/drilldown",
   requireMinimumRole("Viewer"),
+  workspaceController.getAnalyticsDrilldown,
+);
+router.get(
+  "/current/notifications",
+  requireMinimumRole("Guest"),
   workspaceController.getCurrentWorkspaceNotifications,
 );
 router.patch(
   "/current/notifications/:id/read",
-  requireMinimumRole("Viewer"),
+  requireMinimumRole("Guest"),
   workspaceController.markNotificationAsRead,
+);
+router.patch(
+  "/current/notifications/:id/snooze",
+  requireMinimumRole("Guest"),
+  workspaceController.snoozeNotification,
 );
 router.post(
   "/current/notifications/mark-all-read",
-  requireMinimumRole("Viewer"),
+  requireMinimumRole("Guest"),
   workspaceController.markAllNotificationsAsRead,
 );
 router.delete(
   "/current/notifications/:id",
-  requireMinimumRole("Viewer"),
+  requireMinimumRole("Guest"),
   workspaceController.deleteNotification,
 );
 router.get(
@@ -51,7 +61,7 @@ router.get(
 );
 router.get(
   "/current",
-  requireMinimumRole("Viewer"),
+  requireMinimumRole("Guest"),
   workspaceController.getCurrentWorkspace,
 );
 router.patch(
@@ -81,14 +91,14 @@ router.delete(
 );
 router.get(
   "/:id",
-  requireMinimumRole("Viewer"),
+  requireMinimumRole("Guest"),
   workspaceController.getWorkspaceDetails,
 );
 
-// Members can view workspace members
+// Viewers and above can view workspace member directory (Guests cannot browse directory)
 router.get(
   "/:id/members",
-  requireMinimumRole("Member"),
+  requireMinimumRole("Viewer"),
   workspaceController.getWorkspaceMembers,
 );
 

@@ -1,6 +1,12 @@
 const { getAuth } = require("@clerk/express");
 const db = require("../config/database");
 const { generateWorkspaceSlug } = require("../utils/slug");
+const {
+  WORKSPACE_ROLE_HIERARCHY,
+  normalizeWorkspaceRole,
+  getRoleLevel,
+  isAtLeastRole,
+} = require("../utils/permissions");
 
 const requireAuth = (req, res, next) => {
   const auth = getAuth(req);
@@ -293,7 +299,7 @@ exports.verifyToken = async (req, res, next) => {
           ? "Owner"
           : getAuth(req).orgRole === "org:admin"
             ? "Admin"
-            : "Member";
+            : normalizeWorkspaceRole(req.workspace.default_member_role) || "Member";
         try {
           await db.query(
             "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)",
@@ -315,15 +321,10 @@ exports.verifyToken = async (req, res, next) => {
   }
 };
 
-const WORKSPACE_ROLE_HIERARCHY = {
-  Owner: 70,
-  Admin: 60,
-  "Project Manager": 50,
-  "Team Lead": 40,
-  Member: 30,
-  Viewer: 20,
-  Guest: 10,
-};
+exports.WORKSPACE_ROLE_HIERARCHY = WORKSPACE_ROLE_HIERARCHY;
+exports.normalizeWorkspaceRole = normalizeWorkspaceRole;
+exports.getRoleLevel = getRoleLevel;
+exports.isAtLeastRole = isAtLeastRole;
 
 exports.requireMinimumRole = (requiredRole) => {
   return (req, res, next) => {
@@ -333,9 +334,9 @@ exports.requireMinimumRole = (requiredRole) => {
         .json({ error: "Active workspace context required" });
     }
 
-    const currentRole = req.workspaceRole || "Guest";
-    const userLevel = WORKSPACE_ROLE_HIERARCHY[currentRole] || 0;
-    const requiredLevel = WORKSPACE_ROLE_HIERARCHY[requiredRole] || 0;
+    const currentRole = normalizeWorkspaceRole(req.workspaceRole) || "Guest";
+    const userLevel = getRoleLevel(currentRole);
+    const requiredLevel = getRoleLevel(requiredRole);
 
     if (userLevel < requiredLevel) {
       return res
@@ -354,7 +355,7 @@ exports.requireExactRoles = (allowedRoles) => {
         .json({ error: "Active workspace context required" });
     }
 
-    const currentRole = req.workspaceRole || "Guest";
+    const currentRole = normalizeWorkspaceRole(req.workspaceRole) || "Guest";
 
     // Owner can bypass exact role checks within the workspace
     if (currentRole === "Owner") {

@@ -181,6 +181,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     entity_type VARCHAR(50),
     entity_id INTEGER,
     is_read BOOLEAN DEFAULT FALSE,
+    snoozed_until TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 

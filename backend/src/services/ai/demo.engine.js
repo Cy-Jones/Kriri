@@ -64,18 +64,18 @@ This project was initialized in your workspace and is ready for execution.`;
 
     // 2. Completed projects question
     if (pLower.includes("completed") && (pLower.includes("project") || pLower.includes("many") || pLower.includes("have"))) {
-      const completedCount = context.completedProjectsCount ?? allProjects.filter((p) => p.status === "Done").length;
+      const completedCount = context.completedProjectsCount ?? allProjects.filter((p) => p.status === "Completed" || p.status === "Done").length;
       const completedList = context.completedProjectsList && context.completedProjectsList.length > 0
         ? context.completedProjectsList
-        : allProjects.filter((p) => p.status === "Done").map((p) => p.name);
+        : allProjects.filter((p) => p.status === "Completed" || p.status === "Done").map((p) => p.name);
 
       if (completedCount === 0 || completedList.length === 0) {
-        return `You currently have **0 completed projects** marked with status **Done** in this workspace.\n\nActive projects currently in progress or planning:\n${allProjects.map((p) => `- ⏳ **${p.name}** (Status: ${p.status}, Health: ${p.health || "On Track"})`).join("\n") || "No projects in workspace."}`;
+        return `You currently have **0 completed projects** marked with status **Completed** in this workspace.\n\nActive projects currently in progress or planning:\n${allProjects.map((p) => `- ⏳ **${p.name}** (Status: ${p.status}, Health: ${p.health || "On Track"})`).join("\n") || "No projects in workspace."}`;
       }
 
       return `### Completed Projects Overview
 
-You currently have **${completedCount} completed project(s)** marked with status **Done** in this workspace:
+You currently have **${completedCount} completed project(s)** marked with status **Completed** in this workspace:
 
 ${completedList.map((name) => `- ✅ **${name}**`).join("\n")}`;
     }

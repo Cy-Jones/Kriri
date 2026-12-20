@@ -82,11 +82,13 @@
 .primary {
   background: var(--foreground);
   color: var(--background);
+  transition: opacity var(--duration-quick) var(--ease-smooth-out);
 }
 .secondary {
   border-color: var(--border);
   background: var(--surface);
   color: var(--foreground);
+  transition: background var(--duration-quick) var(--ease-smooth-out);
 }
 @media (hover: hover) and (pointer: fine) {
   .primary:hover {

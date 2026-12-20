@@ -1,5 +1,11 @@
 import { useSyncExternalStore, useCallback } from "react";
-import { api } from "./api.js";
+import { api, invalidateApiCacheEntries } from "./api.js";
+import { normalizeProjectStatus } from "./projectStatuses.js";
+
+const invalidateWorkspaceAggregates = () => {
+  invalidateApiCacheEntries("/workspaces/current/summary");
+  invalidateApiCacheEntries("/workspaces/current/analytics");
+};
 
 /**
  * KRIRI Server-State Store (Single Source of Truth)
@@ -21,6 +27,10 @@ class ServerStateStore {
     this.projectsLoading = false;
     this.tasksLoaded = false;
     this.projectsLoaded = false;
+    this._lastRawTasks = null;
+    this._lastRawProjects = null;
+    this._lastTasksScopeKey = null;
+    this._lastProjectsScopeKey = null;
 
     // Synchronous initial pre-hydration from apiCache if already available
     if (typeof window !== "undefined") {
@@ -103,6 +113,7 @@ class ServerStateStore {
 
   // Real-time & mutation handlers
   handleTaskCreated = (newTask) => {
+    invalidateWorkspaceAggregates();
     if (!newTask || newTask.id == null) return;
     const idKey = String(newTask.id);
     if (this.tasksMap.has(idKey)) return;
@@ -114,6 +125,7 @@ class ServerStateStore {
   };
 
   handleTaskUpdated = (updatedTask) => {
+    invalidateWorkspaceAggregates();
     if (!updatedTask || updatedTask.id == null) return;
     const idKey = String(updatedTask.id);
     const existing = this.tasksMap.get(idKey);
@@ -130,6 +142,7 @@ class ServerStateStore {
   };
 
   handleTaskDeleted = (data) => {
+    invalidateWorkspaceAggregates();
     const rawId = typeof data === "object" && data !== null ? (data.id ?? data.taskId) : data;
     if (rawId == null) return;
     const idKey = String(rawId);
@@ -143,6 +156,7 @@ class ServerStateStore {
   };
 
   handleTaskDependencyAdded = (data) => {
+    invalidateWorkspaceAggregates();
     if (!data) return;
     const taskId = data.task_id;
     if (taskId == null) return;
@@ -180,6 +194,7 @@ class ServerStateStore {
   };
 
   handleTaskDependencyRemoved = (data) => {
+    invalidateWorkspaceAggregates();
     if (!data) return;
     const taskId = data.task_id;
     if (taskId == null) return;
@@ -217,6 +232,7 @@ class ServerStateStore {
   };
 
   handleProjectCreated = (newProject) => {
+    invalidateWorkspaceAggregates();
     if (!newProject || newProject.id == null) return;
     const idKey = String(newProject.id);
     if (this.projectsMap.has(idKey)) return;
@@ -228,6 +244,7 @@ class ServerStateStore {
   };
 
   handleProjectUpdated = (updatedProject) => {
+    invalidateWorkspaceAggregates();
     if (!updatedProject || updatedProject.id == null) return;
     const idKey = String(updatedProject.id);
     const existing = this.projectsMap.get(idKey);
@@ -244,6 +261,7 @@ class ServerStateStore {
   };
 
   handleProjectDeleted = (data) => {
+    invalidateWorkspaceAggregates();
     const rawId = typeof data === "object" && data !== null ? (data.id ?? data.projectId) : data;
     if (rawId == null) return;
     const idKey = String(rawId);
@@ -254,6 +272,10 @@ class ServerStateStore {
       api.setCached("/projects", this.projects);
       this.notify();
     }
+  };
+
+  handleMilestoneChanged = () => {
+    invalidateWorkspaceAggregates();
   };
 
   // Centralized WebSocket binding (attached once)
@@ -273,6 +295,9 @@ class ServerStateStore {
     socket.on("PROJECT_CREATED", this.handleProjectCreated);
     socket.on("PROJECT_UPDATED", this.handleProjectUpdated);
     socket.on("PROJECT_DELETED", this.handleProjectDeleted);
+    socket.on("MILESTONE_CREATED", this.handleMilestoneChanged);
+    socket.on("MILESTONE_UPDATED", this.handleMilestoneChanged);
+    socket.on("MILESTONE_DELETED", this.handleMilestoneChanged);
   };
 
   detachSocket = () => {
@@ -286,6 +311,9 @@ class ServerStateStore {
     s.off("PROJECT_CREATED", this.handleProjectCreated);
     s.off("PROJECT_UPDATED", this.handleProjectUpdated);
     s.off("PROJECT_DELETED", this.handleProjectDeleted);
+    s.off("MILESTONE_CREATED", this.handleMilestoneChanged);
+    s.off("MILESTONE_UPDATED", this.handleMilestoneChanged);
+    s.off("MILESTONE_DELETED", this.handleMilestoneChanged);
     this.attachedSocket = null;
   };
 
@@ -477,6 +505,20 @@ class ServerStateStore {
   };
 
   // Asynchronous fetch coordinators
+  _scheduleCacheWrite = (key, value) => {
+    if (!key || typeof window === "undefined") return;
+    const write = () => {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {}
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(write, { timeout: 1500 });
+    } else {
+      setTimeout(write, 50);
+    }
+  };
+
   fetchTasks = async (scopeKey = "", options = {}) => {
     if (this.tasks.length === 0) {
       this.tasksLoading = true;
@@ -486,18 +528,26 @@ class ServerStateStore {
     try {
       const data = await api.get("/tasks?include_description=true", options);
       if (Array.isArray(data)) {
+        if (
+          this.tasksLoaded &&
+          data === this._lastRawTasks &&
+          scopeKey === this._lastTasksScopeKey
+        ) {
+          return this.tasks;
+        }
+        this._lastRawTasks = data;
+        this._lastTasksScopeKey = scopeKey;
         this.setTasksInternal(data, true);
         this.tasksLoaded = true;
-        if (scopeKey && typeof window !== "undefined") {
-          try {
-            localStorage.setItem(`kriri:cache:tasks_${scopeKey}`, JSON.stringify(data));
-          } catch {}
+        if (scopeKey) {
+          this._scheduleCacheWrite(`kriri:cache:tasks_${scopeKey}`, data);
         }
       }
       return data;
     } finally {
+      const wasLoading = this.tasksLoading;
       this.tasksLoading = false;
-      this.notify();
+      if (wasLoading) this.notify();
     }
   };
 
@@ -510,12 +560,21 @@ class ServerStateStore {
     try {
       const data = await api.get("/projects", options);
       if (Array.isArray(data)) {
+        if (
+          this.projectsLoaded &&
+          data === this._lastRawProjects &&
+          scopeKey === this._lastProjectsScopeKey
+        ) {
+          return this.projects;
+        }
+        this._lastRawProjects = data;
+        this._lastProjectsScopeKey = scopeKey;
         const enriched = data.map((p, idx) => ({
           ...p,
           id: p.id,
           identifier: p.identifier || `KRI-PRJ-${idx + 1}`,
           name: p.name || `Project ${idx + 1}`,
-          status: p.status || "Planned",
+          status: normalizeProjectStatus(p.status),
           priority: p.priority || "No priority",
           health: p.health || "No updates",
           start_date: p.start_date || null,
@@ -530,17 +589,16 @@ class ServerStateStore {
 
         this.setProjectsInternal(enriched, true);
         this.projectsLoaded = true;
-        if (scopeKey && typeof window !== "undefined") {
-          try {
-            localStorage.setItem(`kriri:cache:projects_${scopeKey}`, JSON.stringify(enriched));
-          } catch {}
+        if (scopeKey) {
+          this._scheduleCacheWrite(`kriri:cache:projects_${scopeKey}`, enriched);
         }
         return enriched;
       }
       return data;
     } finally {
+      const wasLoading = this.projectsLoading;
       this.projectsLoading = false;
-      this.notify();
+      if (wasLoading) this.notify();
     }
   };
 
@@ -553,6 +611,10 @@ class ServerStateStore {
     this.projectsLoading = false;
     this.tasksLoaded = false;
     this.projectsLoaded = false;
+    this._lastRawTasks = null;
+    this._lastRawProjects = null;
+    this._lastTasksScopeKey = null;
+    this._lastProjectsScopeKey = null;
     this.notify();
   };
 }

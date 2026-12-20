@@ -40,9 +40,9 @@ function RollingNumber({ word }) {
     ? { duration: 0 }
     : {
         y: motionTokens.spring.snappy,
-        width: motionTokens.spring.morph,
-        opacity: { duration: motionTokens.duration.fast },
-        filter: { duration: motionTokens.duration.fast },
+        scale: motionTokens.spring.snappy,
+        opacity: { duration: 0.15 },
+        filter: { duration: 0.15 },
       };
   return (
     <AnimatePresence initial={false}>
@@ -50,9 +50,9 @@ function RollingNumber({ word }) {
         <motion.span
           key={characters.length - index}
           className={styles.column}
-          initial={{ width: 0, opacity: 0 }}
-          animate={{ width: "auto", opacity: 1 }}
-          exit={{ width: 0, opacity: 0 }}
+          initial={{ opacity: 0, scale: 0.85 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.85 }}
           transition={transition}
         >
           <AnimatePresence initial={false} mode="popLayout" custom={shown.direction}>

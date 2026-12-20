@@ -18,7 +18,7 @@ import {
 } from "motion/react";
 import { Check, Clock, Mail, MessageCircle, Phone, Users } from "lucide-react";
 import { Avatar } from "@/registry/components/avatar/avatar";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import { CopyButton } from "@/registry/components/copy-button/copy-button";
 import { Input } from "@/registry/components/input/input";
 import SegmentedControl from "@/registry/components/segmented-control/segmented-control";

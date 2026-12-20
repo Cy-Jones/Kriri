@@ -351,7 +351,7 @@ export function ProductPreview() {
           <div className="flex h-[440px] sm:h-[500px] md:h-[540px] lg:h-[580px] xl:h-[640px] 2xl:h-[760px] max-h-[calc(100vh-140px)] max-h-[calc(100dvh-140px)] min-h-[380px] bg-black text-[#e8e8e8] text-[13px] selection:bg-accent/30 selection:text-white">
             {/* Real In-App Sidebar */}
             <aside
-              className={`hidden md:flex flex-shrink-0 bg-transparent border-r border-white/[0.06] flex-col justify-start p-2.5 sm:p-3 select-none overflow-y-auto transition-all duration-200 ${
+              className={`hidden md:flex flex-shrink-0 bg-transparent border-r border-white/[0.06] flex-col justify-start p-2.5 sm:p-3 select-none overflow-y-auto transition-[width] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 isSidebarCollapsed
                   ? "w-[56px] items-center"
                   : "w-[220px] sm:w-[240px] lg:w-[250px] 2xl:w-[260px]"

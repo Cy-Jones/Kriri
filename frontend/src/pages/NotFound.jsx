@@ -5,7 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { Query } from "@lucasmarkes/hairline/react";
 
 // Arc Components
-import { Button } from "../registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import { AnimatedCounter } from "../registry/components/animated-counter/animated-counter";
 
 export default function NotFound() {
@@ -67,7 +67,7 @@ export default function NotFound() {
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 py-2 sm:py-4 max-w-2xl mx-auto text-center">
         {/* Responsive Isometric Hairline Question Mark */}
         <div
-          className="w-[200px] h-[155px] sm:w-[250px] sm:h-[195px] lg:w-[280px] lg:h-[220px] 2xl:w-[460px] 2xl:h-[360px] relative flex items-center justify-center mb-2 sm:mb-3 2xl:mb-4 transition-all"
+          className="w-[200px] h-[155px] sm:w-[250px] sm:h-[195px] lg:w-[280px] lg:h-[220px] 2xl:w-[460px] 2xl:h-[360px] relative flex items-center justify-center mb-2 sm:mb-3 2xl:mb-4"
           title="Interactive isometric question mark"
         >
           <Query
@@ -100,7 +100,7 @@ export default function NotFound() {
         <div className="flex items-center justify-center mt-4 sm:mt-5 2xl:mt-7">
           <Button
             variant="secondary"
-            size="md"
+            size="medium"
             onClick={() => {
               if (window.history.length > 1) {
                 navigate(-1);
@@ -108,7 +108,6 @@ export default function NotFound() {
                 navigate(isSignedIn ? "/dashboard" : "/");
               }
             }}
-            className="flex items-center gap-2"
           >
             <ArrowLeft size={15} />
             Go back

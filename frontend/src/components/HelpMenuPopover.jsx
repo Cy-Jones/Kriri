@@ -7,6 +7,7 @@ import {
   Settings,
 } from "lucide-react";
 import { releases } from "../data/changelogData";
+import { openPreferencesModal } from "../lib/userPreferences";
 
 export default function HelpMenuPopover({
   isOpen,
@@ -96,13 +97,13 @@ export default function HelpMenuPopover({
               type="button"
               onClick={() => {
                 onClose?.();
-                navigate("/settings");
+                openPreferencesModal("general");
               }}
               className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[13px] text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors text-left w-full group cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <Settings className="w-4 h-4 text-[var(--muted-foreground)] group-hover:text-[var(--foreground)] transition-colors flex-none" />
-                <span className="font-medium">Settings</span>
+                <span className="font-medium">Preferences</span>
               </div>
               <span className="text-[11px] text-[var(--muted-foreground)] font-mono">G then S</span>
             </button>

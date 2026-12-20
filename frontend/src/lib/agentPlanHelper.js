@@ -3,11 +3,17 @@
  * during agent execution.
  */
 
-export function generatePlanForPrompt(prompt = "") {
+export function generatePlanForPrompt(prompt = "", command = null) {
   const p = prompt.toLowerCase().trim();
+  const cmd = command ? String(command).toLowerCase() : null;
 
   // ONLY show execution plan for complex, multi-stage analytical operations
-  if (p.includes("audit") || (p.includes("health") && p.includes("risk")) || p.includes("security review")) {
+  if (
+    cmd === "audit" ||
+    p.includes("audit") ||
+    (p.includes("health") && p.includes("risk")) ||
+    p.includes("security review")
+  ) {
     return [
       { id: "p1", title: "Scan active milestones & health metrics", detail: "Postgres", status: "pending" },
       { id: "p2", title: "Calculate deadline slippage & blocker ratios", detail: "Metrics", status: "pending" },
@@ -16,7 +22,11 @@ export function generatePlanForPrompt(prompt = "") {
     ];
   }
 
-  if (p.includes("decompose") || (p.includes("break down") && (p.includes("feature") || p.includes("epic")))) {
+  if (
+    cmd === "plan" ||
+    p.includes("decompose") ||
+    (p.includes("break down") && (p.includes("feature") || p.includes("epic")))
+  ) {
     return [
       { id: "p1", title: "Analyze feature scope & dependencies", detail: "Scope", status: "pending" },
       { id: "p2", title: "Draft subtask breakdown & acceptance criteria", detail: "Schema", status: "pending" },
@@ -25,7 +35,11 @@ export function generatePlanForPrompt(prompt = "") {
     ];
   }
 
-  if ((p.includes("workload") && p.includes("rebalance")) || (p.includes("capacity") && p.includes("audit"))) {
+  if (
+    cmd === "workload" ||
+    (p.includes("workload") && p.includes("rebalance")) ||
+    (p.includes("capacity") && p.includes("audit"))
+  ) {
     return [
       { id: "p1", title: "Query team assignments & issue states", detail: "Workspace", status: "pending" },
       { id: "p2", title: "Compute active hours & task distribution", detail: "Analytics", status: "pending" },

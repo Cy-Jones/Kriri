@@ -1,11 +1,28 @@
 import { useState, useEffect } from "react";
-import { createPortal } from "react-dom";
+import { useOrganization, useUser } from "@clerk/react";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  RiFolder3Line,
+  RiPriceTag3Line,
+  RiSparkling2Line,
+  RiUserLine,
+} from "@remixicon/react";
 import { api } from "../lib/api";
 import posthog from "../lib/posthog";
 import { playUiSound } from "../lib/sound";
-import { X, Tag, Sparkles, RefreshCw } from "lucide-react";
-import { getStatusIcon } from "./StatusPicker";
-import { getPriorityIcon } from "./PriorityPicker";
+import StatusPicker, { getStatusIcon } from "./StatusPicker";
+import PriorityPicker, { getPriorityIcon } from "./PriorityPicker";
+import LeadPicker from "./LeadPicker";
+import LabelPicker from "./LabelPicker";
+import { Button } from "@/components/base/buttons/button";
+import { CloseButton } from "@/components/base/buttons/close-button";
+import { Modal } from "@/components/base/modal/modal";
+import { Select, SelectItem } from "@/components/base/select/select";
+import { Switch } from "@/components/base/switch/switch";
+import { cx } from "@/utils/cx";
+
+const PILL_CLASS =
+  "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-button-default bg-background-primary-default px-2.5 text-caption-1-medium text-text-primary shadow-2xs transition-colors hover:bg-background-secondary-hover outline-none";
 
 export default function CreateTaskModal({
   isOpen,
@@ -14,10 +31,17 @@ export default function CreateTaskModal({
   initialProjectId,
   initialStatus,
 }) {
+  const { organization } = useOrganization();
+  const { user } = useUser();
+
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [status, setStatus] = useState(initialStatus || "Todo");
   const [priority, setPriority] = useState("Medium");
+  const [assignee, setAssignee] = useState(null);
+  const [labels, setLabels] = useState([]);
+  const [availableMembers, setAvailableMembers] = useState([]);
+  const [activePicker, setActivePicker] = useState(null);
   const [createMore, setCreateMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [projects, setProjects] = useState([]);
@@ -34,68 +58,38 @@ export default function CreateTaskModal({
       setDescription("");
       setStatus(initialStatus || "Todo");
       setPriority("Medium");
+      setAssignee(null);
+      setLabels([]);
+      setActivePicker(null);
 
       api
         .get("/projects")
         .then((data) => {
-          setProjects(data);
-          if (data.length > 0 && !projectId) {
-            setProjectId(initialProjectId || data[0].id);
+          const list = Array.isArray(data) ? data : [];
+          setProjects(list);
+          if (list.length > 0 && !projectId) {
+            setProjectId(initialProjectId || list[0].id);
           }
         })
         .catch((err) => console.error("Failed to fetch projects", err));
-    }
-  }, [isOpen, initialProjectId, initialStatus]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
+      if (organization?.id) {
+        api
+          .get(`/workspaces/${organization.id}/members`)
+          .then((data) => setAvailableMembers(Array.isArray(data) ? data : []))
+          .catch((err) => console.error("Failed to load members", err));
+      } else if (user) {
+        setAvailableMembers([
+          {
+            id: user.id || "personal",
+            name: user.fullName || "User",
+            email: user.primaryEmailAddress?.emailAddress || "",
+            avatar_url: user.imageUrl,
+          },
+        ]);
       }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
-
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!title.trim() || !projectId) return;
-
-    setLoading(true);
-    try {
-      const newTask = await api.post("/tasks", {
-        title,
-        description,
-        status,
-        priority,
-        project_id: projectId,
-      });
-      if (onTaskCreated) onTaskCreated(newTask);
-      playUiSound("success");
-      posthog.capture("task_created", { project_id: projectId });
-
-      if (createMore) {
-        setTitle("");
-        setDescription("");
-      } else {
-        setTitle("");
-        setDescription("");
-        setStatus("Todo");
-        setPriority("Medium");
-        onClose();
-      }
-    } catch (error) {
-      console.error("Failed to create task:", error);
-    } finally {
-      setLoading(false);
     }
-  };
+  }, [isOpen, initialProjectId, initialStatus, organization?.id, user]);
 
   const handleGenerateWithAi = async () => {
     if (!aiPrompt.trim() || aiLoading) return;
@@ -110,10 +104,17 @@ export default function CreateTaskModal({
         setTitle(res.proposal.title || "");
         let desc = res.proposal.description || "";
         if (res.proposal.subtasks && res.proposal.subtasks.length > 0) {
-          desc += "\n\n### Subtasks\n" + res.proposal.subtasks.map((s) => `- [ ] ${s}`).join("\n");
+          desc +=
+            "\n\n### Subtasks\n" +
+            res.proposal.subtasks.map((s) => `- [ ] ${s}`).join("\n");
         }
-        if (res.proposal.acceptance_criteria && res.proposal.acceptance_criteria.length > 0) {
-          desc += "\n\n### Acceptance Criteria\n" + res.proposal.acceptance_criteria.map((c) => `- [ ] ${c}`).join("\n");
+        if (
+          res.proposal.acceptance_criteria &&
+          res.proposal.acceptance_criteria.length > 0
+        ) {
+          desc +=
+            "\n\n### Acceptance Criteria\n" +
+            res.proposal.acceptance_criteria.map((c) => `- [ ] ${c}`).join("\n");
         }
         setDescription(desc);
         if (res.proposal.priority) {
@@ -130,74 +131,156 @@ export default function CreateTaskModal({
     }
   };
 
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!title.trim() || !projectId) return;
 
+    setLoading(true);
+    try {
+      const newTask = await api.post("/tasks", {
+        title,
+        description,
+        status,
+        priority,
+        project_id: projectId,
+        assignee_id: assignee?.id ?? null,
+      });
+      if (onTaskCreated) onTaskCreated(newTask);
+      playUiSound("success");
+      posthog.capture("task_created", { project_id: projectId });
 
-  return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-[95vw] sm:max-w-[700px] md:max-w-3xl lg:max-w-4xl rounded-2xl shadow-2xl flex flex-col animate-in zoom-in-95 duration-200 overflow-hidden bg-surface-elevated text-foreground border border-border">
-        <form onSubmit={handleSubmit} className="flex flex-col">
-          {/* Top Bar */}
-          <div className="px-4 py-3 flex items-center justify-between min-w-0 border-b border-black/[0.06] dark:border-white/[0.04]">
-            <div className="flex items-center gap-2 text-[12.5px] sm:text-[13px] text-zinc-700 dark:text-text-secondary min-w-0 max-w-[calc(100%-48px)]">
-              <select
-                value={projectId}
-                onChange={(e) => setProjectId(Number(e.target.value))}
-                className="bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 px-2 py-1 rounded cursor-pointer transition-colors text-zinc-800 dark:text-text-secondary focus:outline-none truncate max-w-full text-ellipsis border border-black/5 dark:border-white/5"
-              >
-                {projects.map((p) => (
-                  <option
-                    key={p.id}
-                    value={p.id}
-                    className="bg-white dark:bg-[var(--surface-elevated,#1e1f21)] text-zinc-900 dark:text-white"
-                  >
-                    {p.identifier ? `${p.identifier} — ${p.name}` : p.name}
-                  </option>
-                ))}
-              </select>
+      if (createMore) {
+        setTitle("");
+        setDescription("");
+        setActivePicker(null);
+      } else {
+        setTitle("");
+        setDescription("");
+        setStatus("Todo");
+        setPriority("Medium");
+        setAssignee(null);
+        setLabels([]);
+        setActivePicker(null);
+        onClose();
+      }
+    } catch (error) {
+      console.error("Failed to create task:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-              <button
-                type="button"
-                onClick={() => setShowAiPrompt((prev) => !prev)}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11.5px] font-medium transition-colors border ${
-                  showAiPrompt
-                    ? "bg-indigo-500/10 text-indigo-500 border-indigo-500/20"
-                    : "bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 text-zinc-600 dark:text-zinc-300 border-black/5 dark:border-white/5"
-                }`}
-                title="Generate task with AI"
-              >
-                <Sparkles size={12} className="text-indigo-400" />
-                <span>AI Generate</span>
-              </button>
-            </div>
-            <div className="flex items-center gap-1 text-zinc-400 dark:text-text-muted shrink-0">
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1 text-zinc-400 hover:text-zinc-900 dark:text-text-muted dark:hover:text-white transition-colors rounded-md hover:bg-black/[0.05] dark:hover:bg-white/[0.06]"
-                aria-label="Close"
-              >
-                <X size={15} />
-              </button>
-            </div>
+  const selectedProject = projects.find((p) => String(p.id) === String(projectId));
+
+  return (
+    <Modal
+      size="2xl"
+      isOpen={Boolean(isOpen)}
+      onOpenChange={(open) => {
+        if (!open) onClose?.();
+      }}
+      aria-label="Create issue"
+      className="max-h-[calc(100vh-3rem)] md:h-[85vh] gap-0 py-0 text-text-primary"
+    >
+      <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+        {/* Top Bar */}
+        <div className="flex min-w-0 items-center justify-between gap-3 border-b border-separator-border px-5 py-3.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <Select
+              aria-label="Project"
+              size="sm"
+              variant="compact"
+              selectedKey={projectId ? String(projectId) : null}
+              onSelectionChange={(key) => {
+                if (key != null) setProjectId(Number(key));
+              }}
+              placeholder="Select project"
+              className="min-w-0 max-w-[300px]"
+              triggerClassName="max-w-full rounded-lg border-border-button-default bg-background-secondary-default px-2.5 py-1 text-caption-1-medium text-text-primary shadow-none hover:bg-background-secondary-hover"
+              popoverClassName="max-w-[360px]"
+              renderValue={() => (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <RiFolder3Line className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
+                  <span className="truncate">
+                    {selectedProject
+                      ? selectedProject.identifier
+                        ? `${selectedProject.identifier} — ${selectedProject.name}`
+                        : selectedProject.name
+                      : "Select project"}
+                  </span>
+                </span>
+              )}
+            >
+              {projects.map((p) => (
+                <SelectItem
+                  key={String(p.id)}
+                  id={String(p.id)}
+                  textValue={p.identifier ? `${p.identifier} ${p.name}` : p.name}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    {p.identifier && (
+                      <span className="shrink-0 text-caption-1-medium text-text-tertiary tabular-nums">
+                        {p.identifier}
+                      </span>
+                    )}
+                    <span className="truncate text-body-2-medium text-text-primary">
+                      {p.name}
+                    </span>
+                  </span>
+                </SelectItem>
+              ))}
+            </Select>
+
+            <span className="hidden text-caption-1-medium text-text-tertiary sm:inline">
+              New issue
+            </span>
           </div>
 
-          {/* AI Prompt Input Bar */}
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant={showAiPrompt ? "primary" : "secondary"}
+              size="small"
+              leadingIcon={RiSparkling2Line}
+              onClick={() => setShowAiPrompt((prev) => !prev)}
+              className="rounded-lg"
+            >
+              AI Generate
+            </Button>
+            <CloseButton size="sm" aria-label="Close" onClick={onClose} />
+          </div>
+        </div>
+
+        {/* AI Prompt Input Bar */}
+        <AnimatePresence>
           {showAiPrompt && (
-            <div className="p-3 bg-indigo-500/5 dark:bg-indigo-500/10 border-b border-indigo-500/15 flex flex-col gap-2 animate-in slide-in-from-top duration-200">
-              <div className="flex items-center justify-between text-xs text-indigo-600 dark:text-indigo-400 font-medium">
-                <span className="flex items-center gap-1.5">
-                  <Sparkles size={13} />
-                  Describe what you want to achieve:
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{
+                opacity: 0,
+                y: -6,
+                transition: { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
+              }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="flex flex-col gap-2.5 border-b border-separator-border bg-background-secondary-default px-5 py-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-caption-1-medium text-text-primary">
+                  <RiSparkling2Line className="size-3.5 text-accent-500" />
+                  Describe what you want to build
                 </span>
-                <span className="text-[10px] opacity-75">Auto-generates title, subtasks & acceptance criteria</span>
+                <span className="text-caption-1-regular text-text-tertiary">
+                  Generates title, subtasks & acceptance criteria
+                </span>
               </div>
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
                 <input
                   type="text"
                   value={aiPrompt}
                   onChange={(e) => setAiPrompt(e.target.value)}
-                  placeholder="e.g. Implement OAuth2 login with JWT rotation, password reset, and session tests"
-                  className="flex-1 bg-white dark:bg-[var(--surface,#1a1b1e)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.1))] rounded-lg px-3 py-1.5 text-xs text-zinc-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                  placeholder="e.g. Implement OAuth2 login with JWT rotation and session tests"
+                  className="h-9 flex-1 rounded-xl border border-border-button-default bg-background-primary-default px-3 text-body-2-regular text-text-primary outline-none transition-colors placeholder:text-text-placeholder focus:border-border-focus-ring"
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
@@ -205,128 +288,206 @@ export default function CreateTaskModal({
                     }
                   }}
                 />
-                <button
+                <Button
                   type="button"
+                  variant="primary"
+                  size="small"
+                  loading={aiLoading}
                   onClick={handleGenerateWithAi}
                   disabled={aiLoading || !aiPrompt.trim()}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5 shrink-0"
+                  className="rounded-lg"
                 >
-                  {aiLoading ? (
-                    <>
-                      <RefreshCw size={12} className="animate-spin" />
-                      <span>Generating...</span>
-                    </>
-                  ) : (
-                    <span>Generate</span>
-                  )}
-                </button>
+                  {aiLoading ? "Generating..." : "Generate"}
+                </Button>
               </div>
-            </div>
+            </motion.div>
           )}
+        </AnimatePresence>
 
-          {/* Inputs */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col gap-2.5">
-            <input
-              autoFocus
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Issue title"
-              className="w-full bg-transparent text-[18px] sm:text-[22px] font-semibold text-zinc-900 dark:text-white placeholder:text-text-muted focus:outline-none"
-            />
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Add description..."
-              className="w-full bg-transparent text-[13.5px] sm:text-[14.5px] text-zinc-800 dark:text-white placeholder:text-text-muted focus:outline-none resize-none min-h-[140px] sm:min-h-[170px]"
-            />
-          </div>
+        {/* Body */}
+        <div className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-5">
+          <input
+            autoFocus
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Issue title"
+            className="w-full border-none bg-transparent text-title-2-semibold text-text-primary outline-none placeholder:text-text-placeholder"
+          />
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Add description, context, or acceptance criteria..."
+            className="min-h-[148px] w-full flex-1 resize-none border-none bg-transparent text-body-2-regular text-text-primary outline-none placeholder:text-text-placeholder"
+          />
 
-          {/* Bottom Bar */}
-          <div className="px-4 py-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-black/[0.06] dark:border-[var(--border-subtle,rgba(255,255,255,0.05))] mt-1 bg-zinc-50/80 dark:bg-[var(--surface,#1a1b1e)]/50">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 shrink-0 max-w-full">
-              {/* Status button */}
+          {/* Metadata Pills */}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {/* Status picker */}
+            <div className="relative">
               <button
                 type="button"
-                onClick={() => {
-                  const statuses = ["Backlog", "Todo", "In Progress", "In Review", "Done", "Canceled"];
-                  const next = statuses[(statuses.indexOf(status) + 1) % statuses.length];
-                  setStatus(next);
-                }}
-                className="flex items-center gap-1.5 h-[28px] px-2.5 rounded-md border border-border bg-surface hover:bg-surface-hover transition-colors text-[11.5px] text-foreground shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
-                title="Click to cycle status"
+                onClick={() =>
+                  setActivePicker(activePicker === "status" ? null : "status")
+                }
+                className={cx(
+                  PILL_CLASS,
+                  activePicker === "status" && "bg-background-secondary-hover"
+                )}
               >
                 {getStatusIcon(status)}
                 <span>{status}</span>
               </button>
+              {activePicker === "status" && (
+                <StatusPicker
+                  value={status}
+                  onChange={setStatus}
+                  onClose={() => setActivePicker(null)}
+                />
+              )}
+            </div>
 
-              {/* Priority button */}
+            {/* Priority picker */}
+            <div className="relative">
               <button
                 type="button"
-                onClick={() => {
-                  const priorities = ["No priority", "Low", "Medium", "High", "Urgent"];
-                  const next = priorities[(priorities.indexOf(priority) + 1) % priorities.length];
-                  setPriority(next);
-                }}
-                className="flex items-center gap-1.5 h-[28px] px-2.5 rounded-md border border-border bg-surface hover:bg-surface-hover transition-colors text-[11.5px] text-foreground shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
-                title="Click to cycle priority"
+                onClick={() =>
+                  setActivePicker(
+                    activePicker === "priority" ? null : "priority"
+                  )
+                }
+                className={cx(
+                  PILL_CLASS,
+                  activePicker === "priority" && "bg-background-secondary-hover"
+                )}
               >
                 {getPriorityIcon(priority)}
                 <span>{priority === "No priority" ? "Priority" : priority}</span>
               </button>
-
-              {/* Assignee button */}
-              <button
-                type="button"
-                className="flex items-center gap-1.5 h-[28px] px-2.5 rounded-md border border-border bg-surface hover:bg-surface-hover transition-colors text-[11.5px] text-foreground shrink-0 whitespace-nowrap shadow-2xs"
-              >
-                <div className="w-[14px] h-[14px] rounded-full bg-[#f54868] flex items-center justify-center text-white text-[7px] font-bold tracking-tighter shrink-0">
-                  CY
-                </div>
-                <span>cyruskjones</span>
-              </button>
-
-              {/* Labels button */}
-              <button
-                type="button"
-                className="flex items-center gap-1.5 h-[28px] px-2.5 rounded-md border border-border bg-surface hover:bg-surface-hover transition-colors text-[11.5px] text-foreground shrink-0 whitespace-nowrap shadow-2xs"
-              >
-                <Tag size={12} className="opacity-70 shrink-0" />
-                <span>Labels</span>
-              </button>
+              {activePicker === "priority" && (
+                <PriorityPicker
+                  value={priority}
+                  onChange={setPriority}
+                  onClose={() => setActivePicker(null)}
+                />
+              )}
             </div>
 
-            <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-black/[0.06] dark:border-white/[0.04]">
-              <label className="flex items-center gap-2 cursor-pointer group shrink-0">
-                <div
-                  className={`relative w-[28px] h-[16px] rounded-full transition-colors ${createMore ? "bg-accent" : "bg-black/15 dark:bg-white/20"}`}
-                >
-                  <div
-                    className={`absolute top-[2px] left-[2px] w-[12px] h-[12px] bg-white rounded-full transition-transform ${createMore ? "translate-x-[12px]" : "translate-x-0"}`}
-                  />
-                </div>
-                <input
-                  type="checkbox"
-                  className="hidden"
-                  checked={createMore}
-                  onChange={(e) => setCreateMore(e.target.checked)}
-                />
-                <span className="text-[12px] text-zinc-500 dark:text-text-muted group-hover:text-zinc-800 dark:group-hover:text-text-secondary transition-colors select-none whitespace-nowrap">
-                  Create more
-                </span>
-              </label>
-
+            {/* Assignee picker */}
+            <div className="relative">
               <button
-                type="submit"
-                disabled={loading || !title.trim()}
-                className="kriri-primary-btn h-[28px] px-4 rounded-full font-medium text-[12.5px] disabled:opacity-50 transition-all duration-300 shadow-sm active:scale-[0.98] shrink-0 whitespace-nowrap"
+                type="button"
+                onClick={() =>
+                  setActivePicker(
+                    activePicker === "assignee" ? null : "assignee"
+                  )
+                }
+                className={cx(
+                  PILL_CLASS,
+                  activePicker === "assignee" && "bg-background-secondary-hover"
+                )}
               >
-                {loading ? "Creating..." : "Create issue"}
+                {assignee ? (
+                  <>
+                    {assignee.avatar_url ? (
+                      <img
+                        src={assignee.avatar_url}
+                        alt={assignee.name || assignee.email || "Assignee"}
+                        className="size-4 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex size-4 shrink-0 items-center justify-center rounded-full bg-accent-500 text-[9px] font-semibold text-white">
+                        {(assignee.name || assignee.email || "U")[0].toUpperCase()}
+                      </div>
+                    )}
+                    <span>
+                      {assignee.name ||
+                        assignee.username ||
+                        assignee.email?.split("@")[0]}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <RiUserLine className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
+                    <span>Assignee</span>
+                  </>
+                )}
               </button>
+              {activePicker === "assignee" && (
+                <LeadPicker
+                  value={assignee}
+                  onChange={setAssignee}
+                  onClose={() => setActivePicker(null)}
+                  availableMembers={availableMembers}
+                />
+              )}
+            </div>
+
+            {/* Labels picker */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() =>
+                  setActivePicker(activePicker === "labels" ? null : "labels")
+                }
+                className={cx(
+                  PILL_CLASS,
+                  activePicker === "labels" && "bg-background-secondary-hover"
+                )}
+              >
+                <RiPriceTag3Line className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
+                <span>
+                  {labels.length > 0
+                    ? labels.length === 1
+                      ? labels[0]
+                      : `${labels.length} labels`
+                    : "Labels"}
+                </span>
+              </button>
+              {activePicker === "labels" && (
+                <LabelPicker
+                  selectedLabels={labels}
+                  onChange={setLabels}
+                  onClose={() => setActivePicker(null)}
+                />
+              )}
             </div>
           </div>
-        </form>
-      </div>
-    </div>,
-    document.body
+        </div>
+
+        {/* Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-separator-border px-5 py-3.5">
+          <Switch
+            size="sm"
+            isSelected={createMore}
+            onChange={setCreateMore}
+            className="text-caption-1-medium text-text-secondary"
+          >
+            Create more
+          </Switch>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              onClick={onClose}
+              className="rounded-lg"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="small"
+              disabled={loading || !title.trim()}
+              loading={loading}
+              className="rounded-lg"
+            >
+              {loading ? "Creating..." : "Create issue"}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </Modal>
   );
 }

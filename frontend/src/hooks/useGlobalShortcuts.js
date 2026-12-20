@@ -1,7 +1,19 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { matchesShortcut } from "@/registry/components/shortcut-recorder/shortcut-recorder";
 import { getCustomShortcuts, getPlatformPreference } from "../lib/shortcutsConfig";
+
+/**
+ * Returns true if any blocking modal dialog or Command Palette overlay is currently open.
+ */
+export function isBlockingOverlayOpen() {
+  if (typeof document === "undefined") return false;
+  return Boolean(
+    document.querySelector(
+      '[data-kriri-overlay="true"], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]',
+    ),
+  );
+}
 
 /**
  * Checks if the currently focused element is an input, textarea, select, or contenteditable.
@@ -26,6 +38,8 @@ export function useGlobalShortcuts({
   onOpenCreateProject,
   onToggleSidebar,
   onToggleAgent,
+  onOpenPreferences,
+  onOpenWorkspaceSettings,
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -37,6 +51,8 @@ export function useGlobalShortcuts({
     onOpenCreateProject,
     onToggleSidebar,
     onToggleAgent,
+    onOpenPreferences,
+    onOpenWorkspaceSettings,
   });
 
   useEffect(() => {
@@ -47,6 +63,8 @@ export function useGlobalShortcuts({
       onOpenCreateProject,
       onToggleSidebar,
       onToggleAgent,
+      onOpenPreferences,
+      onOpenWorkspaceSettings,
     };
   });
 
@@ -55,7 +73,7 @@ export function useGlobalShortcuts({
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      // If default was already prevented by an inner child, skip
+      // If default was already prevented by an inner child (e.g. shortcut recorder), skip
       if (e.defaultPrevented) return;
 
       // Check if global shortcuts are disabled in user preferences
@@ -68,16 +86,23 @@ export function useGlobalShortcuts({
       const key = e.key ? e.key.toLowerCase() : "";
       const isMod = e.metaKey || e.ctrlKey;
       const hasAnyMod = e.metaKey || e.ctrlKey || e.altKey;
+      const isCommandPaletteOpen = Boolean(
+        document.querySelector('[aria-label="Command palette"][data-kriri-overlay="true"]'),
+      );
+      const isHelpModalOpen = Boolean(document.getElementById("shortcuts-dialog-title"));
 
       // ----------------------------------------------------------------------
-      // 1. COMMAND PALETTE: mod+k, shift+mod+f, or custom shortcut
+      // 1. COMMAND PALETTE: mod+k (default), shift+mod+f, or custom shortcut
       // (Works everywhere, even when focused inside an input)
       // ----------------------------------------------------------------------
-      if (
-        (shortcuts.openCommandMenu && matchesShortcut(e, shortcuts.openCommandMenu, platform)) ||
-        (isMod && key === "k") ||
-        (isMod && e.shiftKey && key === "f")
-      ) {
+      const cmdShortcut = shortcuts.openCommandMenu;
+      const matchesCommandPalette =
+        (cmdShortcut &&
+          (matchesShortcut(e, cmdShortcut, platform) ||
+            (cmdShortcut === "mod+k" && isMod && !e.shiftKey && !e.altKey && key === "k"))) ||
+        (isMod && e.shiftKey && !e.altKey && key === "f");
+      if (matchesCommandPalette) {
+        if (!isCommandPaletteOpen && isBlockingOverlayOpen()) return;
         e.preventDefault();
         sequenceRef.current = "";
         clearTimeout(sequenceTimeoutRef.current);
@@ -86,13 +111,16 @@ export function useGlobalShortcuts({
       }
 
       // ----------------------------------------------------------------------
-      // 2. TOGGLE SIDEBAR: mod+b, mod+., or custom shortcut
+      // 2. TOGGLE SIDEBAR: mod+b (default), mod+., or custom shortcut
       // (Works everywhere, even when focused inside an input)
       // ----------------------------------------------------------------------
-      if (
-        (shortcuts.toggleSidebar && matchesShortcut(e, shortcuts.toggleSidebar, platform)) ||
-        (isMod && (key === "b" || key === "." || e.code === "Period"))
-      ) {
+      const sidebarShortcut = shortcuts.toggleSidebar;
+      const matchesSidebar =
+        (sidebarShortcut &&
+          (matchesShortcut(e, sidebarShortcut, platform) ||
+            (sidebarShortcut === "mod+b" && isMod && !e.shiftKey && !e.altKey && key === "b"))) ||
+        (isMod && !e.shiftKey && !e.altKey && (key === "." || e.code === "Period"));
+      if (matchesSidebar) {
         e.preventDefault();
         callbacksRef.current.onToggleSidebar?.();
         return;
@@ -102,7 +130,7 @@ export function useGlobalShortcuts({
       // 3. TOGGLE KRIRI AGENT: mod+j
       // (Works everywhere)
       // ----------------------------------------------------------------------
-      if (isMod && key === "j") {
+      if (isMod && !e.shiftKey && !e.altKey && key === "j") {
         e.preventDefault();
         callbacksRef.current.onToggleAgent?.();
         return;
@@ -111,14 +139,38 @@ export function useGlobalShortcuts({
       // ----------------------------------------------------------------------
       // 4. CREATE PROJECT: shift+mod+p
       // ----------------------------------------------------------------------
-      if (isMod && e.shiftKey && key === "p") {
+      if (isMod && e.shiftKey && !e.altKey && key === "p") {
+        if (isBlockingOverlayOpen()) return;
         e.preventDefault();
         callbacksRef.current.onOpenCreateProject?.();
         return;
       }
 
-      // If user is currently typing in an input/textarea, ignore non-modifier shortcuts
+      // ----------------------------------------------------------------------
+      // 4b. KEYBOARD SHORTCUTS HELP: mod+/ (shown in Help menu on macOS/Windows)
+      // ----------------------------------------------------------------------
+      if (isMod && !e.altKey && !e.shiftKey && (key === "/" || e.code === "Slash")) {
+        if (!isHelpModalOpen && isBlockingOverlayOpen()) return;
+        e.preventDefault();
+        callbacksRef.current.onOpenHelp?.();
+        return;
+      }
+
+      // If user is currently typing in an input/textarea or a modal overlay is open,
+      // ignore non-modifier shortcuts
       if (isInputFocused()) {
+        return;
+      }
+
+      if (isBlockingOverlayOpen()) {
+        if (
+          isHelpModalOpen &&
+          !hasAnyMod &&
+          (e.key === "?" || (e.shiftKey && (e.key === "/" || e.code === "Slash")))
+        ) {
+          e.preventDefault();
+          callbacksRef.current.onOpenHelp?.();
+        }
         return;
       }
 
@@ -154,7 +206,15 @@ export function useGlobalShortcuts({
               return;
             case "s":
               e.preventDefault();
-              navigate("/settings");
+              if (callbacksRef.current.onOpenPreferences) {
+                callbacksRef.current.onOpenPreferences();
+              } else {
+                navigate("/settings");
+              }
+              return;
+            case "k":
+              e.preventDefault();
+              callbacksRef.current.onOpenWorkspaceSettings?.();
               return;
             case "m":
               e.preventDefault();
@@ -193,12 +253,19 @@ export function useGlobalShortcuts({
 
       // ----------------------------------------------------------------------
       // 6. CREATE TASK / ISSUE: "c" or custom shortcut
+      // Note: /projects owns 'c' (Create Project) and /tasks/:id owns 'c' (Comment).
       // ----------------------------------------------------------------------
-      if (
-        (shortcuts.createIssue && matchesShortcut(e, shortcuts.createIssue, platform)) ||
-        (!hasAnyMod && !e.shiftKey && key === "c")
-      ) {
-        // If on /projects page, let the projects page handler decide or open modal
+      const createShortcut = shortcuts.createIssue;
+      const matchesCreateIssue =
+        createShortcut &&
+        (matchesShortcut(e, createShortcut, platform) ||
+          (createShortcut === "c" && !hasAnyMod && !e.shiftKey && key === "c"));
+      if (matchesCreateIssue) {
+        const isPageOwnedC =
+          createShortcut === "c" &&
+          (/^\/projects\/?$/.test(location.pathname) ||
+            /^\/(tasks|issues)\/[^/]+/.test(location.pathname));
+        if (isPageOwnedC) return;
         e.preventDefault();
         callbacksRef.current.onOpenCreateTask?.();
         return;
@@ -227,8 +294,12 @@ export function useGlobalShortcuts({
 
       // ----------------------------------------------------------------------
       // 9. FOCUS SEARCH / FILTER: "f"
+      // Pages with dedicated Filter popovers (/inbox, /tasks, /issues, /projects) handle 'f' directly.
       // ----------------------------------------------------------------------
       if (!hasAnyMod && !e.shiftKey && key === "f") {
+        if (/^\/(inbox|tasks|issues|projects)\/?$/.test(location.pathname)) {
+          return;
+        }
         const searchInput = document.querySelector(
           'input[type="search"], input[placeholder*="search" i], input[placeholder*="filter" i]'
         );
@@ -257,36 +328,6 @@ export function useGlobalShortcuts({
         if (key === "2" || e.code === "Digit2") {
           e.preventDefault();
           navigate("/projects");
-          return;
-        }
-      }
-
-      // ----------------------------------------------------------------------
-      // 11. PROJECT VIEW SWITCHING: mod+1 (List), mod+2 (Board), mod+3 (Timeline)
-      // and "o" (Toggle display options)
-      // ----------------------------------------------------------------------
-      if (location.pathname === "/projects" || location.pathname === "/projects/") {
-        if (isMod && !e.shiftKey && !e.altKey) {
-          if (key === "1" || e.code === "Digit1") {
-            e.preventDefault();
-            window.dispatchEvent(new CustomEvent("kriri-switch-view", { detail: { view: "list" } }));
-            return;
-          }
-          if (key === "2" || e.code === "Digit2") {
-            e.preventDefault();
-            window.dispatchEvent(new CustomEvent("kriri-switch-view", { detail: { view: "board" } }));
-            return;
-          }
-          if (key === "3" || e.code === "Digit3") {
-            e.preventDefault();
-            window.dispatchEvent(new CustomEvent("kriri-switch-view", { detail: { view: "timeline" } }));
-            return;
-          }
-        }
-
-        if (!hasAnyMod && !e.shiftKey && key === "o") {
-          e.preventDefault();
-          window.dispatchEvent(new CustomEvent("kriri-toggle-display-options"));
           return;
         }
       }

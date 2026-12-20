@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { Vault } from "@lucasmarkes/hairline/react";
 import { ArrowRight } from "lucide-react";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import { FaqSection } from "@/registry/blocks/faq-section/faq-section";
 import { kririFaqItems } from "@/registry/blocks/faq-section/faq-section-data";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -41,7 +41,7 @@ export default function Pricing() {
 
               <div>
                 <Link to="/register">
-                  <Button variant="primary" size="lg" className="flex items-center gap-2">
+                  <Button variant="primary" size="medium" className="h-10 px-4">
                     Create free workspace
                     <ArrowRight size={15} />
                   </Button>

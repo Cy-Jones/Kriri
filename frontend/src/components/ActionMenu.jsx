@@ -8,7 +8,8 @@ export function ActionMenu({ trigger, children, align = "end" }) {
         <DropdownPrimitive.Content
           align={align}
           sideOffset={5}
-          className="z-50 min-w-[200px] overflow-hidden rounded-xl border border-black/10 dark:border-white/[0.05] bg-white dark:bg-[#1a1b1e] p-1.5 shadow-2xl animate-in fade-in zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=closed]:zoom-out-95 outline-none"
+          style={{ transformOrigin: "var(--radix-dropdown-menu-content-transform-origin)" }}
+          className="z-50 min-w-[200px] overflow-hidden rounded-xl border border-black/10 dark:border-white/[0.05] bg-white dark:bg-[#1a1b1e] p-1.5 shadow-2xl origin-[var(--radix-dropdown-menu-content-transform-origin)] animate-in fade-in zoom-in-[0.97] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=closed]:zoom-out-[0.99] data-[state=closed]:duration-[150ms] outline-none"
         >
           {children}
         </DropdownPrimitive.Content>

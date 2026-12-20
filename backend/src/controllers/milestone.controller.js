@@ -1,5 +1,6 @@
 const db = require("../config/database");
 const { handleError } = require("../utils/errorHandler");
+const { canAccessProjectForRequest } = require("../utils/permissions");
 
 exports.createMilestone = async (req, res) => {
   try {
@@ -35,6 +36,16 @@ exports.createMilestone = async (req, res) => {
 exports.getProjectMilestones = async (req, res) => {
   const { projectId } = req.params;
   try {
+    const access = await canAccessProjectForRequest(req, projectId);
+    if (!access.exists) {
+      return res.status(404).json({ error: "Project not found" });
+    }
+    if (!access.allowed) {
+      return res.status(403).json({
+        error: "Forbidden: Guests can only view milestones of assigned or shared projects",
+      });
+    }
+
     const { rows } = await db.query(
       `
       SELECT m.* FROM milestones m

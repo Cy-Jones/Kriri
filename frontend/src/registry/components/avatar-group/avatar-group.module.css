@@ -30,8 +30,8 @@
   border-radius: var(--radius-pill);
   transform: translate(calc(var(--fan) + var(--aside)), var(--rise));
   transition:
-    transform 260ms var(--ease-standard),
-    box-shadow var(--duration-fast) var(--ease-standard);
+    transform var(--duration-fast) var(--ease-smooth-out),
+    box-shadow var(--duration-fast) var(--ease-smooth-out);
 }
 .avatar,
 .overflow {

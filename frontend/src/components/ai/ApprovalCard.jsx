@@ -80,7 +80,7 @@ function QuestionOptions({
                       : [...selected, option.value];
                     onChange({ ...answer, selected: nextSelected });
                   }}
-                  className={`w-full text-left flex items-start gap-3 p-2.5 rounded-xl border transition-all cursor-pointer ${
+                  className={`w-full text-left flex items-start gap-3 p-2.5 rounded-xl border transition-[background-color,border-color,color] cursor-pointer ${
                     isChecked
                       ? "bg-white/[0.08] border-white/25 text-white"
                       : "bg-[#1f1f23] border-white/5 text-zinc-300 hover:bg-white/[0.04] hover:border-white/10"
@@ -121,7 +121,7 @@ function QuestionOptions({
                     onChange({ selected: [option.value], custom: "" });
                     onSingleSelect?.();
                   }}
-                  className={`w-full text-left flex items-start gap-3 p-2.5 rounded-xl border transition-all cursor-pointer ${
+                  className={`w-full text-left flex items-start gap-3 p-2.5 rounded-xl border transition-[background-color,border-color,color] cursor-pointer ${
                     isSelected
                       ? "bg-white/[0.08] border-white/25 text-white"
                       : "bg-[#1f1f23] border-white/5 text-zinc-300 hover:bg-white/[0.04] hover:border-white/10"
@@ -181,7 +181,7 @@ function ProgressDots({ current, total }) {
       {Array.from({ length: total }).map((_, idx) => (
         <span
           key={idx}
-          className={`h-1.5 rounded-full transition-all duration-200 ${
+          className={`h-1.5 rounded-full transition-[width,background-color] duration-200 ${
             idx === current
               ? "w-4 bg-white"
               : idx < current
@@ -402,7 +402,7 @@ export function ApprovalCard({
                           aria-label="Previous question"
                           disabled={busy || currentStep === 0}
                           onClick={() => setStepHandler(currentStep - 1)}
-                          className="w-8 h-8 rounded-full flex items-center justify-center bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white disabled:opacity-20 disabled:cursor-not-allowed transition-all cursor-pointer"
+                          className="w-8 h-8 rounded-full flex items-center justify-center bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white disabled:opacity-20 disabled:cursor-not-allowed transition-colors cursor-pointer"
                         >
                           <ArrowLeft size={14} />
                         </button>
@@ -419,7 +419,7 @@ export function ApprovalCard({
                       type="button"
                       disabled={busy || !isAnswered(currentAnswer)}
                       onClick={continueQuestion}
-                      className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white text-black hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed text-xs font-medium shadow transition-all cursor-pointer"
+                      className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white text-black hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed text-xs font-medium shadow transition-opacity cursor-pointer"
                     >
                       {busy ? (
                         <>
@@ -445,7 +445,7 @@ export function ApprovalCard({
                       type="button"
                       disabled={busy}
                       onClick={onApprove}
-                      className="px-4 py-1.5 rounded-full bg-white text-black hover:opacity-90 disabled:opacity-30 text-xs font-medium shadow transition-all cursor-pointer"
+                      className="px-4 py-1.5 rounded-full bg-white text-black hover:opacity-90 disabled:opacity-30 text-xs font-medium shadow transition-opacity cursor-pointer"
                     >
                       {approveLabel}
                     </button>
@@ -454,7 +454,7 @@ export function ApprovalCard({
                         type="button"
                         disabled={busy}
                         onClick={onRequestChanges}
-                        className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 text-xs font-medium transition-all cursor-pointer"
+                        className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 text-xs font-medium transition-colors cursor-pointer"
                       >
                         Request changes
                       </button>
@@ -464,7 +464,7 @@ export function ApprovalCard({
                         type="button"
                         disabled={busy}
                         onClick={onReject}
-                        className="px-3 py-1.5 rounded-full hover:bg-rose-500/10 text-zinc-400 hover:text-rose-400 text-xs font-medium transition-all cursor-pointer"
+                        className="px-3 py-1.5 rounded-full hover:bg-rose-500/10 text-zinc-400 hover:text-rose-400 text-xs font-medium transition-colors cursor-pointer"
                       >
                         Reject
                       </button>

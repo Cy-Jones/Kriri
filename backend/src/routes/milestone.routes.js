@@ -15,7 +15,7 @@ router.post(
 );
 router.get(
   "/project/:projectId",
-  requireMinimumRole("Viewer"),
+  requireMinimumRole("Guest"),
   milestoneController.getProjectMilestones,
 );
 router.put(

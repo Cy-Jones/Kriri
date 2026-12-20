@@ -202,7 +202,7 @@ export default function InlineDecisionCard({
                 type="button"
                 disabled={isConfirmed}
                 onClick={() => handleSelect(option.id)}
-                className={`w-full text-left flex items-start gap-3 p-2.5 sm:p-3 rounded-xl transition-all cursor-pointer ${
+                className={`w-full text-left flex items-start gap-3 p-2.5 sm:p-3 rounded-xl transition-colors cursor-pointer ${
                   isOptionSelected
                     ? "bg-black/[0.04] dark:bg-white/[0.06] text-zinc-900 dark:text-white font-medium"
                     : "hover:bg-black/[0.02] dark:hover:bg-white/[0.03] text-zinc-700 dark:text-zinc-300"
@@ -251,7 +251,7 @@ export default function InlineDecisionCard({
 
               {/* 1. Team Lead Selection in Pills with Name & Picture */}
               {option.allowLeadPicker && isOptionSelected && !isConfirmed && (
-                <div className="mt-2.5 ml-7 mr-2 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-b from-zinc-50/90 to-zinc-100/50 dark:from-[#1c1d21] dark:to-[#16171a] border border-black/[0.08] dark:border-white/[0.08] shadow-sm backdrop-blur-md space-y-3">
+                <div className="mt-2.5 ml-7 mr-2 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-b from-zinc-50/90 to-zinc-100/50 dark:from-[#1c1d21] dark:to-[#16171a] border border-black/[0.08] dark:border-white/[0.08] shadow-sm space-y-3">
                   <div className="flex items-center justify-between pb-2 border-b border-black/[0.05] dark:border-white/[0.06]">
                     <div className="flex items-center gap-2">
                       <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
@@ -278,7 +278,7 @@ export default function InlineDecisionCard({
                               setCustomLead(m);
                               notifyChange(selected, { lead: m });
                             }}
-                            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border transition-all duration-150 cursor-pointer ${
+                            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors duration-150 cursor-pointer ${
                               isSelectedMember
                                 ? "bg-white dark:bg-[#25262a] border-zinc-900/40 dark:border-white/30 text-zinc-900 dark:text-white shadow-sm ring-1 ring-black/5 dark:ring-white/10 font-semibold"
                                 : "bg-white/60 dark:bg-[#1a1b1e]/60 border-black/5 dark:border-white/5 text-zinc-600 dark:text-zinc-400 hover:bg-white dark:hover:bg-[#202125] hover:text-zinc-900 dark:hover:text-zinc-200"
@@ -312,7 +312,7 @@ export default function InlineDecisionCard({
                         setCustomLead(null);
                         notifyChange(selected, { lead: null });
                       }}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-all duration-150 cursor-pointer ${
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors duration-150 cursor-pointer ${
                         !customLead
                           ? "bg-white dark:bg-[#25262a] border-zinc-900/40 dark:border-white/30 text-zinc-900 dark:text-white shadow-sm ring-1 ring-black/5 dark:ring-white/10 font-semibold"
                           : "bg-white/60 dark:bg-[#1a1b1e]/60 border-black/5 dark:border-white/5 text-zinc-500 hover:bg-white dark:hover:bg-[#202125] hover:text-zinc-900 dark:hover:text-zinc-200"
@@ -327,7 +327,7 @@ export default function InlineDecisionCard({
 
               {/* 2. Priority Selector Section (when Option 2 is selected & active) */}
               {option.allowPriorityPicker && isOptionSelected && !isConfirmed && (
-                <div className="mt-2.5 ml-7 mr-2 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-b from-zinc-50/90 to-zinc-100/50 dark:from-[#1c1d21] dark:to-[#16171a] border border-black/[0.08] dark:border-white/[0.08] shadow-sm backdrop-blur-md space-y-2.5">
+                <div className="mt-2.5 ml-7 mr-2 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-b from-zinc-50/90 to-zinc-100/50 dark:from-[#1c1d21] dark:to-[#16171a] border border-black/[0.08] dark:border-white/[0.08] shadow-sm space-y-2.5">
                   <div className="flex items-center justify-between pb-2 border-b border-black/[0.05] dark:border-white/[0.06]">
                     <span className="text-[12px] font-medium text-zinc-700 dark:text-zinc-200">
                       Priority Level
@@ -355,7 +355,7 @@ export default function InlineDecisionCard({
                             setCustomPriority(p.value);
                             notifyChange(selected, { priority: p.value });
                           }}
-                          className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium border transition-all duration-150 cursor-pointer ${
+                          className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium border transition-colors duration-150 cursor-pointer ${
                             isSelectedP
                               ? "bg-white dark:bg-[#25262a] border-zinc-900/40 dark:border-white/30 text-zinc-900 dark:text-white shadow-sm ring-1 ring-black/5 dark:ring-white/10 font-semibold"
                               : "bg-white/60 dark:bg-[#1a1b1e]/60 border-black/5 dark:border-white/5 text-zinc-600 dark:text-zinc-400 hover:bg-white dark:hover:bg-[#202125]"

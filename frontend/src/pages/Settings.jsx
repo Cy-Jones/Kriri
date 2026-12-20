@@ -1,75 +1,52 @@
 import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { createPortal } from "react-dom";
 import { useOrganization, useUser, useClerk, useReverification, UserProfile, OrganizationProfile } from "@clerk/react";
 import { isReverificationCancelledError } from "@clerk/react/errors";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import {
-  User,
-  Mail,
   Building,
   Check,
-  LogOut,
-  ExternalLink,
   Users,
-  Copy,
-  AlertTriangle,
-  Sparkles,
   SlidersHorizontal,
-  Bell,
-  Shield,
-  Search,
-  ArrowLeft,
-  Monitor,
-  Moon,
-  Sun,
-  Volume2,
-  VolumeX,
-  Laptop,
-  CheckCircle2,
-  Clock,
-  Calendar,
-  Layers,
-  ChevronRight,
   ChevronDown,
-  Pipette,
-  Menu,
-  X,
-  Key,
-  History,
-  Activity,
-  Brain,
-  Bot,
-  Zap,
+  ChevronRight,
   RotateCcw,
-  FileText,
   Wand2,
-  Waves,
-  Palette,
-  ChevronsUpDown,
-  Link2,
-  Pencil,
-  Camera,
   AlertCircle,
-  Trash2,
   Plus,
-  RefreshCw,
-  ArrowUpRight,
 } from "lucide-react";
-import { applyPreferencesToDom, getColorNameFromHex } from "../lib/userPreferences";
-import { SleekSlider } from "../components/ui/SleekSlider";
+import {
+  RiAlertLine,
+  RiArrowLeftLine,
+  RiArrowLeftSLine,
+  RiBuildingLine,
+  RiEqualizer3Line,
+  RiLineChartLine,
+  RiMenuLine,
+  RiSideBarLine,
+  RiUser3Line,
+} from "@remixicon/react";
+import { Button as AriaButton } from "react-aria-components";
+import { DashboardSidebar } from "../components/application/dashboard/dashboard-sidebar";
+import { Tooltip, TooltipTrigger } from "../components/base/tooltip/tooltip";
+import { openPreferencesModal } from "../lib/userPreferences";
+import { useWorkspaceRole } from "../hooks/useWorkspaceRole";
+import RoleAccessNotice from "../components/RoleAccessNotice";
 import { SettingsSkeleton } from "../components/skeletons/PageSkeletons";
 import ConfirmModal from "../components/ConfirmModal";
+import WorkspaceGlobalShortcuts from "../components/WorkspaceGlobalShortcuts";
+import { isBlockingOverlayOpen } from "../hooks/useGlobalShortcuts";
 import AISettingsView from "../components/ai/AISettingsView";
 const AIAssistantModal = lazy(() => import("../components/ai/AIAssistantModal"));
-const ChatHistoryPopover = lazy(() => import("../components/ai/ChatHistoryPopover"));
 import { KririAgentIcon } from "../components/ai/KririAgentIcon";
-import { useTheme, applyCustomThemeToRoot, syncDomTheme } from "../contexts/ThemeContext";
 import { copyTextToClipboard } from "@/lib/use-copy-feedback";
 import { api, setActiveWorkspaceId, clearUserSessionData } from "@/lib/api";
 import { clearActiveThemeStorage } from "../lib/userTheme";
 import { sileo } from "sileo";
 import { playUiSound } from "@/lib/sound";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
+import { Skeleton } from "@/components/base/skeleton/skeleton";
 import WorkspaceGeneralSettings from "../components/settings/WorkspaceGeneralSettings";
 import {
   ClerkCard,
@@ -78,31 +55,6 @@ import {
   ClerkSelect,
   ClerkSwitch,
 } from "../components/settings/ClerkFormControls";
-
-const ACCENT_COLORS = [
-  { id: "indigo", name: "Linear Indigo", hex: "#5e6ad2" },
-  { id: "blue", name: "Electric Blue", hex: "#3b82f6" },
-  { id: "emerald", name: "Emerald Mint", hex: "#10b981" },
-  { id: "violet", name: "Royal Violet", hex: "#8b5cf6" },
-  { id: "amber", name: "Sunset Amber", hex: "#f59e0b" },
-  { id: "rose", name: "Crimson Rose", hex: "#f43f5e" },
-  { id: "zinc", name: "Monochrome Zinc", hex: "#71717a" },
-];
-
-const QUICK_PALETTE = [
-  "#3b82f6", // Blue
-  "#06b6d4", // Cyan
-  "#10b981", // Emerald
-  "#84cc16", // Lime
-  "#eab308", // Yellow
-  "#f97316", // Orange
-  "#ef4444", // Red
-  "#ec4899", // Pink
-  "#d946ef", // Fuchsia
-  "#a855f7", // Purple
-  "#6366f1", // Indigo
-  "#14b8a6", // Teal
-];
 
 const formatKririSlug = (raw) => {
   let text = (raw || "workspace")
@@ -124,6 +76,12 @@ export default function Settings() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const {
+    role: authoritativeRole,
+    isGuest,
+    isReadOnly,
+    canManageWorkspaceSettings,
+  } = useWorkspaceRole();
 
   const handleBack = useCallback(() => {
     const lastWorkspacePath = sessionStorage.getItem("kriri-last-workspace-path");
@@ -134,57 +92,71 @@ export default function Settings() {
     }
   }, [navigate]);
 
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape") {
-        handleBack();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleBack]);
-
   const initialTab = useMemo(() => {
     const tabParam = searchParams.get("tab");
     if (tabParam) {
-      if (tabParam === "ai") return "agent";
       const lower = tabParam.toLowerCase();
-      if (lower === "connected-accounts" || lower === "connected" || lower === "accounts" || lower === "security") return "profile";
-      if (lower === "general" || lower === "members") return "organization";
+      if (lower === "ai") return "agent";
+      if (lower === "connected-accounts" || lower === "connected" || lower === "accounts" || lower === "security" || lower === "profile") return "profile";
+      if (lower === "general" || lower === "members" || lower === "organization") return "organization";
+      if (lower === "preferences" || lower === "appearance" || lower === "notifications" || lower === "shortcuts") {
+        return isGuest ? "profile" : "organization";
+      }
       return tabParam;
     }
     const path = location.pathname.toLowerCase();
-    if (path.includes("preferences")) return "preferences";
     if (path.includes("profile") || path.includes("connected-accounts") || path.includes("connected") || path.includes("security")) return "profile";
-    if (path.includes("notifications")) return "notifications";
     if (path.includes("organization") || path.includes("general") || path.includes("members")) return "organization";
     if (path.includes("agent")) return "agent";
     if (path.includes("usage")) return "usage";
     if (path.includes("ai")) return "agent";
     if (path.includes("danger")) return "danger";
-    return "preferences";
-  }, [searchParams, location.pathname]);
+    return isGuest ? "profile" : "organization";
+  }, [searchParams, location.pathname, isGuest]);
 
   const [activeTab, setActiveTab] = useState(initialTab);
-  const [searchQuery, setSearchQuery] = useState("");
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isOrgNavOpen, setIsOrgNavOpen] = useState(false);
+  const [isProfileNavOpen, setIsProfileNavOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.innerWidth >= 768 && window.innerWidth < 1024;
+  });
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (
+        isBlockingOverlayOpen() ||
+        document.querySelector('[data-kriri-panel="true"]')
+      ) {
+        return;
+      }
+      if (
+        e.target instanceof Element &&
+        e.target.closest(
+          'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]',
+        )
+      ) {
+        return;
+      }
+      if (isMobileSidebarOpen) {
+        setIsMobileSidebarOpen(false);
+        return;
+      }
+      handleBack();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleBack, isMobileSidebarOpen]);
   const [isAIAssistantOpen, setIsAIAssistantOpen] = useState(false);
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [selectedConversationId, setSelectedConversationId] = useState(null);
 
   useEffect(() => {
     const handleOpenAI = () => setIsAIAssistantOpen(true);
-    const handleKeydown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
-        e.preventDefault();
-        setIsAIAssistantOpen((prev) => !prev);
-      }
-    };
     window.addEventListener("open-ai-assistant", handleOpenAI);
-    window.addEventListener("keydown", handleKeydown);
     return () => {
       window.removeEventListener("open-ai-assistant", handleOpenAI);
-      window.removeEventListener("keydown", handleKeydown);
     };
   }, []);
 
@@ -214,16 +186,6 @@ export default function Settings() {
       ""
     );
   }, [user]);
-  const {
-    theme,
-    onThemeChange,
-    effectiveTheme,
-    darkFlavor,
-    setDarkFlavor,
-    lightFlavor,
-    setLightFlavor,
-    saveCustomTheme,
-  } = useTheme();
 
   // Workspace form state
   const [workspaceName, setWorkspaceName] = useState("");
@@ -271,152 +233,6 @@ export default function Settings() {
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileSuccess, setProfileSuccess] = useState(false);
   const [profileError, setProfileError] = useState(null);
-
-  // User Preferences State (persisted in localStorage)
-  const [accentColor, setAccentColor] = useState(() => {
-    return localStorage.getItem("kriri-accent-color") || "indigo";
-  });
-  const [customAccentHex, setCustomAccentHex] = useState(() => {
-    return localStorage.getItem("kriri-custom-accent-hex") || "#5e6ad2";
-  });
-  const [isAccentMenuOpen, setIsAccentMenuOpen] = useState(false);
-  const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
-  const [tempCustomHex, setTempCustomHex] = useState(() => {
-    return localStorage.getItem("kriri-custom-accent-hex") || "#5e6ad2";
-  });
-  const accentMenuRef = useRef(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (accentMenuRef.current && !accentMenuRef.current.contains(e.target)) {
-        setIsAccentMenuOpen(false);
-        setIsColorPickerOpen(false);
-      }
-    };
-    if (isAccentMenuOpen || isColorPickerOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isAccentMenuOpen, isColorPickerOpen]);
-  const [density, setDensity] = useState(() => {
-    return localStorage.getItem("kriri-density") || "comfortable";
-  });
-  const [nameFormat, setNameFormat] = useState(() => {
-    return localStorage.getItem("kriri-name-format") || "full";
-  });
-  const [firstDayOfWeek, setFirstDayOfWeek] = useState(() => {
-    return localStorage.getItem("kriri-first-day") || "monday";
-  });
-  const [timeFormat, setTimeFormat] = useState(() => {
-    return localStorage.getItem("kriri-time-format") || "12h";
-  });
-  const [dateFormat, setDateFormat] = useState(() => {
-    return localStorage.getItem("kriri-date-format") || "relative";
-  });
-  const [calendarDateOrder, setCalendarDateOrder] = useState(() => {
-    return localStorage.getItem("kriri-calendar-date-order") || "dd/mm/yyyy";
-  });
-  const [soundEffects, setSoundEffects] = useState(() => {
-    return localStorage.getItem("kriri-sound-effects") !== "false";
-  });
-  const [fluidAnimations, setFluidAnimations] = useState(() => {
-    return localStorage.getItem("kriri-animations") !== "false";
-  });
-  const [defaultView, setDefaultView] = useState(() => {
-    return localStorage.getItem("kriri-default-view") || "dashboard";
-  });
-  const [shortcutScheme, setShortcutScheme] = useState(() => {
-    return localStorage.getItem("kriri-shortcut-scheme") || "linear";
-  });
-
-  // Custom theme controls (Linear style)
-  const [customThemeAccent, setCustomThemeAccent] = useState(() => {
-    return localStorage.getItem("kriri-custom-theme-accent") || "#575AC6";
-  });
-  const [customThemeBg, setCustomThemeBg] = useState(() => {
-    return localStorage.getItem("kriri-custom-theme-bg") || "#191A22";
-  });
-  const [customThemeContrast, setCustomThemeContrast] = useState(() => {
-    return Number(localStorage.getItem("kriri-custom-theme-contrast") || "30");
-  });
-  const [customSidebarEnabled, setCustomSidebarEnabled] = useState(() => {
-    return localStorage.getItem("kriri-custom-sidebar-enabled") === "true";
-  });
-  const [customSidebarAccent, setCustomSidebarAccent] = useState(() => {
-    return localStorage.getItem("kriri-custom-sidebar-accent") || "#575AC6";
-  });
-  const [customSidebarBg, setCustomSidebarBg] = useState(() => {
-    return localStorage.getItem("kriri-custom-sidebar-bg") || "#191A22";
-  });
-  const [customSidebarContrast, setCustomSidebarContrast] = useState(() => {
-    return Number(localStorage.getItem("kriri-custom-sidebar-contrast") || "30");
-  });
-
-  const handleUpdateCustomTheme = (updates) => {
-    const nextAccent = updates.accent !== undefined ? updates.accent : customThemeAccent;
-    const nextBg = updates.bg !== undefined ? updates.bg : customThemeBg;
-    const nextContrast = updates.contrast !== undefined ? updates.contrast : customThemeContrast;
-    const nextSidebarEnabled =
-      updates.sidebarEnabled !== undefined ? updates.sidebarEnabled : customSidebarEnabled;
-    const nextSidebarAccent =
-      updates.sidebarAccent !== undefined ? updates.sidebarAccent : customSidebarAccent;
-    const nextSidebarBg = updates.sidebarBg !== undefined ? updates.sidebarBg : customSidebarBg;
-    const nextSidebarContrast =
-      updates.sidebarContrast !== undefined ? updates.sidebarContrast : customSidebarContrast;
-
-    if (updates.accent !== undefined) {
-      setCustomThemeAccent(nextAccent);
-      localStorage.setItem("kriri-custom-theme-accent", nextAccent);
-    }
-    if (updates.bg !== undefined) {
-      setCustomThemeBg(nextBg);
-      localStorage.setItem("kriri-custom-theme-bg", nextBg);
-    }
-    if (updates.contrast !== undefined) {
-      setCustomThemeContrast(nextContrast);
-      localStorage.setItem("kriri-custom-theme-contrast", String(nextContrast));
-    }
-    if (updates.sidebarEnabled !== undefined) {
-      setCustomSidebarEnabled(nextSidebarEnabled);
-      localStorage.setItem("kriri-custom-sidebar-enabled", String(nextSidebarEnabled));
-    }
-    if (updates.sidebarAccent !== undefined) {
-      setCustomSidebarAccent(nextSidebarAccent);
-      localStorage.setItem("kriri-custom-sidebar-accent", nextSidebarAccent);
-    }
-    if (updates.sidebarBg !== undefined) {
-      setCustomSidebarBg(nextSidebarBg);
-      localStorage.setItem("kriri-custom-sidebar-bg", nextSidebarBg);
-    }
-    if (updates.sidebarContrast !== undefined) {
-      setCustomSidebarContrast(nextSidebarContrast);
-      localStorage.setItem("kriri-custom-sidebar-contrast", String(nextSidebarContrast));
-    }
-
-    if (typeof saveCustomTheme === "function") {
-      saveCustomTheme({
-        customAccent: nextAccent,
-        customBg: nextBg,
-        customContrast: nextContrast,
-        sidebarEnabled: nextSidebarEnabled,
-        sidebarAccent: nextSidebarAccent,
-        sidebarBg: nextSidebarBg,
-        sidebarContrast: nextSidebarContrast,
-      });
-    }
-
-    if (theme === "custom") {
-      applyCustomThemeToRoot(document.documentElement, {
-        accent: nextAccent,
-        bg: nextBg,
-        contrast: nextContrast,
-        sidebarEnabled: nextSidebarEnabled,
-        sidebarAccent: nextSidebarAccent,
-        sidebarBg: nextSidebarBg,
-        sidebarContrast: nextSidebarContrast,
-      });
-    }
-  };
 
   // Agent Personalization State
   const [agentTone, setAgentTone] = useState(() => {
@@ -490,40 +306,39 @@ export default function Settings() {
     });
   };
 
-  // Notification preferences (persisted in localStorage)
-  const [desktopAlerts, setDesktopAlerts] = useState(() => {
-    return localStorage.getItem("kriri-notif-desktop") !== "false";
-  });
-  const [emailNotifications, setEmailNotifications] = useState(() => {
-    return localStorage.getItem("kriri-notif-email") !== "false";
-  });
-  const [emailOnlyInactive, setEmailOnlyInactive] = useState(() => {
-    return localStorage.getItem("kriri-notif-email-inactive") !== "false";
-  });
-  const [notifyAssignments, setNotifyAssignments] = useState(() => {
-    return localStorage.getItem("kriri-notif-assignments") !== "false";
-  });
-  const [notifyMentions, setNotifyMentions] = useState(() => {
-    return localStorage.getItem("kriri-notif-mentions") !== "false";
-  });
-  const [notifyStatusChanges, setNotifyStatusChanges] = useState(() => {
-    return localStorage.getItem("kriri-notif-status") !== "false";
-  });
-  const [notifyMilestones, setNotifyMilestones] = useState(() => {
-    return localStorage.getItem("kriri-notif-milestones") === "true";
-  });
   const [copiedId, setCopiedId] = useState(false);
   const [currentWorkspace, setCurrentWorkspace] = useState(null);
 
   // Sync tab with URL
-  const handleSelectTab = (tabId) => {
-    setActiveTab(tabId);
-    setSearchParams({ tab: tabId }, { replace: true });
-    setIsMobileSidebarOpen(false);
-  };
+  const handleSelectTab = useCallback(
+    (tabId) => {
+      setActiveTab(tabId);
+      setSearchParams({ tab: tabId }, { replace: true });
+      setIsMobileSidebarOpen(false);
+    },
+    [setSearchParams],
+  );
 
   useEffect(() => {
     const tabFromUrl = searchParams.get("tab");
+    const path = location.pathname.toLowerCase();
+    const rawKey = tabFromUrl
+      ? tabFromUrl.toLowerCase()
+      : path.includes("preferences")
+        ? "preferences"
+        : path.includes("notifications")
+          ? "notifications"
+          : null;
+
+    if (rawKey === "preferences" || rawKey === "appearance" || rawKey === "notifications" || rawKey === "shortcuts") {
+      const targetModalPage = rawKey === "preferences" ? "general" : rawKey;
+      const fallbackTab = isGuest ? "profile" : "organization";
+      setActiveTab(fallbackTab);
+      setSearchParams({ tab: fallbackTab }, { replace: true });
+      openPreferencesModal(targetModalPage);
+      return;
+    }
+
     if (tabFromUrl) {
       const lower = tabFromUrl.toLowerCase();
       if (lower === "connected-accounts" || lower === "connected" || lower === "accounts" || lower === "security") {
@@ -545,7 +360,7 @@ export default function Settings() {
         setActiveTab(tabFromUrl);
       }
     }
-  }, [searchParams, activeTab, setSearchParams]);
+  }, [searchParams, activeTab, setSearchParams, location.pathname, isGuest]);
 
   useEffect(() => {
     let active = true;
@@ -612,118 +427,6 @@ export default function Settings() {
       }
     }
   }, [user]);
-
-  // Preference change helpers
-  const handleAccentChange = (id) => {
-    const preset = ACCENT_COLORS.find((c) => c.id === id);
-    const colorName = preset?.name || id;
-    setAccentColor(id);
-    localStorage.setItem("kriri-accent-color", id);
-    applyPreferencesToDom();
-    setIsAccentMenuOpen(false);
-    playUiSound("toggle");
-    sileo.success({
-      title: "Accent color updated",
-      description: `${colorName} had been set as accent color.`,
-    });
-  };
-
-  const handleCustomAccentChange = (hex) => {
-    if (!hex) return;
-    const colorName = getColorNameFromHex(hex);
-    setAccentColor("custom");
-    setCustomAccentHex(hex);
-    localStorage.setItem("kriri-accent-color", "custom");
-    localStorage.setItem("kriri-custom-accent-hex", hex);
-    applyPreferencesToDom();
-    playUiSound("toggle");
-    sileo.success({
-      title: "Accent color updated",
-      description: `${colorName} had been set as accent color.`,
-    });
-  };
-
-  const currentAccentObj = useMemo(() => {
-    if (accentColor === "custom") {
-      const colorName = getColorNameFromHex(customAccentHex);
-      return { id: "custom", name: `Custom (${colorName})`, hex: customAccentHex };
-    }
-    return ACCENT_COLORS.find((c) => c.id === accentColor) || ACCENT_COLORS[0];
-  }, [accentColor, customAccentHex]);
-
-  const handleDensityChange = (val) => {
-    setDensity(val);
-    localStorage.setItem("kriri-density", val);
-    applyPreferencesToDom();
-    playUiSound("toggle");
-  };
-
-  const handleSoundToggle = () => {
-    const next = !soundEffects;
-    setSoundEffects(next);
-    localStorage.setItem("kriri-sound-effects", String(next));
-    if (next) {
-      playUiSound("chime");
-      sileo.info({ title: "Sound effects enabled", description: "Audio cues active" });
-    }
-  };
-
-  const handleDesktopAlertsToggle = async () => {
-    const next = !desktopAlerts;
-    setDesktopAlerts(next);
-    localStorage.setItem("kriri-notif-desktop", String(next));
-    playUiSound("toggle");
-    if (next && typeof window !== "undefined" && "Notification" in window) {
-      if (Notification.permission === "default") {
-        const perm = await Notification.requestPermission();
-        if (perm === "granted") {
-          sileo.success({ title: "Desktop notifications enabled" });
-        }
-      }
-    }
-  };
-
-  const handleEmailToggle = () => {
-    const next = !emailNotifications;
-    setEmailNotifications(next);
-    localStorage.setItem("kriri-notif-email", String(next));
-    playUiSound("toggle");
-  };
-
-  const handleEmailOnlyInactiveToggle = () => {
-    const next = !emailOnlyInactive;
-    setEmailOnlyInactive(next);
-    localStorage.setItem("kriri-notif-email-inactive", String(next));
-    playUiSound("toggle");
-  };
-
-  const handleNotifyAssignmentsToggle = () => {
-    const next = !notifyAssignments;
-    setNotifyAssignments(next);
-    localStorage.setItem("kriri-notif-assignments", String(next));
-    playUiSound("toggle");
-  };
-
-  const handleNotifyMentionsToggle = () => {
-    const next = !notifyMentions;
-    setNotifyMentions(next);
-    localStorage.setItem("kriri-notif-mentions", String(next));
-    playUiSound("toggle");
-  };
-
-  const handleNotifyStatusChangesToggle = () => {
-    const next = !notifyStatusChanges;
-    setNotifyStatusChanges(next);
-    localStorage.setItem("kriri-notif-status", String(next));
-    playUiSound("toggle");
-  };
-
-  const handleNotifyMilestonesToggle = () => {
-    const next = !notifyMilestones;
-    setNotifyMilestones(next);
-    localStorage.setItem("kriri-notif-milestones", String(next));
-    playUiSound("toggle");
-  };
 
   // Workspace save handler
   const handleSaveWorkspace = async () => {
@@ -1303,6 +1006,8 @@ export default function Settings() {
     if (isOwner) return "owner";
     if (rawRole.includes("admin")) return "admin";
     if (rawRole.includes("manager") || rawRole.includes("lead")) return "manager";
+    if (rawRole.includes("viewer")) return "viewer";
+    if (rawRole.includes("guest")) return "guest";
     return "member";
   }, [
     isPersonalWorkspace,
@@ -1313,15 +1018,27 @@ export default function Settings() {
     user?.publicMetadata?.userId,
   ]);
 
-  const isAdminOrOwner = userRole === "personal_owner" || userRole === "owner" || userRole === "admin";
+  const isAdminOrOwner =
+    userRole === "personal_owner" ||
+    userRole === "owner" ||
+    userRole === "admin" ||
+    canManageWorkspaceSettings;
 
-  // Role Gate: Redirect unauthorized members away from Usage & Limits
+  // Role Gate: Redirect unauthorized members away from Usage & Limits, and default Guests to Profile
   useEffect(() => {
     if (activeTab === "usage" && !isAdminOrOwner) {
-      setActiveTab("preferences");
-      setSearchParams({ tab: "preferences" });
+      const safeTab = isGuest ? "profile" : "organization";
+      setActiveTab(safeTab);
+      setSearchParams({ tab: safeTab }, { replace: true });
     }
-  }, [activeTab, isAdminOrOwner, setSearchParams]);
+  }, [activeTab, isAdminOrOwner, isGuest, setSearchParams]);
+
+  useEffect(() => {
+    if (isGuest && !searchParams.get("tab") && activeTab === "organization") {
+      setActiveTab("profile");
+      setSearchParams({ tab: "profile" }, { replace: true });
+    }
+  }, [isGuest, searchParams, activeTab, setSearchParams]);
 
   const [workspaceMembers, setWorkspaceMembers] = useState([]);
   const [selectedNewOwnerId, setSelectedNewOwnerId] = useState("");
@@ -1473,93 +1190,163 @@ export default function Settings() {
     }
   };
 
-  // Nav categories conforming to Linear settings structure
-  const navGroups = useMemo(() => {
+  // Settings categories formatted for BoardUI DashboardSidebar sections
+  const settingsSections = useMemo(() => {
     const workspaceTitle = organization?.name || "Workspace";
+    const accountSection = {
+      key: "account",
+      title: "My Account",
+      items: [
+        {
+          key: "quick-preferences",
+          label: "Preferences",
+          icon: RiEqualizer3Line,
+          badge: "G S",
+          onClick: () => {
+            setIsMobileSidebarOpen(false);
+            openPreferencesModal("general");
+          },
+          keywords:
+            "theme appearance dark light color density sound shortcuts notifications first day format",
+        },
+        {
+          key: "profile",
+          label: "Account & Security",
+          icon: RiUser3Line,
+          href: "/settings?tab=profile",
+          onClick: () => handleSelectTab("profile"),
+          keywords:
+            "name email avatar picture user account credentials title username google github oauth connected accounts security authentication login",
+        },
+        ...(isGuest
+          ? [
+              {
+                key: "danger",
+                label: "Danger Zone",
+                icon: RiAlertLine,
+                href: "/settings?tab=danger",
+                onClick: () => handleSelectTab("danger"),
+                keywords: "delete remove erase account permanent",
+              },
+            ]
+          : []),
+      ],
+    };
+
+    if (isGuest) {
+      return [accountSection];
+    }
+
     return [
       {
-        id: "account",
-        label: "My Account",
+        key: "workspace",
+        title: workspaceTitle,
         items: [
           {
-            id: "preferences",
-            label: "Preferences",
-            icon: SlidersHorizontal,
-            badge: null,
-            keywords: "theme appearance dark light color density sound shortcuts first day format",
-          },
-          {
-            id: "profile",
-            label: "Profile",
-            icon: User,
-            badge: null,
-            keywords: "name email avatar picture user account credentials title username google github oauth connected accounts security authentication login",
-          },
-          {
-            id: "notifications",
-            label: "Notifications",
-            icon: Bell,
-            badge: null,
-            keywords: "email desktop alerts sounds mentions inbox notifications",
-          },
-        ],
-      },
-      {
-        id: "workspace",
-        label: workspaceTitle,
-        items: [
-          {
-            id: "organization",
+            key: "organization",
             label: "Organization",
-            icon: Building,
-            badge: null,
-            keywords: "organization workspace profile members team collaborators invite roles permissions defaults slug url",
+            icon: RiBuildingLine,
+            href: "/settings?tab=organization",
+            onClick: () => handleSelectTab("organization"),
+            keywords:
+              "organization workspace profile members team collaborators invite roles permissions defaults slug url",
           },
           {
-            id: "agent",
+            key: "agent",
             label: "Agent",
             icon: KririAgentIcon,
-            badge: null,
-            keywords: "agent ai persona instructions prompt customization memory personality tone rules",
+            href: "/settings?tab=agent",
+            onClick: () => handleSelectTab("agent"),
+            keywords:
+              "agent ai persona instructions prompt customization memory personality tone rules",
           },
           ...(isAdminOrOwner
             ? [
                 {
-                  id: "usage",
+                  key: "usage",
                   label: "Usage & Limits",
-                  icon: Activity,
-                  badge: null,
-                  keywords: "usage limits tokens latency cost openrouter metrics models api gateway quota telemetry",
+                  icon: RiLineChartLine,
+                  href: "/settings?tab=usage",
+                  onClick: () => handleSelectTab("usage"),
+                  keywords:
+                    "usage limits tokens latency cost openrouter metrics models api gateway quota telemetry",
                 },
               ]
             : []),
           {
-            id: "danger",
+            key: "danger",
             label: "Danger Zone",
-            icon: AlertTriangle,
-            badge: null,
+            icon: RiAlertLine,
+            href: "/settings?tab=danger",
+            onClick: () => handleSelectTab("danger"),
             keywords: "delete remove erase workspace account permanent",
           },
         ],
       },
+      accountSection,
     ];
-  }, [organization?.name, isAdminOrOwner]);
+  }, [organization?.name, isAdminOrOwner, isGuest, handleSelectTab]);
 
-  // Filtered navigation when user types in search
-  const filteredNavGroups = useMemo(() => {
-    if (!searchQuery.trim()) return navGroups;
-    const query = searchQuery.toLowerCase();
-    return navGroups
-      .map((group) => {
-        const matchedItems = group.items.filter(
-          (item) =>
-            item.label.toLowerCase().includes(query) ||
-            item.keywords.toLowerCase().includes(query)
-        );
-        return { ...group, items: matchedItems };
-      })
-      .filter((group) => group.items.length > 0);
-  }, [navGroups, searchQuery]);
+  const activeTabLabel = useMemo(() => {
+    const match = settingsSections
+      .flatMap((section) => section.items)
+      .find((item) => item.key === activeTab);
+    return match?.label || "Workspace Settings";
+  }, [settingsSections, activeTab]);
+
+  const renderSettingsBackHeader = (collapsedForMenu) => {
+    const backBtn = (
+      <AriaButton
+        onPress={handleBack}
+        aria-label="Back to workspace"
+        className={
+          collapsedForMenu
+            ? "inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-2lg text-foreground-icon-secondary transition-colors outline-none hover:bg-background-secondary-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+            : "inline-flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-2lg px-2 text-body-medium text-text-secondary transition-colors outline-none hover:bg-background-secondary-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+        }
+      >
+        <RiArrowLeftLine className="size-4 shrink-0" aria-hidden />
+        {!collapsedForMenu && (
+          <span className="truncate font-medium">Back to workspace</span>
+        )}
+      </AriaButton>
+    );
+
+    return collapsedForMenu ? (
+      <TooltipTrigger>
+        {backBtn}
+        <Tooltip placement="right">Back to workspace</Tooltip>
+      </TooltipTrigger>
+    ) : (
+      backBtn
+    );
+  };
+
+  const settingsWorkspaceName =
+    organization?.name || workspaceName || "Personal Workspace";
+  const settingsWorkspaceInitial = settingsWorkspaceName.trim().charAt(0).toUpperCase() || "W";
+  const settingsSidebarFooter = isSidebarCollapsed ? null : (
+    <div className="rounded-xl border border-border-button-default bg-background-primary-default p-2.5 flex items-center gap-2.5">
+      <div
+        className="size-8 rounded-lg border flex items-center justify-center text-[13px] font-semibold shrink-0"
+        style={{
+          backgroundColor: "var(--kriri-accent-soft)",
+          borderColor: "var(--kriri-accent-border)",
+          color: "var(--kriri-accent-text)",
+        }}
+      >
+        {settingsWorkspaceInitial}
+      </div>
+      <div className="min-w-0 flex flex-col">
+        <span className="text-[12.5px] font-medium text-text-primary truncate leading-tight">
+          {settingsWorkspaceName}
+        </span>
+        <span className="text-[11px] text-text-tertiary truncate leading-tight mt-0.5 capitalize">
+          {organization ? `${userRole || "member"} role` : "Personal workspace"}
+        </span>
+      </div>
+    </div>
+  );
 
   const memberCode = useMemo(() => {
     const name = fullName || user?.fullName || `${firstName} ${lastName}`.trim() || "User";
@@ -1596,1578 +1383,98 @@ export default function Settings() {
 
   return (
     <div
-      className="fixed inset-0 w-screen h-screen z-50 flex flex-col md:flex-row bg-[var(--sidebar,#fbfbfb)] dark:bg-[var(--sidebar,#000000)] text-text-primary select-none overflow-hidden transition-colors"
-      style={{ backgroundColor: "var(--sidebar)" }}
+      className="min-h-screen md:fixed md:inset-0 md:w-screen md:h-[100dvh] z-50 flex flex-col md:flex-row bg-[var(--background,#fbfbfb)] dark:bg-[var(--background,#000000)] text-text-primary select-none md:overflow-hidden transition-colors"
+      style={{ backgroundColor: "var(--background)" }}
     >
-      {/* Mobile Top Header */}
-      <div className="md:hidden flex items-center justify-between px-4 py-3 border-b border-black/[0.08] dark:border-white/[0.06] bg-white dark:bg-black shrink-0">
-        <div className="flex items-center gap-2.5">
+      {/* Mobile Top Header — minimal Linear-style: [Sidebar] < Section */}
+      <div
+        className="md:hidden sticky top-0 z-30 shrink-0 bg-background-full border-b border-separator-border"
+        style={{ paddingTop: "max(env(safe-area-inset-top, 0px), 8px)" }}
+      >
+        <div className="flex h-11 items-center gap-1 px-3">
           <button
             type="button"
             onClick={() => setIsMobileSidebarOpen(true)}
-            className="p-1.5 -ml-1 text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white rounded-md hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            aria-label="Open settings menu"
+            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-foreground-icon-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary"
           >
-            <Menu size={18} />
+            <RiSideBarLine className="size-[18px]" aria-hidden />
           </button>
-          <div>
-            <h1 className="text-sm font-semibold text-foreground leading-tight">
-              Settings
-            </h1>
-            <p className="text-[11px] text-text-muted">
-              {navGroups.flatMap((g) => g.items).find((i) => i.id === activeTab)?.label ||
-                "Preferences"}
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={handleBack}
+            className="inline-flex min-w-0 cursor-pointer items-center gap-0.5 rounded-lg px-1.5 py-1 text-body-medium text-text-primary transition-colors hover:bg-background-secondary-hover"
+          >
+            <RiArrowLeftSLine
+              className="size-4 shrink-0 text-foreground-icon-tertiary"
+              aria-hidden
+            />
+            <span className="truncate font-semibold">{activeTabLabel}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={handleBack}
-          className="flex items-center gap-1 text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white px-2.5 py-1 rounded-md hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
-        >
-          <ArrowLeft size={13} />
-          <span>Exit</span>
-        </button>
       </div>
 
-      {/* ======================= SETTINGS SIDEBAR (BLACK IN DARK MODE) ======================= */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-[var(--sidebar,#fbfbfb)] dark:bg-[var(--sidebar,#000000)] flex flex-col transition-all duration-200 ease-in-out md:static md:translate-x-0 shrink-0 select-none ${
-          isMobileSidebarOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full md:translate-x-0"
-        }`}
-        style={{ backgroundColor: "var(--sidebar)" }}
-      >
-        {/* Top Header / Back Link */}
-        <div className="p-3.5 pb-2 flex flex-col gap-3 border-b border-[var(--sidebar-border,rgba(255,255,255,0.06))]">
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={handleBack}
-              className="flex items-center gap-2 text-[12.5px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white px-2 py-1.5 -ml-1 rounded-md hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition-colors group cursor-pointer"
-            >
-              <ArrowLeft
-                size={14}
-                strokeWidth={2}
-                className="transition-transform group-hover:-translate-x-0.5 text-zinc-400 group-hover:text-zinc-700 dark:text-[#8a8f98] dark:group-hover:text-white"
-              />
-              <span className="tracking-tight">Back to workspace</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsMobileSidebarOpen(false)}
-              className="md:hidden p-1 text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white"
-            >
-              <X size={16} />
-            </button>
-          </div>
-
-          {/* Settings Search Input */}
-          <div className="relative">
-            <Search
-              size={13}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-[#8a8f98]"
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search settings..."
-              className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-black/[0.03] dark:bg-white/[0.04] border border-[var(--sidebar-border,rgba(255,255,255,0.06))] text-[12px] text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-[#8a8f98]/70 focus:outline-none focus:border-[#5e6ad2] focus:ring-1 focus:ring-[#5e6ad2]"
-            />
-          </div>
-        </div>
-
-        {/* Navigation Categories */}
-        <div className="flex-1 overflow-y-auto p-2.5 space-y-5">
-          {filteredNavGroups.map((group) => (
-            <div key={group.id} className="space-y-1">
-              <div
-                className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider"
-                style={{ color: "var(--sidebar-muted)" }}
-              >
-                {group.label}
-              </div>
-              <div className="space-y-0.5">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelectTab(item.id)}
-                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[13px] font-medium transition-colors cursor-pointer group relative hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
-                      style={{
-                        backgroundColor: isActive
-                          ? "var(--sidebar-active-bg, rgba(var(--sidebar-accent-rgb, 94, 106, 210), 0.16))"
-                          : undefined,
-                        border: isActive
-                          ? "1px solid var(--sidebar-active-border, rgba(var(--sidebar-accent-rgb, 94, 106, 210), 0.32))"
-                          : "1px solid transparent",
-                        color: isActive
-                          ? "var(--sidebar-foreground)"
-                          : "var(--sidebar-muted)",
-                        fontWeight: isActive ? 600 : 500,
-                      }}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Icon
-                          size={15}
-                          strokeWidth={isActive ? 2 : 1.75}
-                          className="shrink-0 transition-colors"
-                          style={{
-                            color: isActive
-                              ? "var(--sidebar-accent, var(--kriri-accent))"
-                              : "var(--sidebar-muted)",
-                          }}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </div>
-                      {item.badge && (
-                        <span
-                          className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                          style={{
-                            backgroundColor: "var(--sidebar-active-bg, rgba(var(--kriri-accent-rgb, 94, 106, 210), 0.15))",
-                            color: "var(--sidebar-accent, var(--kriri-accent))",
-                            border: "1px solid var(--sidebar-active-border, rgba(var(--kriri-accent-rgb, 94, 106, 210), 0.25))",
-                          }}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </aside>
-
-      {/* Backdrop for mobile sidebar */}
-      {isMobileSidebarOpen && (
-        <div
-          className="fixed inset-0 z-30 bg-black/40 backdrop-blur-xs md:hidden"
-          onClick={() => setIsMobileSidebarOpen(false)}
+      {/* BoardUI Floating Desktop Settings Sidebar */}
+      <div className="hidden md:flex shrink-0 p-2 pe-0">
+        <DashboardSidebar
+          collapsed={isSidebarCollapsed}
+          onCollapsedChange={setIsSidebarCollapsed}
+          items={[]}
+          sections={settingsSections}
+          selected={activeTab}
+          quickSearchLabel="Search settings"
+          quickSearchShortcut=""
+          userMenu={renderSettingsBackHeader(isSidebarCollapsed)}
+          footer={settingsSidebarFooter}
         />
-      )}
+      </div>
 
-      {/* ======================= MAIN CONTENT AREA (SLIGHTLY ELEVATED CONTAINER) ======================= */}
-      <div className="flex-1 flex flex-col p-0 md:p-2 min-w-0 h-full overflow-hidden">
-        <main
-          className="flex-1 flex flex-col min-w-0 rounded-none md:rounded-xl relative z-0 border-0 md:border md:border-[var(--border,rgba(255,255,255,0.06))] shadow-none md:shadow-xs dark:shadow-none md:dark:shadow-2xl overflow-hidden transition-colors"
-          style={{ backgroundColor: "var(--card-bg)" }}
-        >
-          <div className="flex-1 h-full overflow-y-auto px-5 py-6 sm:px-8 sm:py-8 lg:px-12 lg:py-10">
-            <div className="w-full max-w-4xl mx-auto space-y-8">
-          {/* ========================================================================= */}
-          {/* 1. ACCOUNT: PREFERENCES TAB (Requested: Linear Account Preferences)       */}
-          {/* ========================================================================= */}
-          {activeTab === "preferences" && (
-            <div className="space-y-8">
-              {/* Header */}
-              <div>
-                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-900 dark:text-white">
-                  Preferences
-                </h1>
-                <p className="text-[13px] text-zinc-500 dark:text-[#8a8f98] mt-1">
-                  Manage your personal interface preferences and application behavior.
-                </p>
-              </div>
-
-              {/* SECTION: INTERFACE THEME (Clerk Card Design) */}
-              <div className="border border-border bg-surface rounded-2xl p-6 sm:p-8 space-y-6 shadow-xs transition-colors">
-                <div className="pb-4 border-b border-border-subtle">
-                  <h3 className="text-[15px] font-semibold text-foreground tracking-tight">
-                    Interface Theme
-                  </h3>
-                  <p className="text-[12px] text-text-muted mt-0.5">
-                    Select your interface theme or synchronize with your operating system.
-                  </p>
-                </div>
-
-                {/* 4 Core Theme Cards Grid: System, Dark, Light, Custom */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-                  {/* Theme Card 1: System */}
-                  <div
-                    onClick={(e) => onThemeChange("system", "eclipse", e.currentTarget)}
-                    className={`relative rounded-xl border p-3 flex flex-col gap-2.5 cursor-pointer transition-all duration-200 group ${
-                      theme === "system"
-                        ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-surface ring-2 ring-[var(--kriri-accent-color,#5e6ad2)]/25 shadow-xs"
-                        : "border-border bg-surface hover:border-black/20 dark:hover:border-white/20"
-                    }`}
-                  >
-                    <div className="w-full h-20 rounded-lg border border-black/10 dark:border-white/10 overflow-hidden relative flex shadow-xs">
-                      <div className="w-1/2 h-full bg-[#f8fafc] border-r border-slate-200 p-1.5 flex flex-col justify-between">
-                        <div className="space-y-1">
-                          <div className="w-6 h-1.5 bg-slate-300 rounded-full" />
-                          <div className="w-10 h-1 bg-slate-200 rounded-full" />
-                        </div>
-                        <div className="w-full h-6 bg-white rounded border border-slate-200 p-1 space-y-1 shadow-2xs">
-                          <div className="w-8 h-1 bg-slate-300 rounded" />
-                        </div>
-                      </div>
-                      <div className="w-1/2 h-full bg-[#18181b] p-1.5 flex flex-col justify-between">
-                        <div className="space-y-1">
-                          <div className="w-6 h-1.5 bg-zinc-700 rounded-full" />
-                          <div className="w-10 h-1 bg-zinc-800 rounded-full" />
-                        </div>
-                        <div className="w-full h-6 bg-[#27272a] rounded border border-zinc-700/50 p-1 space-y-1 shadow-2xs">
-                          <div className="w-8 h-1 bg-zinc-600 rounded" />
-                        </div>
-                      </div>
-                      <div className="absolute top-1 right-1 px-1 py-0.5 rounded text-[8.5px] font-mono font-medium bg-black/60 text-white backdrop-blur-xs">
-                        AUTO
-                      </div>
-                    </div>
-
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div>
-                        <div className="text-[12.5px] font-semibold text-foreground flex items-center gap-1.5">
-                          <Monitor size={13} className="text-text-muted" />
-                          <span>System</span>
-                        </div>
-                        <p className="text-[10.5px] text-text-muted mt-0.5 line-clamp-1">
-                          Sync with OS
-                        </p>
-                      </div>
-                      <div
-                        className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
-                          theme === "system"
-                            ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-[var(--kriri-accent-color,#5e6ad2)] text-white"
-                            : "border-border"
-                        }`}
-                      >
-                        {theme === "system" && <div className="w-1 h-1 rounded-full bg-white" />}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Theme Card 2: Dark Theme */}
-                  <div
-                    onClick={(e) => onThemeChange("dark", "eclipse", e.currentTarget)}
-                    className={`relative rounded-xl border p-3 flex flex-col gap-2.5 cursor-pointer transition-all duration-200 group ${
-                      theme === "dark"
-                        ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-surface ring-2 ring-[var(--kriri-accent-color,#5e6ad2)]/25 shadow-xs"
-                        : "border-border bg-surface hover:border-black/20 dark:hover:border-white/20"
-                    }`}
-                  >
-                    <div className="w-full h-20 rounded-lg bg-[#101114] border border-white/10 p-2 flex flex-col justify-between overflow-hidden shadow-xs">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1">
-                          <div className="w-2 h-2 rounded-full bg-[#5e6ad2]" />
-                          <div className="w-8 h-1.5 bg-zinc-700 rounded-full" />
-                        </div>
-                        <div className="w-3 h-1 bg-zinc-800 rounded-full" />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="w-full h-5 rounded bg-[#18191d] border border-white/5 p-1 flex items-center justify-between">
-                          <div className="w-12 h-1 bg-zinc-400 rounded" />
-                          <div className="w-3 h-2.5 rounded bg-[#5e6ad2]/30" />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div>
-                        <div className="text-[12.5px] font-semibold text-foreground flex items-center gap-1.5">
-                          <Moon size={13} className="text-text-muted" />
-                          <span>Dark</span>
-                        </div>
-                        <p className="text-[10.5px] text-text-muted mt-0.5 line-clamp-1 capitalize">
-                          {darkFlavor === "pure-black"
-                            ? "Pure Black (OLED)"
-                            : darkFlavor === "midnight"
-                              ? "Midnight Navy"
-                              : "Linear Charcoal"}
-                        </p>
-                      </div>
-                      <div
-                        className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
-                          theme === "dark"
-                            ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-[var(--kriri-accent-color,#5e6ad2)] text-white"
-                            : "border-border"
-                        }`}
-                      >
-                        {theme === "dark" && <div className="w-1 h-1 rounded-full bg-white" />}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Theme Card 3: Light Theme */}
-                  <div
-                    onClick={(e) => onThemeChange("light", "eclipse", e.currentTarget)}
-                    className={`relative rounded-xl border p-3 flex flex-col gap-2.5 cursor-pointer transition-all duration-200 group ${
-                      theme === "light"
-                        ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-surface ring-2 ring-[var(--kriri-accent-color,#5e6ad2)]/25 shadow-xs"
-                        : "border-border bg-surface hover:border-black/20 dark:hover:border-white/20"
-                    }`}
-                  >
-                    <div className="w-full h-20 rounded-lg border border-slate-200 flex overflow-hidden shadow-xs">
-                      {/* Sidebar */}
-                      <div
-                        className={`w-[32%] h-full border-r border-slate-200/80 p-1.5 flex flex-col justify-between ${
-                          lightFlavor === "pure-white" ? "bg-white" : "bg-[#f1f3f5]"
-                        }`}
-                      >
-                        <div className="w-2 h-2 rounded-full bg-[#5e6ad2]" />
-                        <div className="w-full h-1 bg-slate-300 rounded" />
-                      </div>
-                      {/* White Main Pane */}
-                      <div className="flex-1 h-full bg-white p-2 flex flex-col justify-between">
-                        <div className="w-12 h-1.5 bg-slate-200 rounded-full" />
-                        <div className="w-full h-5 rounded bg-white border border-slate-200 p-1 flex items-center justify-between shadow-2xs">
-                          <div className="w-8 h-1 bg-slate-400 rounded" />
-                          <div className="w-2.5 h-2.5 rounded bg-blue-100" />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div>
-                        <div className="text-[12.5px] font-semibold text-foreground flex items-center gap-1.5">
-                          <Sun size={13} className="text-text-muted" />
-                          <span>Light</span>
-                        </div>
-                        <p className="text-[10.5px] text-text-muted mt-0.5 line-clamp-1">
-                          {lightFlavor === "pure-white" ? "Pure White (Seamless)" : "Shaded Sidebar"}
-                        </p>
-                      </div>
-                      <div
-                        className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
-                          theme === "light"
-                            ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-[var(--kriri-accent-color,#5e6ad2)] text-white"
-                            : "border-border"
-                        }`}
-                      >
-                        {theme === "light" && <div className="w-1 h-1 rounded-full bg-white" />}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Theme Card 4: Custom */}
-                  <div
-                    onClick={(e) => onThemeChange("custom", "eclipse", e.currentTarget)}
-                    className={`relative rounded-xl border p-3 flex flex-col gap-2.5 cursor-pointer transition-all duration-200 group ${
-                      theme === "custom"
-                        ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-surface ring-2 ring-[var(--kriri-accent-color,#5e6ad2)]/25 shadow-xs"
-                        : "border-border bg-surface hover:border-black/20 dark:hover:border-white/20"
-                    }`}
-                  >
-                    <div
-                      className="w-full h-20 rounded-lg border border-black/10 dark:border-white/10 flex overflow-hidden shadow-xs"
-                      style={{ backgroundColor: customThemeBg }}
-                    >
-                      <div
-                        className="w-[32%] h-full border-r border-black/10 dark:border-white/10 p-1.5 flex flex-col justify-between"
-                        style={{
-                          backgroundColor: customSidebarEnabled ? customSidebarBg : customThemeBg,
-                        }}
-                      >
-                        <div
-                          className="w-2 h-2 rounded-full"
-                          style={{
-                            backgroundColor: customSidebarEnabled
-                              ? customSidebarAccent
-                              : customThemeAccent,
-                          }}
-                        />
-                        <div className="w-full h-1 bg-white/20 rounded" />
-                      </div>
-                      <div className="flex-1 h-full p-2 flex flex-col justify-between">
-                        <div className="w-12 h-1.5 bg-white/25 rounded-full" />
-                        <div
-                          className="w-full h-5 rounded border border-white/10 p-1 flex items-center justify-between"
-                          style={{
-                            backgroundColor: customThemeAccent,
-                            opacity: 0.85,
-                          }}
-                        >
-                          <div className="w-8 h-1 bg-white rounded" />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div>
-                        <div className="text-[12.5px] font-semibold text-foreground flex items-center gap-1.5">
-                          <Palette size={13} className="text-text-muted" />
-                          <span>Custom</span>
-                        </div>
-                        <p className="text-[10.5px] text-text-muted mt-0.5 line-clamp-1">
-                          Personalized palette
-                        </p>
-                      </div>
-                      <div
-                        className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
-                          theme === "custom"
-                            ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-[var(--kriri-accent-color,#5e6ad2)] text-white"
-                            : "border-border"
-                        }`}
-                      >
-                        {theme === "custom" && <div className="w-1 h-1 rounded-full bg-white" />}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* ========================================================================= */}
-                {/* DARK FLAVORS SUBPANEL (when theme is Dark, or System in Dark mode)        */}
-                {/* ========================================================================= */}
-                {(theme === "dark" || (theme === "system" && effectiveTheme === "dark")) && (
-                  <div className="pt-2 space-y-2 animate-in fade-in duration-150">
-                    <div className="flex items-center justify-between px-0.5">
-                      <div>
-                        <span className="text-[12.5px] font-semibold text-foreground">
-                          Dark appearance
-                        </span>
-                        <p className="text-[11px] text-text-muted">
-                          {theme === "system"
-                            ? "Used when your operating system is in dark mode"
-                            : "Select your preferred dark mode flavor"}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {/* Flavor 1: Charcoal / Linear Dark */}
-                      <button
-                        type="button"
-                        onClick={() => setDarkFlavor("default")}
-                        className={`p-3 rounded-xl border flex flex-col gap-2.5 text-left transition-all cursor-pointer ${
-                          darkFlavor === "default"
-                            ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-surface ring-2 ring-[var(--kriri-accent-color,#5e6ad2)]/25 shadow-xs"
-                            : "border-border bg-surface hover:border-black/20 dark:hover:border-white/15"
-                        }`}
-                      >
-                        <div className="w-full h-12 rounded-lg bg-[#0d0e11] border border-white/10 p-1.5 flex flex-col justify-between">
-                          <div className="w-full h-5 rounded bg-[#15171c] border border-white/5 p-1 flex items-center justify-between">
-                            <div className="w-10 h-1 bg-zinc-400 rounded" />
-                            <div className="w-2.5 h-2 rounded bg-[#5e6ad2]/40" />
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <div className="text-[12px] font-semibold text-foreground">
-                              Linear Charcoal
-                            </div>
-                            <div className="text-[10px] text-text-muted">
-                              Subtle gray elevations
-                            </div>
-                          </div>
-                          <div
-                            className={`w-3 h-3 rounded-full border flex items-center justify-center shrink-0 ${
-                              darkFlavor === "default"
-                                ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-[var(--kriri-accent-color,#5e6ad2)]"
-                                : "border-border"
-                            }`}
-                          >
-                            {darkFlavor === "default" && (
-                              <div className="w-1 h-1 rounded-full bg-white" />
-                            )}
-                          </div>
-                        </div>
-                      </button>
-
-                      {/* Flavor 2: Pure Black (OLED Pitch Black) */}
-                      <button
-                        type="button"
-                        onClick={() => setDarkFlavor("pure-black")}
-                        className={`p-3 rounded-xl border flex flex-col gap-2.5 text-left transition-all cursor-pointer ${
-                          darkFlavor === "pure-black"
-                            ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-surface ring-2 ring-[var(--kriri-accent-color,#5e6ad2)]/25 shadow-xs"
-                            : "border-border bg-surface hover:border-black/20 dark:hover:border-white/15"
-                        }`}
-                      >
-                        <div className="w-full h-12 rounded-lg bg-[#000000] border border-white/10 p-1.5 flex flex-col justify-between">
-                          <div className="w-full h-5 rounded bg-[#0c0c0e] border border-white/10 p-1 flex items-center justify-between">
-                            <div className="w-10 h-1 bg-zinc-400 rounded" />
-                            <div className="w-2.5 h-2 rounded bg-[#5e6ad2]/40" />
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <div className="text-[12px] font-semibold text-foreground">
-                              Pure Black (OLED)
-                            </div>
-                            <div className="text-[10px] text-text-muted">
-                              True #000000 pitch black
-                            </div>
-                          </div>
-                          <div
-                            className={`w-3 h-3 rounded-full border flex items-center justify-center shrink-0 ${
-                              darkFlavor === "pure-black"
-                                ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-[var(--kriri-accent-color,#5e6ad2)]"
-                                : "border-border"
-                            }`}
-                          >
-                            {darkFlavor === "pure-black" && (
-                              <div className="w-1 h-1 rounded-full bg-white" />
-                            )}
-                          </div>
-                        </div>
-                      </button>
-
-                      {/* Flavor 3: Midnight (Deep Space Navy) */}
-                      <button
-                        type="button"
-                        onClick={() => setDarkFlavor("midnight")}
-                        className={`p-3 rounded-xl border flex flex-col gap-2.5 text-left transition-all cursor-pointer ${
-                          darkFlavor === "midnight"
-                            ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-surface ring-2 ring-[var(--kriri-accent-color,#5e6ad2)]/25 shadow-xs"
-                            : "border-border bg-surface hover:border-black/20 dark:hover:border-white/15"
-                        }`}
-                      >
-                        <div className="w-full h-12 rounded-lg bg-[#080b11] border border-blue-500/20 p-1.5 flex flex-col justify-between">
-                          <div className="w-full h-5 rounded bg-[#121824] border border-blue-400/10 p-1 flex items-center justify-between">
-                            <div className="w-10 h-1 bg-slate-400 rounded" />
-                            <div className="w-2.5 h-2 rounded bg-indigo-500/40" />
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <div className="text-[12px] font-semibold text-foreground">
-                              Midnight Navy
-                            </div>
-                            <div className="text-[10px] text-text-muted">
-                              Deep space indigo undertones
-                            </div>
-                          </div>
-                          <div
-                            className={`w-3 h-3 rounded-full border flex items-center justify-center shrink-0 ${
-                              darkFlavor === "midnight"
-                                ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-[var(--kriri-accent-color,#5e6ad2)]"
-                                : "border-border"
-                            }`}
-                          >
-                            {darkFlavor === "midnight" && (
-                              <div className="w-1 h-1 rounded-full bg-white" />
-                            )}
-                          </div>
-                        </div>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* ========================================================================= */}
-                {/* LIGHT FLAVORS SUBPANEL (when theme is Light, or System in Light mode)     */}
-                {/* ========================================================================= */}
-                {(theme === "light" || (theme === "system" && effectiveTheme === "light")) && (
-                  <div className="pt-2 space-y-2 animate-in fade-in duration-150">
-                    <div className="flex items-center justify-between px-0.5">
-                      <div>
-                        <span className="text-[12.5px] font-semibold text-foreground">
-                          Light appearance
-                        </span>
-                        <p className="text-[11px] text-text-muted">
-                          {theme === "system"
-                            ? "Used when your operating system is in light mode"
-                            : "Choose your sidebar and workspace contrast"}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {/* Flavor 1: Shaded Sidebar (Image 3) */}
-                      <button
-                        type="button"
-                        onClick={() => setLightFlavor("shaded")}
-                        className={`p-3 rounded-xl border flex flex-col gap-2.5 text-left transition-all cursor-pointer ${
-                          lightFlavor === "shaded"
-                            ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-surface ring-2 ring-[var(--kriri-accent-color,#5e6ad2)]/25 shadow-xs"
-                            : "border-border bg-surface hover:border-black/20 dark:hover:border-white/15"
-                        }`}
-                      >
-                        <div className="w-full h-12 rounded-lg border border-slate-200 flex overflow-hidden">
-                          <div className="w-[32%] h-full bg-[#f1f3f5] border-r border-slate-200/80 p-1 flex flex-col justify-between">
-                            <div className="w-1.5 h-1.5 rounded-full bg-[#5e6ad2]" />
-                            <div className="w-full h-1 bg-slate-300 rounded" />
-                          </div>
-                          <div className="flex-1 h-full bg-white p-1.5 flex flex-col justify-between">
-                            <div className="w-10 h-1.5 bg-slate-200 rounded" />
-                            <div className="w-full h-4 rounded bg-white border border-slate-200 p-0.5 flex items-center justify-between">
-                              <div className="w-6 h-1 bg-slate-400 rounded" />
-                              <div className="w-2 h-2 rounded bg-blue-100" />
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <div className="text-[12px] font-semibold text-foreground">
-                              Shaded Sidebar
-                            </div>
-                            <div className="text-[10px] text-text-muted">
-                              Soft gray sidebar with pure white workspace
-                            </div>
-                          </div>
-                          <div
-                            className={`w-3 h-3 rounded-full border flex items-center justify-center shrink-0 ${
-                              lightFlavor === "shaded"
-                                ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-[var(--kriri-accent-color,#5e6ad2)]"
-                                : "border-border"
-                            }`}
-                          >
-                            {lightFlavor === "shaded" && (
-                              <div className="w-1 h-1 rounded-full bg-white" />
-                            )}
-                          </div>
-                        </div>
-                      </button>
-
-                      {/* Flavor 2: Pure White (Image 4) */}
-                      <button
-                        type="button"
-                        onClick={() => setLightFlavor("pure-white")}
-                        className={`p-3 rounded-xl border flex flex-col gap-2.5 text-left transition-all cursor-pointer ${
-                          lightFlavor === "pure-white"
-                            ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-surface ring-2 ring-[var(--kriri-accent-color,#5e6ad2)]/25 shadow-xs"
-                            : "border-border bg-surface hover:border-black/20 dark:hover:border-white/15"
-                        }`}
-                      >
-                        <div className="w-full h-12 rounded-lg border border-slate-200 flex overflow-hidden bg-white">
-                          <div className="w-[32%] h-full bg-white border-r border-slate-200 p-1 flex flex-col justify-between">
-                            <div className="w-1.5 h-1.5 rounded-full bg-[#5e6ad2]" />
-                            <div className="w-full h-1 bg-slate-200 rounded" />
-                          </div>
-                          <div className="flex-1 h-full bg-white p-1.5 flex flex-col justify-between">
-                            <div className="w-10 h-1.5 bg-slate-200 rounded" />
-                            <div className="w-full h-4 rounded bg-white border border-slate-200 p-0.5 flex items-center justify-between">
-                              <div className="w-6 h-1 bg-slate-400 rounded" />
-                              <div className="w-2 h-2 rounded bg-blue-100" />
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <div className="text-[12px] font-semibold text-foreground">
-                              Pure White (Seamless)
-                            </div>
-                            <div className="text-[10px] text-text-muted">
-                              Seamless all-white sidebar and workspace
-                            </div>
-                          </div>
-                          <div
-                            className={`w-3 h-3 rounded-full border flex items-center justify-center shrink-0 ${
-                              lightFlavor === "pure-white"
-                                ? "border-[var(--kriri-accent-color,#5e6ad2)] bg-[var(--kriri-accent-color,#5e6ad2)]"
-                                : "border-border"
-                            }`}
-                          >
-                            {lightFlavor === "pure-white" && (
-                              <div className="w-1 h-1 rounded-full bg-white" />
-                            )}
-                          </div>
-                        </div>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* ========================================================================= */}
-                {/* CUSTOM THEME CONFIGURATION (Exact Linear Design from Image 2)            */}
-                {/* ========================================================================= */}
-                {theme === "custom" && (
-                  <div className="space-y-4 pt-2 animate-in fade-in zoom-in-95 duration-150">
-                    {/* Card 1: Main Theme Controls (Unified Container 1 design) */}
-                    <div className="rounded-2xl border border-border bg-surface divide-y divide-border-subtle overflow-hidden shadow-xs transition-colors">
-                      {/* Row 1: Accent */}
-                      <div className="px-6 py-4.5 flex items-center justify-between">
-                        <div>
-                          <label className="text-[13.5px] font-medium text-foreground">
-                            Accent
-                          </label>
-                          <p className="text-[11.5px] text-text-muted">
-                            Primary tint for buttons, badges, and focus indicators.
-                          </p>
-                        </div>
-                        <label className="relative flex items-center justify-between gap-2.5 h-8.5 px-3 rounded-lg border border-border bg-surface-hover hover:bg-surface-active cursor-pointer transition-colors shadow-2xs group min-w-[130px]">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="w-3 h-3 rounded-full shrink-0 shadow-xs ring-1 ring-border"
-                              style={{ backgroundColor: customThemeAccent }}
-                            />
-                            <Pipette
-                              size={12}
-                              className="text-text-muted group-hover:text-foreground"
-                            />
-                            <span className="text-[12px] font-mono font-medium text-foreground uppercase">
-                              {customThemeAccent}
-                            </span>
-                          </div>
-                          <ChevronsUpDown size={12} className="text-text-muted shrink-0" />
-                          <input
-                            type="color"
-                            value={customThemeAccent}
-                            onChange={(e) => handleUpdateCustomTheme({ accent: e.target.value })}
-                            className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
-                            title="Pick custom accent"
-                          />
-                        </label>
-                      </div>
-
-                      {/* Row 2: Background */}
-                      <div className="px-6 py-4.5 flex items-center justify-between">
-                        <div>
-                          <label className="text-[13.5px] font-medium text-foreground">
-                            Background
-                          </label>
-                          <p className="text-[11.5px] text-text-muted">
-                            Base canvas and application background color.
-                          </p>
-                        </div>
-                        <label className="relative flex items-center justify-between gap-2.5 h-8.5 px-3 rounded-lg border border-border bg-surface-hover hover:bg-surface-active cursor-pointer transition-colors shadow-2xs group min-w-[130px]">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="w-3 h-3 rounded-full shrink-0 shadow-xs ring-1 ring-border"
-                              style={{ backgroundColor: customThemeBg }}
-                            />
-                            <Pipette
-                              size={12}
-                              className="text-text-muted group-hover:text-foreground"
-                            />
-                            <span className="text-[12px] font-mono font-medium text-foreground uppercase">
-                              {customThemeBg}
-                            </span>
-                          </div>
-                          <ChevronsUpDown size={12} className="text-text-muted shrink-0" />
-                          <input
-                            type="color"
-                            value={customThemeBg}
-                            onChange={(e) => handleUpdateCustomTheme({ bg: e.target.value })}
-                            className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
-                            title="Pick custom background"
-                          />
-                        </label>
-                      </div>
-
-                      {/* Row 3: Contrast */}
-                      <div className="px-6 py-4.5 flex items-center justify-between gap-4">
-                        <div>
-                          <label className="text-[13.5px] font-medium text-foreground">
-                            Contrast
-                          </label>
-                          <p className="text-[11.5px] text-text-muted">
-                            Elevation depth between surface cards and background.
-                          </p>
-                        </div>
-                        <SleekSlider
-                          value={customThemeContrast}
-                          min={0}
-                          max={100}
-                          onChange={(val) =>
-                            handleUpdateCustomTheme({ contrast: val })
-                          }
-                          accentColor={customThemeAccent}
-                          ariaLabel="Main theme contrast"
-                          className="w-48 sm:w-60"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Card 2: Custom Sidebar Theme Controls (Unified Container 1 design) */}
-                    <div className="rounded-2xl border border-border bg-surface divide-y divide-border-subtle overflow-hidden shadow-xs transition-colors">
-                      {/* Header with Switch */}
-                      <div className="px-6 py-4.5 flex items-center justify-between">
-                        <div>
-                          <h3 className="text-[13.5px] font-medium text-foreground">
-                            Custom sidebar theme
-                          </h3>
-                          <p className="text-[11.5px] text-text-muted">
-                            Apply dedicated colors and contrast specifically to the navigation sidebar.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleUpdateCustomTheme({ sidebarEnabled: !customSidebarEnabled })
-                          }
-                          className="w-10 h-5 rounded-full transition-colors relative cursor-pointer shrink-0"
-                          style={{
-                            backgroundColor: customSidebarEnabled
-                              ? (customThemeAccent || "var(--kriri-accent, #5e6ad2)")
-                              : undefined,
-                          }}
-                        >
-                          <div
-                            className={`w-3.5 h-3.5 rounded-full bg-white absolute top-0.75 transition-transform shadow-xs ${
-                              customSidebarEnabled ? "translate-x-5.5" : "translate-x-1"
-                            }`}
-                          />
-                        </button>
-                      </div>
-
-                      {/* Expanded Sidebar Controls when enabled */}
-                      {customSidebarEnabled && (
-                        <>
-                          {/* Sidebar Accent */}
-                          <div className="px-6 py-4.5 flex items-center justify-between">
-                            <div>
-                              <label className="text-[13px] font-medium text-foreground">
-                                Accent
-                              </label>
-                              <p className="text-[11.5px] text-text-muted">
-                                Active icon and selection highlight inside the sidebar.
-                              </p>
-                            </div>
-                            <label className="relative flex items-center justify-between gap-2.5 h-8.5 px-3 rounded-lg border border-border bg-surface-hover hover:bg-surface-active cursor-pointer transition-colors shadow-2xs group min-w-[130px]">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className="w-3 h-3 rounded-full shrink-0 shadow-xs ring-1 ring-border"
-                                  style={{ backgroundColor: customSidebarAccent }}
-                                />
-                                <Pipette
-                                  size={12}
-                                  className="text-text-muted group-hover:text-foreground"
-                                />
-                                <span className="text-[12px] font-mono font-medium text-foreground uppercase">
-                                  {customSidebarAccent}
-                                </span>
-                              </div>
-                              <ChevronsUpDown size={12} className="text-text-muted shrink-0" />
-                              <input
-                                type="color"
-                                value={customSidebarAccent}
-                                onChange={(e) =>
-                                  handleUpdateCustomTheme({ sidebarAccent: e.target.value })
-                                }
-                                className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
-                                title="Pick sidebar accent"
-                              />
-                            </label>
-                          </div>
-
-                          {/* Sidebar Background */}
-                          <div className="px-6 py-4.5 flex items-center justify-between">
-                            <div>
-                              <label className="text-[13px] font-medium text-foreground">
-                                Background
-                              </label>
-                              <p className="text-[11.5px] text-text-muted">
-                                Distinct background color for the sidebar rail.
-                              </p>
-                            </div>
-                            <label className="relative flex items-center justify-between gap-2.5 h-8.5 px-3 rounded-lg border border-border bg-surface-hover hover:bg-surface-active cursor-pointer transition-colors shadow-2xs group min-w-[130px]">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className="w-3 h-3 rounded-full shrink-0 shadow-xs ring-1 ring-border"
-                                  style={{ backgroundColor: customSidebarBg }}
-                                />
-                                <Pipette
-                                  size={12}
-                                  className="text-text-muted group-hover:text-foreground"
-                                />
-                                <span className="text-[12px] font-mono font-medium text-foreground uppercase">
-                                  {customSidebarBg}
-                                </span>
-                              </div>
-                              <ChevronsUpDown size={12} className="text-text-muted shrink-0" />
-                              <input
-                                type="color"
-                                value={customSidebarBg}
-                                onChange={(e) =>
-                                  handleUpdateCustomTheme({ sidebarBg: e.target.value })
-                                }
-                                className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
-                                title="Pick sidebar background"
-                              />
-                            </label>
-                          </div>
-
-                          {/* Sidebar Contrast */}
-                          <div className="px-6 py-4.5 flex items-center justify-between gap-4">
-                            <div>
-                              <label className="text-[13px] font-medium text-foreground">
-                                Contrast
-                              </label>
-                              <p className="text-[11.5px] text-zinc-500 dark:text-[#8a8f98]">
-                                Sidebar item separation and border contrast.
-                              </p>
-                            </div>
-                            <SleekSlider
-                              value={customSidebarContrast}
-                              min={0}
-                              max={100}
-                              onChange={(val) =>
-                                handleUpdateCustomTheme({
-                                  sidebarContrast: val,
-                                })
-                              }
-                              accentColor={customSidebarAccent}
-                              ariaLabel="Sidebar theme contrast"
-                              className="w-48 sm:w-60"
-                            />
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* SECTION: DISPLAY & FORMATTING */}
-              <div className="border border-border bg-surface rounded-2xl overflow-hidden shadow-xs transition-colors">
-                <div className="p-6 pb-4 border-b border-border-subtle">
-                  <h3 className="text-[15px] font-semibold text-foreground tracking-tight">
-                    Display & Formatting
-                  </h3>
-                  <p className="text-[12px] text-text-muted mt-0.5">
-                    Customize the density, accents, and layout formatting of your workspace views.
-                  </p>
-                </div>
-
-                <div className="divide-y divide-border-subtle">
-                  {/* Row: Accent Color (when theme is not custom) */}
-                  {theme !== "custom" && (
-                    <div className="px-6 py-4.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <h4 className="text-[13.5px] font-medium text-zinc-900 dark:text-zinc-200">
-                          Accent color
-                        </h4>
-                        <p className="text-[11.5px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                          Choose an accent tint for badges, active states, and focus rings.
-                        </p>
-                      </div>
-
-                      {/* Dropdown in front of Accent Color */}
-                      <div className="relative shrink-0 self-start sm:self-auto" ref={accentMenuRef}>
-                        <button
-                          type="button"
-                          onClick={() => setIsAccentMenuOpen((prev) => !prev)}
-                          className="flex items-center gap-2.5 h-8 px-3 rounded-lg bg-black/[0.03] dark:bg-white/[0.06] border border-black/10 dark:border-white/10 text-[12px] font-medium text-zinc-900 dark:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.1] transition-colors cursor-pointer shadow-2xs"
-                          aria-expanded={isAccentMenuOpen}
-                        >
-                          <span
-                            className="w-3.5 h-3.5 rounded-full shrink-0 shadow-xs ring-1 ring-black/15 dark:ring-white/20"
-                            style={{ backgroundColor: currentAccentObj.hex }}
-                          />
-                          <span className="truncate max-w-[130px]">{currentAccentObj.name}</span>
-                          <ChevronDown
-                            size={13}
-                            className={`text-zinc-400 dark:text-[#8a8f98] transition-transform duration-150 ${
-                              isAccentMenuOpen ? "rotate-180" : ""
-                            }`}
-                          />
-                        </button>
-
-                        {/* Dropdown Menu */}
-                        {isAccentMenuOpen && (
-                          <div className="absolute right-0 top-full mt-1.5 w-60 rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1a1b1e] shadow-xl p-1.5 z-50 animate-in fade-in duration-100">
-                            <div className="space-y-0.5">
-                              {ACCENT_COLORS.map((col) => {
-                                const isSelected = accentColor === col.id;
-                                return (
-                                  <button
-                                    key={col.id}
-                                    type="button"
-                                    onClick={() => handleAccentChange(col.id)}
-                                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
-                                      isSelected
-                                        ? "bg-black/[0.05] dark:bg-white/[0.1] text-zinc-950 dark:text-white font-semibold"
-                                        : "text-zinc-600 dark:text-[#8a8f98] hover:bg-black/[0.03] dark:hover:bg-white/[0.05] hover:text-zinc-950 dark:hover:text-white"
-                                    }`}
-                                  >
-                                    <div className="flex items-center gap-2.5">
-                                      <span
-                                        className="w-3.5 h-3.5 rounded-full shrink-0 shadow-2xs ring-1 ring-black/10 dark:ring-white/10"
-                                        style={{ backgroundColor: col.hex }}
-                                      />
-                                      <span>{col.name}</span>
-                                    </div>
-                                    {isSelected && <Check size={13} className="text-[#5e6ad2]" />}
-                                  </button>
-                                );
-                              })}
-                            </div>
-
-                            <div className="h-px bg-black/[0.06] dark:bg-white/[0.08] my-1.5" />
-
-                            {/* Custom Color Option with Color Picker */}
-                            <div className="p-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIsAccentMenuOpen(false);
-                                  setTempCustomHex(customAccentHex || "#5e6ad2");
-                                  setIsColorPickerOpen(true);
-                                }}
-                                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] font-medium transition-colors cursor-pointer group ${
-                                  accentColor === "custom"
-                                    ? "bg-black/[0.05] dark:bg-white/[0.1] text-zinc-950 dark:text-white font-semibold"
-                                    : "text-zinc-600 dark:text-[#8a8f98] hover:bg-black/[0.03] dark:hover:bg-white/[0.05] hover:text-zinc-950 dark:hover:text-white"
-                                }`}
-                              >
-                                <div className="flex items-center gap-2.5">
-                                  <span
-                                    className="w-3.5 h-3.5 rounded-full shrink-0 shadow-2xs ring-1 ring-black/15 dark:ring-white/20 relative overflow-hidden"
-                                    style={{ backgroundColor: customAccentHex }}
-                                  />
-                                  <div className="flex flex-col text-left">
-                                    <span>Custom color...</span>
-                                    <span className="text-[10px] text-zinc-400 dark:text-[#8a8f98] font-mono">
-                                      {customAccentHex.toUpperCase()}
-                                    </span>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1.5 text-zinc-400 group-hover:text-zinc-700 dark:group-hover:text-white">
-                                  <Pipette size={13} />
-                                  {accentColor === "custom" && <Check size={13} className="text-[#5e6ad2]" />}
-                                </div>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Dedicated Rounded Custom Color Picker */}
-                        {isColorPickerOpen && (
-                          <div className="absolute right-0 top-full mt-2 w-72 rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1a1b1e] shadow-2xl p-4 z-50 flex flex-col gap-3.5 animate-in fade-in zoom-in-95 duration-150">
-                            {/* Header */}
-                            <div className="flex items-center justify-between">
-                              <div>
-                                <h4 className="text-[13px] font-semibold text-zinc-900 dark:text-white">
-                                  Custom Accent
-                                </h4>
-                                <p className="text-[11px] text-zinc-500 dark:text-[#8a8f98]">
-                                  Pick any custom tint
-                                </p>
-                              </div>
-                              <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-medium border border-black/10 dark:border-white/10 text-zinc-700 dark:text-zinc-300 bg-black/[0.02] dark:bg-white/[0.04]">
-                                {tempCustomHex.toUpperCase()}
-                              </span>
-                            </div>
-
-                            {/* Live Preview Box with underlying Native Picker Trigger */}
-                            <div className="relative group w-full h-14 rounded-xl overflow-hidden border border-black/10 dark:border-white/10 shadow-xs cursor-pointer flex items-center justify-center transition-transform hover:scale-[1.01]">
-                              <div
-                                className="absolute inset-0 transition-colors"
-                                style={{ backgroundColor: tempCustomHex }}
-                              />
-                              <div className="relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md text-white text-[11.5px] font-medium shadow-sm pointer-events-none">
-                                <Pipette size={12} />
-                                <span>Click to open color wheel</span>
-                              </div>
-                              <input
-                                type="color"
-                                value={
-                                  tempCustomHex.startsWith("#") &&
-                                  (tempCustomHex.length === 7 || tempCustomHex.length === 4)
-                                    ? tempCustomHex
-                                    : "#5e6ad2"
-                                }
-                                onChange={(e) => setTempCustomHex(e.target.value)}
-                                className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
-                                title="Choose custom color"
-                              />
-                            </div>
-
-                            {/* Quick Palette Swatches */}
-                            <div>
-                              <div className="text-[11px] font-medium text-zinc-400 dark:text-[#8a8f98] mb-1.5">
-                                Quick swatches
-                              </div>
-                              <div className="grid grid-cols-6 gap-2">
-                                {QUICK_PALETTE.map((hex) => {
-                                  const isSelected =
-                                    tempCustomHex.toLowerCase() === hex.toLowerCase();
-                                  return (
-                                    <button
-                                      key={hex}
-                                      type="button"
-                                      onClick={() => setTempCustomHex(hex)}
-                                      className="w-7 h-7 rounded-full flex items-center justify-center border border-black/10 dark:border-white/10 shadow-2xs hover:scale-110 active:scale-95 transition-transform cursor-pointer relative"
-                                      style={{ backgroundColor: hex }}
-                                      title={hex}
-                                    >
-                                      {isSelected && (
-                                        <Check size={12} className="text-white drop-shadow-sm" />
-                                      )}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            {/* Hex text input & Eyedropper */}
-                            <div className="flex items-center gap-2">
-                              <div className="relative flex-1">
-                                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-mono text-[12px]">
-                                  #
-                                </span>
-                                <input
-                                  type="text"
-                                  value={tempCustomHex.replace(/^#/, "")}
-                                  onChange={(e) => {
-                                    const val = e.target.value
-                                      .replace(/[^0-9A-Fa-f]/g, "")
-                                      .slice(0, 6);
-                                    setTempCustomHex(`#${val}`);
-                                  }}
-                                  placeholder="5E6AD2"
-                                  maxLength={6}
-                                  className="w-full h-8 pl-6 pr-2 rounded-lg border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.04] text-[12px] font-mono text-zinc-900 dark:text-white uppercase focus:outline-none focus:ring-1.5 focus:ring-[#5e6ad2]"
-                                />
-                              </div>
-
-                              {typeof window !== "undefined" && "EyeDropper" in window && (
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    try {
-                                      const eyeDropper = new window.EyeDropper();
-                                      const result = await eyeDropper.open();
-                                      if (result?.sRGBHex) {
-                                        setTempCustomHex(result.sRGBHex);
-                                      }
-                                    } catch {
-                                      // User cancelled eyedropper
-                                    }
-                                  }}
-                                  className="h-8 px-2.5 rounded-lg border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.04] text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center gap-1.5 text-[11px] font-medium cursor-pointer transition-colors"
-                                  title="Pick color from screen"
-                                >
-                                  <Pipette size={12} />
-                                  <span>Eyedropper</span>
-                                </button>
-                              )}
-                            </div>
-
-                            {/* Actions: Cancel & Set color */}
-                            <div className="flex items-center justify-end gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
-                              <button
-                                type="button"
-                                onClick={() => setIsColorPickerOpen(false)}
-                                className="h-7.5 px-3 rounded-lg text-[12px] font-medium text-zinc-600 dark:text-[#8a8f98] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  let finalHex = tempCustomHex.trim();
-                                  if (!finalHex.startsWith("#")) finalHex = `#${finalHex}`;
-                                  if (
-                                    /^#[0-9A-Fa-f]{3}$/.test(finalHex) ||
-                                    /^#[0-9A-Fa-f]{6}$/.test(finalHex)
-                                  ) {
-                                    handleCustomAccentChange(finalHex);
-                                    setIsColorPickerOpen(false);
-                                  } else {
-                                    sileo.error({
-                                      title: "Invalid hex code",
-                                      description: "Please enter a valid 3 or 6 digit hex code",
-                                    });
-                                  }
-                                }}
-                                className="h-7.5 px-3.5 rounded-lg text-[12px] font-semibold text-white transition-all cursor-pointer shadow-xs hover:opacity-95 active:scale-95 flex items-center gap-1.5"
-                                style={{ backgroundColor: tempCustomHex }}
-                              >
-                                <Check size={12} />
-                                <span>Set color</span>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                  {/* Row 1: Density */}
-                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h4 className="text-[13px] font-medium text-zinc-900 dark:text-white">
-                        Density
-                      </h4>
-                      <p className="text-[11.5px] text-zinc-500 dark:text-[#8a8f98]">
-                        Controls the spacing and row height across list views and tables.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 p-0.5 rounded-lg bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/10 shrink-0 self-start sm:self-auto">
-                      <button
-                        type="button"
-                        onClick={() => handleDensityChange("comfortable")}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          density === "comfortable"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        Comfortable
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDensityChange("compact")}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          density === "compact"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        Compact
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Row 2: Name Display */}
-                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h4 className="text-[13px] font-medium text-zinc-900 dark:text-white">
-                        Display format
-                      </h4>
-                      <p className="text-[11.5px] text-zinc-500 dark:text-[#8a8f98]">
-                        How member names are shown across tickets, comments, and assignments.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 p-0.5 rounded-lg bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/10 shrink-0 self-start sm:self-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNameFormat("full");
-                          localStorage.setItem("kriri-name-format", "full");
-                          applyPreferencesToDom();
-                          playUiSound("toggle");
-                        }}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          nameFormat === "full"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        Full names
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNameFormat("username");
-                          localStorage.setItem("kriri-name-format", "username");
-                          applyPreferencesToDom();
-                          playUiSound("toggle");
-                        }}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          nameFormat === "username"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        Usernames
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Row 3: First Day of the Week */}
-                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h4 className="text-[13px] font-medium text-zinc-900 dark:text-white">
-                        First day of the week
-                      </h4>
-                      <p className="text-[11.5px] text-zinc-500 dark:text-[#8a8f98]">
-                        Used for calendar pickers, roadmap timelines, and cycle dates.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 p-0.5 rounded-lg bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/10 shrink-0 self-start sm:self-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFirstDayOfWeek("monday");
-                          localStorage.setItem("kriri-first-day", "monday");
-                          applyPreferencesToDom();
-                          playUiSound("toggle");
-                        }}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          firstDayOfWeek === "monday"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        Monday
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFirstDayOfWeek("sunday");
-                          localStorage.setItem("kriri-first-day", "sunday");
-                          applyPreferencesToDom();
-                          playUiSound("toggle");
-                        }}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          firstDayOfWeek === "sunday"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        Sunday
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Row 4: Time Format */}
-                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h4 className="text-[13px] font-medium text-zinc-900 dark:text-white">
-                        Time format
-                      </h4>
-                      <p className="text-[11.5px] text-zinc-500 dark:text-[#8a8f98]">
-                        Select your preferred 12-hour or 24-hour time display standard.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 p-0.5 rounded-lg bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/10 shrink-0 self-start sm:self-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTimeFormat("12h");
-                          localStorage.setItem("kriri-time-format", "12h");
-                          applyPreferencesToDom();
-                          playUiSound("toggle");
-                        }}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          timeFormat === "12h"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        12-hour (1:30 PM)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTimeFormat("24h");
-                          localStorage.setItem("kriri-time-format", "24h");
-                          applyPreferencesToDom();
-                          playUiSound("toggle");
-                        }}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          timeFormat === "24h"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        24-hour (13:30)
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Row 5: Date Display (Relative vs Absolute) */}
-                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h4 className="text-[13px] font-medium text-zinc-900 dark:text-white">
-                        Date display
-                      </h4>
-                      <p className="text-[11.5px] text-zinc-500 dark:text-[#8a8f98]">
-                        Format timestamps as relative age or exact calendar dates.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 p-0.5 rounded-lg bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/10 shrink-0 self-start sm:self-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDateFormat("relative");
-                          localStorage.setItem("kriri-date-format", "relative");
-                          applyPreferencesToDom();
-                          playUiSound("toggle");
-                        }}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          dateFormat === "relative"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        Relative (2h ago)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDateFormat("absolute");
-                          localStorage.setItem("kriri-date-format", "absolute");
-                          applyPreferencesToDom();
-                          playUiSound("toggle");
-                        }}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          dateFormat === "absolute"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        Absolute ({calendarDateOrder === "mm/dd/yyyy" ? "11/08/2026" : calendarDateOrder === "yyyy-mm-dd" ? "2026-11-08" : "08/11/2026"})
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Row 6: Calendar Date Format (DD/MM/YYYY vs MM/DD/YYYY vs YYYY-MM-DD) */}
-                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h4 className="text-[13px] font-medium text-zinc-900 dark:text-white">
-                        Calendar date format
-                      </h4>
-                      <p className="text-[11.5px] text-zinc-500 dark:text-[#8a8f98]">
-                        Ordering of day, month, and year across calendar dates.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 p-0.5 rounded-lg bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/10 shrink-0 self-start sm:self-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCalendarDateOrder("dd/mm/yyyy");
-                          localStorage.setItem("kriri-calendar-date-order", "dd/mm/yyyy");
-                          applyPreferencesToDom();
-                          playUiSound("toggle");
-                        }}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          calendarDateOrder === "dd/mm/yyyy"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        DD/MM/YYYY
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCalendarDateOrder("mm/dd/yyyy");
-                          localStorage.setItem("kriri-calendar-date-order", "mm/dd/yyyy");
-                          applyPreferencesToDom();
-                          playUiSound("toggle");
-                        }}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          calendarDateOrder === "mm/dd/yyyy"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        MM/DD/YYYY
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCalendarDateOrder("yyyy-mm-dd");
-                          localStorage.setItem("kriri-calendar-date-order", "yyyy-mm-dd");
-                          applyPreferencesToDom();
-                          playUiSound("toggle");
-                        }}
-                        className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                          calendarDateOrder === "yyyy-mm-dd"
-                            ? "bg-white dark:bg-white/[0.12] text-zinc-950 dark:text-white shadow-xs"
-                            : "text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-white"
-                        }`}
-                      >
-                        YYYY-MM-DD
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* SECTION: SOUNDS & AUDIO FEEDBACK */}
-              <div className="border border-border bg-surface rounded-2xl overflow-hidden shadow-xs transition-colors">
-                <div className="p-6 pb-4 border-b border-border-subtle">
-                  <h3 className="text-[15px] font-semibold text-foreground tracking-tight">
-                    Sound Effects & Feedback
-                  </h3>
-                  <p className="text-[12px] text-text-muted mt-0.5">
-                    Configure subtle auditory and haptic cues during daily interactions.
-                  </p>
-                </div>
-
-                <div className="divide-y divide-border-subtle">
-                  {/* Sound Toggle */}
-                  <div className="px-6 py-3.5 flex items-center justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <div className="p-2 rounded-lg bg-surface-hover text-text-muted shrink-0 mt-0.5">
-                        {soundEffects ? <Volume2 size={16} /> : <VolumeX size={16} />}
-                      </div>
-                      <div>
-                        <span className="text-[13px] font-medium text-foreground block">
-                          Sound effects
-                        </span>
-                        <p className="text-[11.5px] text-text-muted">
-                          Play subtle harmonic chimes when tasks complete, milestones update, or actions succeed.
-                        </p>
-                      </div>
-                    </div>
-                    <ClerkSwitch
-                      checked={soundEffects}
-                      onChange={handleSoundToggle}
-                      ariaLabel="Sound effects"
-                    />
-                  </div>
-
-                  {/* Micro Animations */}
-                  <div className="px-6 py-3.5 flex items-center justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <div className="p-2 rounded-lg bg-surface-hover text-text-muted shrink-0 mt-0.5">
-                        <Waves size={16} />
-                      </div>
-                      <div>
-                        <span className="text-[13px] font-medium text-foreground block">
-                          Fluid micro-animations
-                        </span>
-                        <p className="text-[11.5px] text-text-muted">
-                          Enable high-framerate spring physics and visual state transitions.
-                        </p>
-                      </div>
-                    </div>
-                    <ClerkSwitch
-                      checked={fluidAnimations}
-                      onChange={() => {
-                        const next = !fluidAnimations;
-                        setFluidAnimations(next);
-                        localStorage.setItem("kriri-animations", String(next));
-                        applyPreferencesToDom();
-                        playUiSound("toggle");
-                      }}
-                      ariaLabel="Fluid micro-animations"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* SECTION: NAVIGATION & WORKFLOW */}
-              <div className="border border-border bg-surface rounded-2xl overflow-hidden shadow-xs transition-colors">
-                <div className="p-6 pb-4 border-b border-border-subtle">
-                  <h3 className="text-[15px] font-semibold text-foreground tracking-tight">
-                    Navigation & Startup
-                  </h3>
-                  <p className="text-[12px] text-text-muted mt-0.5">
-                    Choose your default startup landing page and keyboard interaction behavior.
-                  </p>
-                </div>
-
-                <div className="divide-y divide-border-subtle">
-                  <div className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-0.5 max-w-sm">
-                      <span className="text-[13px] font-medium text-foreground block">
-                        Startup view
-                      </span>
-                      <p className="text-[11.5px] text-text-muted">
-                        The page that opens automatically when you start your session.
-                      </p>
-                    </div>
-                    <ClerkSelect
-                      value={defaultView}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDefaultView(val);
-                        localStorage.setItem("kriri-default-view", val);
-                        playUiSound("toggle");
-                      }}
-                      options={[
-                        { value: "dashboard", label: "Dashboard" },
-                        { value: "inbox", label: "Inbox" },
-                        { value: "tasks", label: "Issues" },
-                        { value: "kanban", label: "Board" },
-                        { value: "projects", label: "Projects" },
-                        { value: "agent", label: "Agent" },
-                      ]}
-                      ariaLabel="Startup view"
-                    />
-                  </div>
-                </div>
-              </div>
+      {/* Mobile Drawer using BoardUI DashboardSidebar */}
+      {isMobileSidebarOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[100] h-[100dvh] md:hidden">
+            <div
+              className="fixed inset-0 h-[100dvh] touch-none overscroll-none bg-black/25 dark:bg-black/55 transition-opacity"
+              onClick={() => setIsMobileSidebarOpen(false)}
+            />
+            <div
+              className="fixed inset-y-0 left-0 z-10 flex h-[100dvh] w-[280px] max-w-[85vw] flex-col bg-background-full border-r border-border-button-default shadow-2xl box-border"
+              style={{
+                backgroundColor: "var(--color-background-full)",
+                paddingTop: "env(safe-area-inset-top, 0px)",
+                paddingBottom: "env(safe-area-inset-bottom, 0px)",
+              }}
+            >
+              <DashboardSidebar
+                mobile
+                flat
+                fluid
+                onClose={() => setIsMobileSidebarOpen(false)}
+                items={[]}
+                sections={settingsSections}
+                selected={activeTab}
+                quickSearchLabel="Search settings"
+                quickSearchShortcut=""
+                userMenu={renderSettingsBackHeader(false)}
+                footer={null}
+                className="h-full"
+              />
             </div>
-          )}
+          </div>,
+          document.body,
+        )}
 
+      {/* ======================= MAIN CONTENT AREA (DIRECT ON CANVAS) ======================= */}
+      <main className="flex-1 flex flex-col min-w-0 min-h-0 md:h-full md:overflow-hidden relative z-0 bg-transparent">
+        <div className="flex-1 md:h-full md:overflow-y-auto px-4 py-5 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] sm:px-8 sm:py-8 lg:px-10 lg:py-8">
+          <div className="w-full space-y-6 md:space-y-8">
           {/* ========================================================================= */}
           {/* 2. ACCOUNT: PROFILE TAB (Personalized for Kriri)                          */}
           {/* ========================================================================= */}
           {activeTab === "profile" && (
             <div className="space-y-6 animate-in fade-in duration-200">
-              <div>
+              <div className="hidden sm:block">
                 <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-900 dark:text-white">
                   Profile
                 </h1>
@@ -3177,24 +1484,54 @@ export default function Settings() {
               </div>
 
               {/* Embedded Clerk UserProfile with Custom Workspace Page */}
-              <div className="w-full settings-clerk-container">
+              <div
+                data-org-nav-open={isProfileNavOpen ? "true" : "false"}
+                onClickCapture={(e) => {
+                  if (isProfileNavOpen && e.target.closest?.(".cl-navbarButton")) {
+                    setTimeout(() => setIsProfileNavOpen(false), 60);
+                  }
+                }}
+                className="relative w-full settings-clerk-container settings-org-slide-container"
+              >
+                {user && isUserLoaded && (
+                  <>
+                    {/* Small mobile sidebar opener positioned inside the main Account card */}
+                    <button
+                      type="button"
+                      onClick={() => setIsProfileNavOpen((prev) => !prev)}
+                      aria-label="Toggle account menu"
+                      className="sm:hidden absolute top-3 left-3 z-30 flex size-8 cursor-pointer items-center justify-center rounded-lg border border-border-button-default bg-background-primary-default text-foreground-icon-secondary shadow-2xs transition-colors hover:bg-background-secondary-hover hover:text-text-primary"
+                    >
+                      <RiSideBarLine className="size-4" aria-hidden />
+                    </button>
+
+                    {/* Click-outside closer inside the card container */}
+                    {isProfileNavOpen && (
+                      <div
+                        aria-hidden="true"
+                        onClick={() => setIsProfileNavOpen(false)}
+                        className="sm:hidden absolute inset-0 z-10 rounded-2xl bg-black/25 transition-opacity"
+                      />
+                    )}
+                  </>
+                )}
                 {!isUserLoaded ? (
-                  <div className="border border-border rounded-2xl bg-surface p-6 flex flex-col gap-4 animate-pulse">
+                  <div aria-busy className="border border-border rounded-2xl bg-surface p-6 flex flex-col gap-4">
                     <div className="flex items-center gap-4">
-                      <div className="w-14 h-14 rounded-full bg-black/[0.08] dark:bg-white/[0.1] shrink-0" />
+                      <Skeleton shape="circle" className="size-14 shrink-0" />
                       <div className="flex flex-col gap-2">
-                        <div className="w-24 h-4 rounded bg-black/[0.08] dark:bg-white/[0.1]" />
-                        <div className="w-32 h-6 rounded-md bg-black/[0.04] dark:bg-white/[0.06]" />
+                        <Skeleton shape="text" className="w-24 h-4" />
+                        <Skeleton className="w-32 h-6 rounded-md" />
                       </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                       <div className="flex flex-col gap-1.5">
-                        <div className="w-20 h-3 rounded bg-black/[0.05] dark:bg-white/[0.07]" />
-                        <div className="w-full h-8 rounded-md bg-black/[0.04] dark:bg-white/[0.06]" />
+                        <Skeleton shape="text" className="w-20 h-3" />
+                        <Skeleton className="w-full h-8 rounded-md" />
                       </div>
                       <div className="flex flex-col gap-1.5">
-                        <div className="w-20 h-3 rounded bg-black/[0.05] dark:bg-white/[0.07]" />
-                        <div className="w-full h-8 rounded-md bg-black/[0.04] dark:bg-white/[0.06]" />
+                        <Skeleton shape="text" className="w-20 h-3" />
+                        <Skeleton className="w-full h-8 rounded-md" />
                       </div>
                     </div>
                   </div>
@@ -3216,7 +1553,11 @@ export default function Settings() {
                         navbar: "w-full sm:w-[200px] shrink-0 bg-transparent border-none p-0 m-0",
                         navbarButton: "text-text-muted hover:text-foreground",
                         navbarButtonActive: "text-foreground font-medium",
-                        pageScrollBox: "p-6 sm:p-8 bg-transparent scrollbar-none [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
+                        pageScrollBox: "p-4 sm:p-8 bg-transparent scrollbar-none [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
+                        profileSectionContent: "flex-wrap gap-2.5",
+                        profileSectionPrimaryButton: "shrink-0",
+                        organizationPreviewTextContainer: "min-w-0",
+                        organizationPreviewMainIdentifier: "break-words",
                         scrollBox: "scrollbar-none [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
                         footer: "hidden",
                       },
@@ -3385,121 +1726,18 @@ export default function Settings() {
           )}
 
           {/* ========================================================================= */}
-          {/* 3. ACCOUNT: NOTIFICATIONS TAB                                             */}
-          {/* ========================================================================= */}
-          {activeTab === "notifications" && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-                  Notifications
-                </h1>
-                <p className="text-[13px] text-text-muted mt-1">
-                  Configure delivery channels and trigger criteria for activity notifications.
-                </p>
-              </div>
-
-              <ClerkCard
-                title="Notification Settings"
-                description="Manage how and when Kriri sends you notifications across channels."
-              >
-                <ClerkSection
-                  title="Delivery Channels"
-                  description="Choose where and how you receive workspace alerts."
-                >
-                  <ClerkRow
-                    title="Desktop toast alerts"
-                    description="Display browser pop-up toasts for real-time mentions and task updates."
-                  >
-                    <ClerkSwitch
-                      checked={desktopAlerts}
-                      onChange={handleDesktopAlertsToggle}
-                      ariaLabel="Desktop toast alerts"
-                    />
-                  </ClerkRow>
-
-                  <ClerkRow
-                    title="Email notifications"
-                    description={`Receive issue digests, assignments, and critical updates via ${primaryEmail}.`}
-                  >
-                    <ClerkSwitch
-                      checked={emailNotifications}
-                      onChange={handleEmailToggle}
-                      ariaLabel="Email notifications"
-                    />
-                  </ClerkRow>
-
-                  <ClerkRow
-                    title="Email only when inactive"
-                    description="Only send email notifications if you have not been active in Kriri during the last 15 minutes."
-                    className={!emailNotifications ? "opacity-50 pointer-events-none" : ""}
-                  >
-                    <ClerkSwitch
-                      checked={emailOnlyInactive}
-                      disabled={!emailNotifications}
-                      onChange={handleEmailOnlyInactiveToggle}
-                      ariaLabel="Email only when inactive"
-                    />
-                  </ClerkRow>
-                </ClerkSection>
-
-                <ClerkSection
-                  title="Activity Triggers"
-                  description="Select which events generate notifications in your workspace inbox."
-                >
-                  <ClerkRow
-                    title="Assignments & reassignments"
-                    description="When an issue or task is assigned to you or transferred."
-                  >
-                    <ClerkSwitch
-                      checked={notifyAssignments}
-                      onChange={handleNotifyAssignmentsToggle}
-                      ariaLabel="Assignments & reassignments"
-                    />
-                  </ClerkRow>
-
-                  <ClerkRow
-                    title="Mentions & replies"
-                    description={`When someone mentions @${username || user?.firstName?.toLowerCase() || "user"} or replies to your comments.`}
-                  >
-                    <ClerkSwitch
-                      checked={notifyMentions}
-                      onChange={handleNotifyMentionsToggle}
-                      ariaLabel="Mentions & replies"
-                    />
-                  </ClerkRow>
-
-                  <ClerkRow
-                    title="Status & completion changes"
-                    description="When issues you created, are assigned to, or follow change status."
-                  >
-                    <ClerkSwitch
-                      checked={notifyStatusChanges}
-                      onChange={handleNotifyStatusChangesToggle}
-                      ariaLabel="Status & completion changes"
-                    />
-                  </ClerkRow>
-
-                  <ClerkRow
-                    title="Project & cycle milestones"
-                    description="Weekly cycle summaries, milestone progress, and team roadmap updates."
-                  >
-                    <ClerkSwitch
-                      checked={notifyMilestones}
-                      onChange={handleNotifyMilestonesToggle}
-                      ariaLabel="Project & cycle milestones"
-                    />
-                  </ClerkRow>
-                </ClerkSection>
-              </ClerkCard>
-            </div>
-          )}
-
-          {/* ========================================================================= */}
           {/* 4. WORKSPACE: ORGANIZATION (Identity, Members, Settings)                  */}
           {/* ========================================================================= */}
           {(activeTab === "organization" || activeTab === "general" || activeTab === "members") && (
+            isGuest ? (
+              <RoleAccessNotice
+                role={authoritativeRole || "Guest"}
+                variant="restricted"
+                featureName="Workspace settings"
+              />
+            ) : (
             <div className="space-y-6">
-              <div>
+              <div className="hidden sm:block">
                 <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
                   Organization
                 </h1>
@@ -3508,16 +1746,24 @@ export default function Settings() {
                 </p>
               </div>
 
+              {isReadOnly && (
+                <RoleAccessNotice
+                  role={authoritativeRole}
+                  variant="banner"
+                  featureName="workspace settings"
+                />
+              )}
+
               {!isOrgLoaded ? (
-                <div className="border border-border rounded-2xl bg-surface p-6 flex flex-col gap-4 animate-pulse">
+                <div aria-busy className="border border-border rounded-2xl bg-surface p-6 flex flex-col gap-4">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-black/[0.08] dark:bg-white/[0.1] shrink-0" />
+                    <Skeleton className="size-10 rounded-xl shrink-0" />
                     <div className="flex flex-col gap-2">
-                      <div className="w-28 h-4 rounded bg-black/[0.08] dark:bg-white/[0.1]" />
-                      <div className="w-40 h-3 rounded bg-black/[0.04] dark:bg-white/[0.06]" />
+                      <Skeleton shape="text" className="w-28 h-4" />
+                      <Skeleton shape="text" className="w-40 h-3" />
                     </div>
                   </div>
-                  <div className="w-full h-8 rounded-md bg-black/[0.04] dark:bg-white/[0.06]" />
+                  <Skeleton className="w-full h-8 rounded-md" />
                 </div>
               ) : !organization ? (
                 <div className="space-y-6">
@@ -3531,17 +1777,18 @@ export default function Settings() {
                         You are currently in a personal single-user workspace. Convert or switch to an Organization to invite collaborators, manage roles, and share projects.
                       </p>
                     </div>
-                    <button
-                      type="button"
+                    <Button
+                      variant="primary"
+                      size="medium"
                       onClick={() => openCreateOrganization?.() || navigate("/team")}
-                      className="px-4 py-2 rounded-xl kriri-primary-btn text-[12.5px] font-medium transition-transform active:scale-95 cursor-pointer inline-flex items-center gap-1.5"
+                      className="rounded-xl text-[12.5px]"
                     >
                       <Plus size={14} />
                       <span>Create Organization</span>
-                    </button>
+                    </Button>
                   </div>
 
-                  <div className="border border-border bg-surface rounded-2xl p-6 sm:p-8 shadow-xs">
+                  <div className="border border-[var(--kriri-card-border,var(--border))] bg-[var(--kriri-card-bg,var(--surface))] rounded-2xl p-6 sm:p-8 shadow-[var(--kriri-card-shadow)]">
                     <WorkspaceGeneralSettings
                       currentWorkspace={currentWorkspace}
                       onWorkspaceUpdated={(updated) => {
@@ -3556,7 +1803,34 @@ export default function Settings() {
                   </div>
                 </div>
               ) : (
-                <div className="w-full settings-clerk-container">
+                <div
+                  data-org-nav-open={isOrgNavOpen ? "true" : "false"}
+                  onClickCapture={(e) => {
+                    if (isOrgNavOpen && e.target.closest?.(".cl-navbarButton")) {
+                      setTimeout(() => setIsOrgNavOpen(false), 60);
+                    }
+                  }}
+                  className="relative w-full settings-clerk-container settings-org-slide-container"
+                >
+                  {/* Small mobile sidebar opener positioned inside the main Organization card */}
+                  <button
+                    type="button"
+                    onClick={() => setIsOrgNavOpen((prev) => !prev)}
+                    aria-label="Toggle organization menu"
+                    className="sm:hidden absolute top-3 left-3 z-30 flex size-8 cursor-pointer items-center justify-center rounded-lg border border-border-button-default bg-background-primary-default text-foreground-icon-secondary shadow-2xs transition-colors hover:bg-background-secondary-hover hover:text-text-primary"
+                  >
+                    <RiSideBarLine className="size-4" aria-hidden />
+                  </button>
+
+                  {/* Click-outside closer without blocking clicks on Clerk's navbar links */}
+                  {isOrgNavOpen && (
+                    <div
+                      aria-hidden="true"
+                      onClick={() => setIsOrgNavOpen(false)}
+                      className="sm:hidden absolute inset-0 z-10 rounded-2xl bg-black/25 transition-opacity"
+                    />
+                  )}
+
                   <OrganizationProfile
                     routing="hash"
                     appearance={{
@@ -3573,11 +1847,9 @@ export default function Settings() {
                       },
                     }}
                   >
-                    <OrganizationProfile.Page label="general" />
-                    <OrganizationProfile.Page label="members" />
                     <OrganizationProfile.Page
                       label="Settings"
-                      url="settings"
+                      url="workspace-settings"
                       labelIcon={<SlidersHorizontal size={16} />}
                     >
                       <WorkspaceGeneralSettings
@@ -3596,12 +1868,20 @@ export default function Settings() {
                 </div>
               )}
             </div>
+            )
           )}
 
           {/* ========================================================================= */}
           {/* 5. WORKSPACE: AGENT PERSONALIZATION                                       */}
           {/* ========================================================================= */}
           {activeTab === "agent" && (
+            isGuest ? (
+              <RoleAccessNotice
+                role={authoritativeRole || "Guest"}
+                variant="restricted"
+                featureName="Kriri AI Agent settings"
+              />
+            ) : (
             <div className="space-y-6">
               <div>
                 <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2">
@@ -3612,6 +1892,16 @@ export default function Settings() {
                   Personalize how Kriri Agent reasons, communicates, and collaborates with your team.
                 </p>
               </div>
+
+              {isReadOnly && (
+                <RoleAccessNotice
+                  role={authoritativeRole}
+                  variant="banner"
+                  featureName="AI Agent configuration"
+                />
+              )}
+
+              <fieldset disabled={isReadOnly} className={isReadOnly ? "pointer-events-none opacity-75" : "contents"}>
 
               <ClerkCard
                 title="Agent Configuration"
@@ -3824,56 +2114,64 @@ export default function Settings() {
                   </ClerkRow>
                 </ClerkSection>
 
-                {/* 5. Telemetry Link */}
-                <ClerkSection>
-                  <ClerkRow
-                    title="Usage & Limits Telemetry"
-                    description="Monitor live token consumption, average inference latency, and OpenRouter model routing."
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleSelectTab("usage")}
-                      className="h-8 px-3 rounded-lg bg-surface-hover hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-foreground border border-border text-[12px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+                {/* 5. Telemetry Link (Admin/Owner only) */}
+                {isAdminOrOwner && (
+                  <ClerkSection>
+                    <ClerkRow
+                      title="Usage & Limits Telemetry"
+                      description="Monitor live token consumption, average inference latency, and OpenRouter model routing."
                     >
-                      <span>View Usage</span>
-                      <ChevronRight size={13} />
-                    </button>
-                  </ClerkRow>
-                </ClerkSection>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTab("usage")}
+                        className="h-8 px-3 rounded-lg bg-surface-hover hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-foreground border border-border text-[12px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>View Usage</span>
+                        <ChevronRight size={13} />
+                      </button>
+                    </ClerkRow>
+                  </ClerkSection>
+                )}
               </ClerkCard>
+              </fieldset>
 
               {/* ACTION BUTTONS */}
-              <div className="pt-2 flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={handleResetAgent}
-                  className="flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-text-muted hover:text-foreground transition-colors cursor-pointer"
-                >
-                  <RotateCcw size={13} />
-                  <span>Reset to defaults</span>
-                </button>
-
-                <div className="flex items-center gap-2">
+              {!isReadOnly && (
+                <div className="pt-2 flex items-center justify-between gap-3">
                   <button
                     type="button"
-                    onClick={handleSaveAgent}
-                    disabled={isSavingAgent}
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg kriri-primary-btn text-[13px] font-medium shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                    onClick={handleResetAgent}
+                    className="flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-text-muted hover:text-foreground transition-colors cursor-pointer"
                   >
-                    {isSavingAgent ? (
-                      <span>Saving...</span>
-                    ) : agentSavedSuccess ? (
-                      <>
-                        <Check size={14} />
-                        <span>Saved</span>
-                      </>
-                    ) : (
-                      <span>Save changes</span>
-                    )}
+                    <RotateCcw size={13} />
+                    <span>Reset to defaults</span>
                   </button>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="primary"
+                      size="small"
+                      onClick={handleSaveAgent}
+                      disabled={isSavingAgent}
+                      loading={isSavingAgent}
+                      className="h-9 px-4 text-[13px] rounded-lg"
+                    >
+                      {isSavingAgent ? (
+                        <span>Saving...</span>
+                      ) : agentSavedSuccess ? (
+                        <>
+                          <Check size={14} />
+                          <span>Saved</span>
+                        </>
+                      ) : (
+                        <span>Save changes</span>
+                      )}
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
+            )
           )}
 
           {/* ========================================================================= */}
@@ -3913,18 +2211,20 @@ export default function Settings() {
                 description="Irreversible actions for workspace removal and personal account deletion."
               >
                 <ClerkSection>
-                  <ClerkRow
-                    title="Delete Workspace"
-                    description="Permanently destroy this workspace along with all issues, projects, and milestones."
-                  >
-                    <button
-                      type="button"
-                      onClick={handleDeleteWorkspaceClick}
-                      className="text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 text-[12.5px] font-medium transition-colors cursor-pointer shrink-0"
+                  {!isGuest && isAdminOrOwner && (
+                    <ClerkRow
+                      title="Delete Workspace"
+                      description="Permanently destroy this workspace along with all issues, projects, and milestones."
                     >
-                      Delete workspace
-                    </button>
-                  </ClerkRow>
+                      <button
+                        type="button"
+                        onClick={handleDeleteWorkspaceClick}
+                        className="text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 text-[12.5px] font-medium transition-colors cursor-pointer shrink-0"
+                      >
+                        Delete workspace
+                      </button>
+                    </ClerkRow>
+                  )}
 
                   <ClerkRow
                     title="Delete Account"
@@ -3942,74 +2242,11 @@ export default function Settings() {
               </ClerkCard>
             </div>
           )}
-            </div>
-          </div>
-        </main>
-
-        {/* Bottom Agent Bar (outside of main container, transparent with no gray background) */}
-        <div
-          className="fixed md:static right-3 z-30 md:z-auto bg-white/90 dark:bg-[#18181b]/90 md:bg-transparent md:dark:bg-transparent backdrop-blur-md md:backdrop-blur-none border border-black/10 dark:border-white/10 md:border-0 rounded-full md:rounded-none shadow-md md:shadow-none h-8 md:h-8 px-2 md:px-2 flex items-center justify-end shrink-0 select-none transition-all"
-          style={{
-            bottom: "max(calc(env(safe-area-inset-bottom, 0px) + 12px), 14px)",
-          }}
-        >
-          <div className="flex items-center gap-0.5 sm:gap-1 text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] transition-colors text-[13px]">
-            <button
-              type="button"
-              onClick={() => {
-                setIsHistoryOpen(false);
-                setIsAIAssistantOpen((prev) => !prev);
-              }}
-              className={`flex items-center gap-1.5 cursor-pointer py-1 px-2 rounded-full md:rounded-md transition-colors group ${
-                isAIAssistantOpen
-                  ? "bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white"
-                  : "hover:bg-black/[0.05] dark:hover:bg-white/[0.06] text-zinc-700 dark:text-[#c4c7cc] hover:text-zinc-950 dark:hover:text-white"
-              }`}
-              title="Open Kriri Agent (⌘J)"
-            >
-              <KririAgentIcon
-                size={17}
-                strokeWidth={1.85}
-                className="transition-transform group-hover:scale-105"
-              />
-              <span className="font-medium text-[12.5px] md:text-[13px] tracking-tight">
-                Agent
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsHistoryOpen((prev) => !prev)}
-              className={`p-1 md:p-1.5 rounded-full md:rounded-md transition-colors cursor-pointer ${
-                isHistoryOpen
-                  ? "bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white"
-                  : "text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.06]"
-              }`}
-              title="Chat History"
-              aria-label="Chat History"
-              aria-expanded={isHistoryOpen}
-            >
-              <History size={16} strokeWidth={1.85} />
-            </button>
           </div>
         </div>
-      </div>
+      </main>
 
       <Suspense fallback={null}>
-        {isHistoryOpen && (
-          <ChatHistoryPopover
-            isOpen={isHistoryOpen}
-            onClose={() => setIsHistoryOpen(false)}
-            onSelectConversation={(convId) => {
-              setSelectedConversationId(convId);
-              setIsAIAssistantOpen(true);
-            }}
-            onNewChat={() => {
-              setSelectedConversationId(null);
-              setIsAIAssistantOpen(true);
-            }}
-          />
-        )}
-
         {isAIAssistantOpen && (
           <AIAssistantModal
             isOpen={isAIAssistantOpen}
@@ -4048,184 +2285,168 @@ export default function Settings() {
       />
 
       {/* Leave / Transfer Workspace Modal */}
-      {isLeaveWorkspaceModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div
-            className="w-full max-w-md bg-white dark:bg-[var(--surface-elevated,#1a1b1e)] border border-black/10 dark:border-[var(--border,rgba(255,255,255,0.1))] rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between p-4.5 border-b border-black/10 dark:border-[#2a2a2a]">
-              <h2 className="text-[14.5px] font-semibold text-zinc-900 dark:text-white">
-                {isPersonalWorkspace
-                  ? "Cannot Leave Personal Workspace"
-                  : userRole === "owner"
-                  ? `Transfer Ownership of "${organization?.name || workspaceName || "Workspace"}"`
-                  : `Leave "${organization?.name || workspaceName || "Workspace"}"`}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setIsLeaveWorkspaceModalOpen(false)}
-                className="text-zinc-500 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white transition-colors cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
+      <Modal
+        size="md"
+        isOpen={isLeaveWorkspaceModalOpen}
+        onOpenChange={(open) => {
+          setIsLeaveWorkspaceModalOpen(open);
+          if (!open) setSelectedNewOwnerId("");
+        }}
+      >
+        <ModalHeader
+          title={
+            isPersonalWorkspace
+              ? "Cannot Leave Personal Workspace"
+              : userRole === "owner"
+              ? `Transfer Ownership of "${organization?.name || workspaceName || "Workspace"}"`
+              : `Leave "${organization?.name || workspaceName || "Workspace"}"`
+          }
+        />
+        <ModalBody>
+          {isPersonalWorkspace ? (
+            <p className="text-body-2-regular text-text-secondary leading-relaxed">
+              You cannot leave your personal workspace because you are the sole owner. Personal workspaces are permanently bound to your account. If you wish to delete your account entirely, navigate to the Danger Zone.
+            </p>
+          ) : userRole === "owner" ? (
+            <div className="space-y-4">
+              <p className="text-body-2-regular text-text-secondary leading-relaxed">
+                Notice: You are the <span className="font-semibold text-text-primary">Owner & Administrator</span> of{" "}
+                <span className="font-semibold text-text-primary">"{organization?.name || workspaceName || "Software Development"}"</span>.
+                You cannot leave this workspace without transferring ownership. Please select a team member to take over ownership before leaving.
+              </p>
 
-            {/* Modal Content */}
-            <div className="p-5 flex flex-col gap-4">
-              {isPersonalWorkspace ? (
-                <p className="text-[13px] text-zinc-600 dark:text-[#a1a1aa] leading-relaxed">
-                  You cannot leave your personal workspace because you are the sole owner. Personal workspaces are permanently bound to your account. If you wish to delete your account entirely, navigate to the Danger Zone.
-                </p>
-              ) : userRole === "owner" ? (
-                <div className="space-y-4">
-                  <p className="text-[13px] text-zinc-600 dark:text-[#a1a1aa] leading-relaxed">
-                    Notice: You are the <span className="font-semibold text-zinc-900 dark:text-white">Owner & Administrator</span> of{" "}
-                    <span className="font-semibold text-zinc-900 dark:text-white">"{organization?.name || workspaceName || "Software Development"}"</span>.
-                    You cannot leave this workspace without transferring ownership. Please select a team member to take over ownership before leaving.
-                  </p>
-
-                  {eligibleNewOwners.length > 0 ? (
-                    <div className="space-y-2">
-                      <label className="text-[12px] font-medium text-zinc-700 dark:text-zinc-300 block">
-                        Select new workspace owner:
-                      </label>
-                      <div className="relative">
-                        <select
-                          value={selectedNewOwnerId}
-                          onChange={(e) => setSelectedNewOwnerId(e.target.value)}
-                          className="w-full h-10 pl-3 pr-8 rounded-lg bg-black/[0.03] dark:bg-white/[0.05] border border-black/10 dark:border-white/10 text-[13px] text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--kriri-accent-color,#5e6ad2)] appearance-none cursor-pointer"
+              {eligibleNewOwners.length > 0 ? (
+                <div className="space-y-2">
+                  <label className="text-caption-1-medium text-text-primary block">
+                    Select new workspace owner:
+                  </label>
+                  <div className="relative">
+                    <select
+                      value={selectedNewOwnerId}
+                      onChange={(e) => setSelectedNewOwnerId(e.target.value)}
+                      className="w-full h-10 pl-3 pr-8 rounded-xl bg-background-secondary-default border border-border-button-default text-body-2-regular text-text-primary focus:outline-none focus:border-border-focus-ring appearance-none cursor-pointer"
+                    >
+                      <option value="" disabled className="bg-background-full text-text-tertiary">
+                        -- Choose a team member --
+                      </option>
+                      {eligibleNewOwners.map((m) => (
+                        <option
+                          key={m.id}
+                          value={m.id}
+                          className="bg-background-full text-text-primary"
                         >
-                          <option value="" disabled className="bg-white dark:bg-[#1a1b1e] text-zinc-400">
-                            -- Choose a team member --
-                          </option>
-                          {eligibleNewOwners.map((m) => (
-                            <option
-                              key={m.id}
-                              value={m.id}
-                              className="bg-white dark:bg-[#1a1b1e] text-zinc-900 dark:text-white"
-                            >
-                              {m.name || m.email} ({m.role || "Member"})
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          size={14}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400"
-                        />
-                      </div>
-                      <p className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
-                        The selected member will be granted full Owner & Administrator privileges over this workspace.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[12.5px] text-amber-700 dark:text-amber-400 leading-relaxed">
-                      There are currently no other members in this workspace to transfer ownership to. To leave, invite a colleague from the Members directory first, or permanently delete the workspace from the Danger Zone.
-                    </div>
-                  )}
+                          {m.name || m.email} ({m.role || "Member"})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      size={14}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-text-tertiary"
+                    />
+                  </div>
+                  <p className="text-caption-1-regular text-text-tertiary">
+                    The selected member will be granted full Owner & Administrator privileges over this workspace.
+                  </p>
                 </div>
               ) : (
-                <p className="text-[13px] text-zinc-600 dark:text-[#a1a1aa] leading-relaxed">
-                  {leaveModalContent.message}
-                </p>
+                <div className="p-3.5 rounded-xl bg-status-yellow-background border border-separator-border text-caption-1-regular text-status-yellow-text leading-relaxed">
+                  There are currently no other members in this workspace to transfer ownership to. To leave, invite a colleague from the Members directory first, or permanently delete the workspace from the Danger Zone.
+                </div>
               )}
-
-              {/* Action Buttons */}
-              <div className="flex justify-end gap-2.5 pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
-                {isPersonalWorkspace ? (
-                  <Button
-                    variant="primary"
-                    onClick={() => setIsLeaveWorkspaceModalOpen(false)}
-                    className="text-[13px] h-9"
-                  >
-                    Understood
-                  </Button>
-                ) : userRole === "owner" ? (
-                  eligibleNewOwners.length > 0 ? (
-                    <>
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          setIsLeaveWorkspaceModalOpen(false);
-                          setSelectedNewOwnerId("");
-                        }}
-                        className="text-[13px] h-9"
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        variant="primary"
-                        disabled={!selectedNewOwnerId || isLeavingWorkspace}
-                        onClick={handleTransferAndLeaveWorkspace}
-                        className={`text-[13px] h-9 transition-all ${
-                          !selectedNewOwnerId
-                            ? "opacity-50 cursor-not-allowed bg-zinc-200 dark:bg-zinc-800 text-zinc-400"
-                            : "bg-[#ef4444] text-white hover:bg-[#dc2626] border-none shadow-sm font-medium"
-                        }`}
-                      >
-                        {isLeavingWorkspace
-                          ? "Transferring & Leaving..."
-                          : selectedNewOwnerId
-                          ? "Transfer Ownership & Leave"
-                          : "Select Member to Transfer"}
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button
-                        variant="secondary"
-                        onClick={() => setIsLeaveWorkspaceModalOpen(false)}
-                        className="text-[13px] h-9"
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          setIsLeaveWorkspaceModalOpen(false);
-                          navigate("/team");
-                        }}
-                        className="text-[13px] h-9"
-                      >
-                        Invite Members
-                      </Button>
-                      <Button
-                        variant="primary"
-                        onClick={() => {
-                          setIsLeaveWorkspaceModalOpen(false);
-                          handleSelectTab("danger");
-                        }}
-                        className="text-[13px] h-9 bg-rose-600 hover:bg-rose-700 text-white border-none font-medium"
-                      >
-                        Delete Workspace
-                      </Button>
-                    </>
-                  )
-                ) : (
-                  <>
-                    <Button
-                      variant="secondary"
-                      onClick={() => setIsLeaveWorkspaceModalOpen(false)}
-                      className="text-[13px] h-9"
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      variant="primary"
-                      disabled={isLeavingWorkspace}
-                      onClick={handleConfirmLeaveWorkspace}
-                      className="text-[13px] h-9 bg-[#ef4444] text-white hover:bg-[#dc2626] border-none shadow-sm font-medium"
-                    >
-                      {isLeavingWorkspace ? "Leaving..." : "Confirm & Leave Workspace"}
-                    </Button>
-                  </>
-                )}
-              </div>
             </div>
-          </div>
-        </div>
-      )}
+          ) : (
+            <p className="text-body-2-regular text-text-secondary leading-relaxed">
+              {leaveModalContent.message}
+            </p>
+          )}
+        </ModalBody>
+        <ModalFooter>
+          {isPersonalWorkspace ? (
+            <Button
+              variant="primary"
+              size="medium"
+              onClick={() => setIsLeaveWorkspaceModalOpen(false)}
+            >
+              Understood
+            </Button>
+          ) : userRole === "owner" ? (
+            eligibleNewOwners.length > 0 ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="medium"
+                  onClick={() => {
+                    setIsLeaveWorkspaceModalOpen(false);
+                    setSelectedNewOwnerId("");
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  size="medium"
+                  disabled={!selectedNewOwnerId || isLeavingWorkspace}
+                  onClick={handleTransferAndLeaveWorkspace}
+                >
+                  {isLeavingWorkspace
+                    ? "Transferring & Leaving..."
+                    : selectedNewOwnerId
+                    ? "Transfer Ownership & Leave"
+                    : "Select Member to Transfer"}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="secondary"
+                  size="medium"
+                  onClick={() => setIsLeaveWorkspaceModalOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="medium"
+                  onClick={() => {
+                    setIsLeaveWorkspaceModalOpen(false);
+                    navigate("/team");
+                  }}
+                >
+                  Invite Members
+                </Button>
+                <Button
+                  variant="danger"
+                  size="medium"
+                  onClick={() => {
+                    setIsLeaveWorkspaceModalOpen(false);
+                    handleSelectTab("danger");
+                  }}
+                >
+                  Delete Workspace
+                </Button>
+              </>
+            )
+          ) : (
+            <>
+              <Button
+                variant="secondary"
+                size="medium"
+                onClick={() => setIsLeaveWorkspaceModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                size="medium"
+                disabled={isLeavingWorkspace}
+                onClick={handleConfirmLeaveWorkspace}
+              >
+                {isLeavingWorkspace ? "Leaving..." : "Confirm & Leave Workspace"}
+              </Button>
+            </>
+          )}
+        </ModalFooter>
+      </Modal>
       {/* Disconnect Account Confirm Modal */}
       <ConfirmModal
         isOpen={isDisconnectModalOpen}
@@ -4239,6 +2460,12 @@ export default function Settings() {
         confirmText={isDisconnecting ? "Disconnecting..." : "Disconnect Account"}
         cancelText="Cancel"
         isDanger={true}
+      />
+
+      <WorkspaceGlobalShortcuts
+        onToggleSidebar={() => setIsSidebarCollapsed((prev) => !prev)}
+        onToggleAgent={() => setIsAIAssistantOpen((prev) => !prev)}
+        dataScopeKey={organization?.id ? `${organization.id}_${user?.id || "guest"}` : user?.id || "personal"}
       />
     </div>
   );

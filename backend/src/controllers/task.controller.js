@@ -3,6 +3,11 @@ const { handleError } = require("../utils/errorHandler");
 
 const { getIO, safeGetIO } = require("../socket");
 const { taskSchema, taskUpdateSchema } = require("../validators");
+const {
+  isGuestRequest,
+  getGuestTaskPredicate,
+  canAccessTaskForRequest,
+} = require("../utils/permissions");
 
 function emitWorkspaceEvent(workspaceId, event, payload) {
   try {
@@ -12,6 +17,48 @@ function emitWorkspaceEvent(workspaceId, event, payload) {
     }
   } catch (err) {
     // Non-fatal socket broadcast error
+  }
+}
+
+async function createAndEmitTaskNotification({
+  workspaceId,
+  recipientDbUserId,
+  actorClerkId,
+  type,
+  title,
+  message,
+  taskId,
+}) {
+  if (!recipientDbUserId) return;
+  try {
+    const userRes = await db.query(
+      "SELECT clerk_user_id FROM users WHERE id = $1",
+      [recipientDbUserId],
+    );
+    const clerkUserId = userRes.rows[0]?.clerk_user_id;
+    if (!clerkUserId) return;
+
+    const notifRes = await db.query(
+      `INSERT INTO notifications
+       (workspace_id, user_id, actor_id, type, title, message, entity_type, entity_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING *`,
+      [
+        workspaceId,
+        clerkUserId,
+        actorClerkId,
+        type,
+        title,
+        message,
+        "task",
+        taskId,
+      ],
+    );
+    if (notifRes.rows[0]) {
+      emitWorkspaceEvent(workspaceId, "NOTIFICATION_CREATED", notifRes.rows[0]);
+    }
+  } catch (notifErr) {
+    console.error("Error creating notification:", notifErr);
   }
 }
 
@@ -38,13 +85,19 @@ async function updateParentProgress(parentId) {
 exports.getAllTasks = async (req, res) => {
   try {
     const limit = Math.min(
-      Math.max(parseInt(req.query.limit, 10) || 200, 1),
+      Math.max(parseInt(req.query.limit, 10) || 1000, 1),
       1000,
     );
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
 
-    const queryParams = [req.workspace.id];
-    let whereClause = `WHERE p.workspace_id = $1`;
+    const isGuest = isGuestRequest(req);
+    const queryParams = isGuest
+      ? [req.workspace.id, req.user.id]
+      : [req.workspace.id];
+    const guestTaskFilter = isGuest
+      ? ` AND ${getGuestTaskPredicate("t", "p", "$2")}`
+      : "";
+    let whereClause = `WHERE p.workspace_id = $1${guestTaskFilter}`;
 
     if (req.query.project_id) {
       const isNumeric = /^\d+$/.test(req.query.project_id);
@@ -75,7 +128,7 @@ exports.getAllTasks = async (req, res) => {
           COUNT(*) FILTER (WHERE t.status = 'Done')::int as completed_subtask_count
         FROM tasks t
         JOIN projects p ON t.project_id = p.id
-        WHERE p.workspace_id = $1 AND t.parent_task_id IS NOT NULL
+        WHERE p.workspace_id = $1 AND t.parent_task_id IS NOT NULL${guestTaskFilter}
         GROUP BY t.parent_task_id
       ),
       blocked_stats AS (
@@ -178,32 +231,15 @@ exports.createTask = async (req, res) => {
 
     // Notification Logic
     if (assignee_id && assignee_id !== req.user.id) {
-      try {
-        const assigneeRes = await db.query(
-          "SELECT clerk_user_id FROM users WHERE id = $1",
-          [assignee_id],
-        );
-        if (assigneeRes.rows.length > 0) {
-          const clerkUserId = assigneeRes.rows[0].clerk_user_id;
-          await db.query(
-            `INSERT INTO notifications 
-             (workspace_id, user_id, actor_id, type, title, message, entity_type, entity_id) 
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-            [
-              req.workspace.id,
-              clerkUserId,
-              req.auth?.userId || req.user?.clerk_user_id,
-              "task_assigned",
-              "New Issue Assigned",
-              `${req.user.name} assigned issue "${title}" to you.`,
-              "task",
-              newTask.id,
-            ],
-          );
-        }
-      } catch (notifErr) {
-        console.error("Error creating notification:", notifErr);
-      }
+      await createAndEmitTaskNotification({
+        workspaceId: req.workspace.id,
+        recipientDbUserId: assignee_id,
+        actorClerkId: req.auth?.userId || req.user?.clerk_user_id,
+        type: "task_assigned",
+        title: "New Issue Assigned",
+        message: `${req.user.name} assigned issue "${title}" to you.`,
+        taskId: newTask.id,
+      });
     }
 
     // Enrich with assignee, reporter, and project info
@@ -329,36 +365,18 @@ exports.updateTask = async (req, res) => {
     if (
       assignee_id !== undefined &&
       assignee_id !== existingAssigneeId &&
-      assignee_id !== req.user.id
+      assignee_id !== req.user.id &&
+      assignee_id !== null
     ) {
-      if (assignee_id !== null) {
-        try {
-          const assigneeRes = await db.query(
-            "SELECT clerk_user_id FROM users WHERE id = $1",
-            [assignee_id],
-          );
-          if (assigneeRes.rows.length > 0) {
-            const clerkUserId = assigneeRes.rows[0].clerk_user_id;
-            await db.query(
-              `INSERT INTO notifications 
-               (workspace_id, user_id, actor_id, type, title, message, entity_type, entity_id) 
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-              [
-                req.workspace.id,
-                clerkUserId,
-                req.auth?.userId || req.user?.clerk_user_id,
-                "task_assigned",
-                "Issue Reassigned",
-                `${req.user.name} assigned issue "${updatedTask.title}" to you.`,
-                "task",
-                updatedTask.id,
-              ],
-            );
-          }
-        } catch (notifErr) {
-          console.error("Error creating notification:", notifErr);
-        }
-      }
+      await createAndEmitTaskNotification({
+        workspaceId: req.workspace.id,
+        recipientDbUserId: assignee_id,
+        actorClerkId: req.auth?.userId || req.user?.clerk_user_id,
+        type: "task_assigned",
+        title: "Issue Reassigned",
+        message: `${req.user.name} assigned issue "${updatedTask.title}" to you.`,
+        taskId: updatedTask.id,
+      });
     }
 
     // Notification Logic (Status change to Done)
@@ -368,32 +386,15 @@ exports.updateTask = async (req, res) => {
       updatedTask.reporter_id &&
       updatedTask.reporter_id !== req.user.id
     ) {
-      try {
-        const reporterRes = await db.query(
-          "SELECT clerk_user_id FROM users WHERE id = $1",
-          [updatedTask.reporter_id],
-        );
-        if (reporterRes.rows.length > 0) {
-          const clerkUserId = reporterRes.rows[0].clerk_user_id;
-          await db.query(
-            `INSERT INTO notifications 
-             (workspace_id, user_id, actor_id, type, title, message, entity_type, entity_id) 
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-            [
-              req.workspace.id,
-              clerkUserId,
-              req.auth?.userId || req.user?.clerk_user_id,
-              "task_completed",
-              "Issue Completed",
-              `${req.user.name} completed the issue "${updatedTask.title}" that you reported.`,
-              "task",
-              updatedTask.id,
-            ],
-          );
-        }
-      } catch (notifErr) {
-        console.error("Error creating notification for completion:", notifErr);
-      }
+      await createAndEmitTaskNotification({
+        workspaceId: req.workspace.id,
+        recipientDbUserId: updatedTask.reporter_id,
+        actorClerkId: req.auth?.userId || req.user?.clerk_user_id,
+        type: "task_completed",
+        title: "Issue Completed",
+        message: `${req.user.name} completed the issue "${updatedTask.title}" that you reported.`,
+        taskId: updatedTask.id,
+      });
     }
 
     // Enrich with assignee, reporter, and project info
@@ -462,6 +463,13 @@ exports.getTaskById = async (req, res) => {
         .status(404)
         .json({ error: "Task not found in active workspace" });
 
+    const access = await canAccessTaskForRequest(req, numericId);
+    if (!access.allowed) {
+      return res.status(403).json({
+        error: "Forbidden: Guests can only view assigned, reported, or shared-project tasks",
+      });
+    }
+
     const task = rows[0];
 
     // Fetch subtasks
@@ -529,6 +537,16 @@ exports.getTaskById = async (req, res) => {
 exports.getSubtasks = async (req, res) => {
   const { id } = req.params;
   try {
+    const access = await canAccessTaskForRequest(req, id);
+    if (!access.exists) {
+      return res.status(404).json({ error: "Task not found in active workspace" });
+    }
+    if (!access.allowed) {
+      return res.status(403).json({
+        error: "Forbidden: Guests can only view assigned, reported, or shared-project tasks",
+      });
+    }
+
     const { rows } = await db.query(
       `SELECT t.*, u.name as assignee_name, u.avatar_url as assignee_avatar_url, u.username as assignee_username,
               p.identifier as project_identifier
@@ -598,6 +616,16 @@ exports.createSubtask = async (req, res) => {
 exports.getTaskDependencies = async (req, res) => {
   const { id } = req.params;
   try {
+    const access = await canAccessTaskForRequest(req, id);
+    if (!access.exists) {
+      return res.status(404).json({ error: "Task not found in active workspace" });
+    }
+    if (!access.allowed) {
+      return res.status(403).json({
+        error: "Forbidden: Guests can only view assigned, reported, or shared-project tasks",
+      });
+    }
+
     const checkRes = await db.query(
       `SELECT t.id FROM tasks t JOIN projects p ON t.project_id = p.id WHERE t.id = $1 AND p.workspace_id = $2`,
       [id, req.workspace.id],

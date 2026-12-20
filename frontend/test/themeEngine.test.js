@@ -9,6 +9,9 @@ import {
   isColorDark,
   getAccessibleTextColor,
   generateThemePalette,
+  ACCENT_SHADES,
+  generateAccentRamp,
+  getOnAccentColor,
 } from "../src/lib/themeEngine.js";
 
 describe("KRIRI Theme Engine Unit Tests", () => {
@@ -138,6 +141,65 @@ describe("KRIRI Theme Engine Unit Tests", () => {
         sContrast >= 4.5,
         `[${test.name}] Sidebar text ${sFg} on sidebar ${sBg} failed WCAG AA: ${sContrast.toFixed(2)}:1`
       );
+    }
+  });
+
+  it("generates BoardUI 11-stop accent ramps and custom sidebar accent tokens", () => {
+    const emeraldRamp = generateAccentRamp("#10b981");
+    assert.strictEqual(emeraldRamp[500], "#10b981");
+    for (const shade of ACCENT_SHADES) {
+      assert.ok(emeraldRamp[shade], `Missing shade ${shade}`);
+    }
+
+    const zincRamp = generateAccentRamp("#71717a");
+    assert.strictEqual(zincRamp[500], "#71717a");
+    assert.ok(zincRamp[400].includes("oklch("));
+
+    assert.strictEqual(getOnAccentColor("#5e6ad2"), "#ffffff");
+    assert.strictEqual(getOnAccentColor("#f59e0b"), "#09090b");
+
+    const customPalette = generateThemePalette({
+      themeMode: "custom",
+      bg: "#121316",
+      accent: "#10b981",
+      sidebarEnabled: true,
+      sidebarAccent: "#f43f5e",
+    });
+    assert.strictEqual(customPalette.hasCustomSidebarAccent, true);
+    assert.strictEqual(customPalette.tokens["--color-accent-500"], "#10b981");
+    assert.strictEqual(customPalette.tokens["--kriri-sidebar-accent-500"], "#f43f5e");
+  });
+
+  it("keeps accent tokens and contrast foreground consistent across Dark, Light, and Custom modes", () => {
+    const amberDark = generateThemePalette({ themeMode: "dark", accent: "#f59e0b" });
+    const amberLight = generateThemePalette({ themeMode: "light", accent: "#f59e0b" });
+    const amberCustom = generateThemePalette({
+      themeMode: "custom",
+      bg: "#191a22",
+      accent: "#f59e0b",
+    });
+
+    for (const p of [amberDark, amberLight, amberCustom]) {
+      assert.strictEqual(p.tokens["--kriri-accent"], "#f59e0b");
+      assert.strictEqual(p.tokens["--color-accent-500"], "#f59e0b");
+      assert.strictEqual(p.tokens["--primary"], "#f59e0b");
+      assert.strictEqual(p.tokens["--color-on-accent"], "#09090b");
+      assert.strictEqual(p.tokens["--primary-foreground"], "#09090b");
+    }
+
+    const indigoDark = generateThemePalette({ themeMode: "dark", accent: "#5e6ad2" });
+    const indigoLight = generateThemePalette({ themeMode: "light", accent: "#5e6ad2" });
+    const indigoCustom = generateThemePalette({
+      themeMode: "custom",
+      bg: "#191a22",
+      accent: "#5e6ad2",
+    });
+
+    for (const p of [indigoDark, indigoLight, indigoCustom]) {
+      assert.strictEqual(p.tokens["--kriri-accent"], "#5e6ad2");
+      assert.strictEqual(p.tokens["--color-accent-500"], "#5e6ad2");
+      assert.strictEqual(p.tokens["--color-on-accent"], "#ffffff");
+      assert.strictEqual(p.tokens["--primary-foreground"], "#ffffff");
     }
   });
 });

@@ -11,7 +11,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CopyButton } from "@/registry/components/copy-button/copy-button";
 import { Avatar } from "@/registry/components/avatar/avatar";
-import { Button } from "@/registry/components/button/button";
+import { Button } from "@/components/base/buttons/button";
 import { motionTokens } from "@/lib/motion-tokens";
 import styles from "./contact-section.module.css";
 
@@ -124,7 +124,7 @@ export function ChatAction() {
         <Button
           type="submit"
           variant="primary"
-          size="sm"
+          size="small"
           className="!rounded-full px-4"
           disabled={!message.trim()}
         >

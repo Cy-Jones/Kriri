@@ -10,9 +10,14 @@ router.use(verifyToken);
 
 router.get(
   "/task/:taskId",
-  requireMinimumRole("Viewer"),
+  requireMinimumRole("Guest"),
   commentController.getTaskComments,
 );
 router.post("/", requireMinimumRole("Member"), commentController.addComment);
+router.post(
+  "/task/:taskId",
+  requireMinimumRole("Member"),
+  commentController.addComment,
+);
 
 module.exports = router;

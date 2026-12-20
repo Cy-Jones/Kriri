@@ -805,14 +805,14 @@ var HL = (() => {
       // Riffle's live region: read, not seen
       `:where([data-hairline]>[data-hairline-live]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}`,
       // the drawing: plates are filled with the plate colour and painted back to front
-      `${SVG} :where(path,polygon,ellipse,line){fill:var(--hl-plate);stroke:var(--hl-mid);stroke-width:var(--hl-sw);vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round;transition:stroke 260ms ${EASE}}`,
+      `${SVG} :where(path,polygon,ellipse,line){fill:var(--hl-plate);stroke:var(--hl-mid);stroke-width:var(--hl-sw);vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round;transition:stroke var(--duration-fast, 250ms) ${EASE}}`,
       `${SVG} :where(.nf){fill:none}`,
       `${SVG} :where(.fo){stroke:none}`,
       `${SVG} :where(.sil){stroke:var(--hl-edge)}`,
       `${SVG} :where(.hi){stroke:var(--hl-hi)}`,
       `${SVG} :where(.lo){stroke:var(--hl-lo)}`,
       `${SVG} :where(.dash){stroke-dasharray:1 3}`,
-      `${SVG} :where(.dot){stroke:none;fill:var(--hl-hi);transition:fill 260ms ${EASE}}`,
+      `${SVG} :where(.dot){stroke:none;fill:var(--hl-hi);transition:fill var(--duration-fast, 250ms) ${EASE}}`,
       `${SVG} :where(.dot.m){fill:var(--hl-edge)}`,
       `${SVG} :where(.dot.off){fill:var(--hl-lo)}`,
       `${SVG} :where(.ghost path){fill:none;stroke:var(--hl-mid)}`,

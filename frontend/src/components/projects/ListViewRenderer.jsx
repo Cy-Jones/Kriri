@@ -52,10 +52,10 @@ import { api } from "../../lib/api";
 import { ProjectsEmptyIcon } from "../../components/EmptyStateIcons";
 import CreateProjectModal from "../../components/CreateProjectModal";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
-import { Button } from "@/registry/components/button/button";
 import * as DropdownPrimitive from "@radix-ui/react-dropdown-menu";
 import DropdownMenu from "@/registry/components/dropdown-menu/dropdown-menu";
 import { Progress } from "@/registry/components/progress/progress";
+import { HatchProgressTrack } from "@/components/ui/ChartPrimitives";
 import { Badge } from "@/registry/components/badge/badge";
 import PriorityPicker, {
   getPriorityIcon,
@@ -63,7 +63,11 @@ import PriorityPicker, {
 import LeadPicker from "../../components/LeadPicker";
 import DatePicker from "../../components/DatePicker";
 import ActionTooltip from "../../components/ActionTooltip";
-import StatusPicker, { getStatusIcon } from "../../components/StatusPicker";
+import StatusPicker, {
+  getStatusIcon,
+  PROJECT_STATUS_OPTIONS,
+  normalizeProjectStatus,
+} from "../../components/StatusPicker";
 import HealthPicker, { getHealthIcon } from "../../components/HealthPicker";
 import ProgressPicker from "../../components/ProgressPicker";
 import LabelPicker from "../../components/LabelPicker";
@@ -488,17 +492,13 @@ const ProjectListRow = memo(function ProjectListRow({
                 }
               }}
             >
-              <div className="flex-1 w-12 bg-black/[0.06] dark:bg-white/[0.06] rounded-full h-1.5 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    (project.progress || 0) === 100
-                      ? "bg-[#5e6ad2]"
-                      : "bg-emerald-500"
-                  }`}
-                  style={{ width: `${project.progress || 0}%` }}
-                />
-              </div>
-              <span className="text-[11px] font-mono text-text-muted w-7 text-right">
+              <HatchProgressTrack
+                pct={project.progress || 0}
+                tone={(project.progress || 0) === 100 ? "accent" : "emerald"}
+                heightClass="h-1.5"
+                className="w-12 shrink-0"
+              />
+              <span className="text-[11px] font-mono tabular-nums text-text-muted w-7 text-right">
                 {project.progress || 0}%
               </span>
             </div>
@@ -524,7 +524,7 @@ const ProjectListRow = memo(function ProjectListRow({
       {properties.status && (
         <div className="relative">
           <ActionTooltip
-            label={project.status || "Planned"}
+            label={normalizeProjectStatus(project.status)}
             shortcut="P then S"
           >
             <div
@@ -547,14 +547,15 @@ const ProjectListRow = memo(function ProjectListRow({
                 }
               }}
             >
-              {getStatusIcon(project.status || "Planned")}
-              <span>{project.status || "Planned"}</span>
+              {getStatusIcon(normalizeProjectStatus(project.status))}
+              <span>{normalizeProjectStatus(project.status)}</span>
             </div>
           </ActionTooltip>
           {activePicker.type === "status" &&
             activePicker.projectId === project.id && (
               <StatusPicker
-                value={project.status || "Planned"}
+                value={normalizeProjectStatus(project.status)}
+                options={PROJECT_STATUS_OPTIONS}
                 onChange={(val) =>
                   onUpdateProject(project.id, { status: val })
                 }
@@ -830,6 +831,33 @@ export default memo(function ListViewRenderer({
   listScrollRef,
   onScroll,
 }) {
+  const [renderLimit, setRenderLimit] = useState(28);
+
+  useEffect(() => {
+    if (projects.length <= renderLimit) return;
+    const timer = setTimeout(() => {
+      startTransition(() => {
+        setRenderLimit((prev) => Math.min(prev + 32, projects.length));
+      });
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [projects.length, renderLimit]);
+
+  const handleContainerScroll = useCallback(
+    (e) => {
+      onScroll?.(e);
+      if (renderLimit < projects.length) {
+        const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
+        if (scrollTop + clientHeight >= scrollHeight - 500) {
+          startTransition(() => {
+            setRenderLimit((prev) => Math.min(prev + 32, projects.length));
+          });
+        }
+      }
+    },
+    [onScroll, renderLimit, projects.length],
+  );
+
   const grouped = useMemo(
     () => groupProjects(projects, config.grouping),
     [projects, config.grouping, groupProjects],
@@ -886,12 +914,12 @@ export default memo(function ListViewRenderer({
   return (
     <div
       ref={listScrollRef}
-      onScroll={onScroll}
+      onScroll={handleContainerScroll}
       className="w-full flex flex-col h-full overflow-auto"
     >
       <div className="min-w-max flex flex-col min-h-full">
         <div
-          className="grid gap-8 items-center px-6 py-2.5 text-[12px] font-medium text-text-muted sticky top-0 z-20 bg-background select-none mx-2"
+          className="grid gap-8 items-center px-6 py-2 text-[12px] font-medium text-zinc-500 dark:text-[#8a8f98] sticky top-0 z-20 bg-[var(--card-bg,var(--background))] select-none mx-2 mt-1"
           style={{ gridTemplateColumns: gridCols }}
         >
           <div>Name</div>
@@ -910,55 +938,65 @@ export default memo(function ListViewRenderer({
         </div>
 
         <div className="flex flex-col flex-1 pb-72">
-          {Object.entries(grouped).map(([groupTitle, groupItems]) => {
-            const sortedItems = sortProjects(
-              groupItems,
-              config.ordering,
-              config.orderDirection,
-            );
-            const isCollapsed = collapsedGroups[`list_${groupTitle}`];
+          {(() => {
+            let remainingBudget = renderLimit;
+            return Object.entries(grouped).map(([groupTitle, groupItems]) => {
+              if (remainingBudget <= 0) return null;
+              const sortedItems = sortProjects(
+                groupItems,
+                config.ordering,
+                config.orderDirection,
+              );
+              const isCollapsed = collapsedGroups[`list_${groupTitle}`];
+              const visibleItems = isCollapsed
+                ? []
+                : sortedItems.slice(0, remainingBudget);
+              if (!isCollapsed) {
+                remainingBudget -= visibleItems.length;
+              }
 
-            return (
-              <div key={groupTitle} className="flex flex-col">
-                {config.grouping !== "none" && (
-                  <div
-                    onClick={() => toggleGroupCollapse(`list_${groupTitle}`)}
-                    className="flex items-center gap-2 px-6 py-2 bg-surface-elevated hover:bg-black/[0.02] dark:hover:bg-white/[0.02] cursor-pointer text-[13px] font-medium text-zinc-900 dark:text-[#e8e8e8] transition-colors"
-                  >
-                    {isCollapsed ? (
-                      <ChevronRight size={14} className="text-text-muted" />
-                    ) : (
-                      <ChevronDown size={14} className="text-text-muted" />
-                    )}
-                    <span>{groupTitle}</span>
-                    <span className="text-text-muted text-[12px] ml-1">
-                      {groupItems.length}
-                    </span>
-                  </div>
-                )}
+              return (
+                <div key={groupTitle} className="flex flex-col">
+                  {config.grouping !== "none" && (
+                    <div
+                      onClick={() => toggleGroupCollapse(`list_${groupTitle}`)}
+                      className="flex items-center gap-2 px-6 py-2 bg-surface-elevated hover:bg-black/[0.02] dark:hover:bg-white/[0.02] cursor-pointer text-[13px] font-medium text-zinc-900 dark:text-[#e8e8e8] transition-colors"
+                    >
+                      {isCollapsed ? (
+                        <ChevronRight size={14} className="text-text-muted" />
+                      ) : (
+                        <ChevronDown size={14} className="text-text-muted" />
+                      )}
+                      <span>{groupTitle}</span>
+                      <span className="text-text-muted text-[12px] ml-1">
+                        {groupItems.length}
+                      </span>
+                    </div>
+                  )}
 
-                {!isCollapsed &&
-                  sortedItems.map((project) => (
-                    <ProjectListRow
-                      key={project.id}
-                      project={project}
-                      config={config}
-                      properties={properties}
-                      gridCols={gridCols}
-                      activePicker={activePicker}
-                      canManageProjects={canManageProjects}
-                      onUpdateProject={onUpdateProject}
-                      onDeleteProject={onDeleteProject}
-                      setActivePicker={setActivePicker}
-                      onProjectClick={handleProjectClick}
-                      onDragStart={handleDragStart}
-                      onDropOnRow={handleDropOnRow}
-                      availableMembers={availableMembers}
-                    />
-                  ))}
-              </div>
-            );
-          })}
+                  {!isCollapsed &&
+                    visibleItems.map((project) => (
+                      <ProjectListRow
+                        key={project.id}
+                        project={project}
+                        config={config}
+                        properties={properties}
+                        gridCols={gridCols}
+                        activePicker={activePicker}
+                        canManageProjects={canManageProjects}
+                        onUpdateProject={onUpdateProject}
+                        onDeleteProject={onDeleteProject}
+                        setActivePicker={setActivePicker}
+                        onProjectClick={handleProjectClick}
+                        onDragStart={handleDragStart}
+                        onDropOnRow={handleDropOnRow}
+                        availableMembers={availableMembers}
+                      />
+                    ))}
+                </div>
+              );
+            });
+          })()}
         </div>
       </div>
     </div>

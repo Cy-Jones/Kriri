@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, startTransition, memo } from "react";
+import { AnimatePresence } from "motion/react";
 import { useOutletContext, useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import {
   Plus,
@@ -25,7 +26,6 @@ import {
   Signal,
   CircleDashed,
   RotateCcw,
-  Sparkles,
   GitFork,
   Type,
   Link2,
@@ -42,7 +42,23 @@ import ActionTooltip from "../components/ActionTooltip";
 import { playUiSound } from "../lib/sound";
 import { getAvatarColor, getInitial } from "../lib/avatarUtils";
 import { api } from "../lib/api";
+import { toast } from "../lib/toast";
+import { HatchProgressTrack } from "../components/ui/ChartPrimitives";
+import { Button } from "@/components/base/buttons/button";
 import TaskDetailsModal from "../components/TaskDetailsModal";
+import RoleAccessNotice from "../components/RoleAccessNotice";
+import { useWorkspaceRole } from "../hooks/useWorkspaceRole";
+import {
+  AiFilterMenuButton,
+  AdvancedFilterMenuItem,
+  AiFilterPopover,
+} from "../components/FilterSmartControls";
+import {
+  FILTER_PRESETS,
+  matchesAdvancedQuery,
+  parseAiFilterQuery,
+} from "../lib/filterQueries";
+import { isInsideTokenMenu } from "../lib/tokenInputs";
 import CreateTaskModal from "../components/CreateTaskModal";
 import { TasksListSkeleton, TasksBoardSkeleton } from "../components/skeletons/PageSkeletons";
 import { useDeferredSkeleton } from "../hooks/useDeferredSkeleton";
@@ -50,6 +66,7 @@ import Kanban from "./Kanban";
 import { useUser, useOrganization } from "@clerk/react";
 import { useSocket } from "../contexts/useSocket";
 import { useListShortcuts } from "../hooks/useListShortcuts";
+import { isBlockingOverlayOpen, isInputFocused } from "../hooks/useGlobalShortcuts";
 import { useTheme } from "../contexts/ThemeContext";
 import { formatKririDate, formatMemberDisplayName } from "../lib/userPreferences";
 import { Format as Checklist } from "@lucasmarkes/hairline/react";
@@ -94,6 +111,19 @@ const calculateTimeInStatus = (task) => {
   return `${months}mo`;
 };
 
+let cachedTodayStartMs = 0;
+let cachedNextMidnightMs = 0;
+const getTodayStartMs = () => {
+  const now = Date.now();
+  if (now >= cachedNextMidnightMs) {
+    const d = new Date(now);
+    d.setHours(0, 0, 0, 0);
+    cachedTodayStartMs = d.getTime();
+    cachedNextMidnightMs = cachedTodayStartMs + 86400000;
+  }
+  return cachedTodayStartMs;
+};
+
 const areTaskRowPropsEqual = (prevProps, nextProps) => {
   if (prevProps.task !== nextProps.task) {
     const p = prevProps.task;
@@ -122,9 +152,8 @@ const areTaskRowPropsEqual = (prevProps, nextProps) => {
   if (prevProps.isSelected !== nextProps.isSelected) return false;
   if (prevProps.isChecked !== nextProps.isChecked) return false;
   if (prevProps.visibleProperties !== nextProps.visibleProperties) return false;
-  if (prevProps.hoveredTooltipType !== nextProps.hoveredTooltipType) return false;
-  if (prevProps.hoveredAssigneeTaskId !== nextProps.hoveredAssigneeTaskId) return false;
   if (prevProps.activePickerType !== nextProps.activePickerType) return false;
+  if (prevProps.canManageIssues !== nextProps.canManageIssues) return false;
   if (prevProps.availableMembers !== nextProps.availableMembers) return false;
   if (prevProps.organization !== nextProps.organization) return false;
   if (prevProps.onMouseEnter !== nextProps.onMouseEnter) return false;
@@ -132,9 +161,7 @@ const areTaskRowPropsEqual = (prevProps, nextProps) => {
   if (prevProps.onClick !== nextProps.onClick) return false;
   if (prevProps.onTaskClick !== nextProps.onTaskClick) return false;
   if (prevProps.onToggleSelection !== nextProps.onToggleSelection) return false;
-  if (prevProps.onSetHoveredTooltip !== nextProps.onSetHoveredTooltip) return false;
   if (prevProps.onTogglePicker !== nextProps.onTogglePicker) return false;
-  if (prevProps.onSetHoveredAssignee !== nextProps.onSetHoveredAssignee) return false;
   if (prevProps.onUpdateProperty !== nextProps.onUpdateProperty) return false;
   if (prevProps.onUpdateAssignee !== nextProps.onUpdateAssignee) return false;
   if (prevProps.getAssigneeUsername !== nextProps.getAssigneeUsername) return false;
@@ -149,8 +176,6 @@ const TaskRow = memo(function TaskRow({
   isSelected,
   isChecked,
   visibleProperties,
-  hoveredTooltipType,
-  hoveredAssigneeTaskId,
   activePickerType,
   availableMembers,
   organization,
@@ -159,19 +184,18 @@ const TaskRow = memo(function TaskRow({
   onClick,
   onTaskClick,
   onToggleSelection,
-  onSetHoveredTooltip,
   onTogglePicker,
-  onSetHoveredAssignee,
   onUpdateProperty,
   onUpdateAssignee,
   getAssigneeUsername,
   navigate,
+  canManageIssues = true,
 }) {
   const isDone = task.status === "Done";
   const isOverdue =
     task.due_date &&
     !isDone &&
-    new Date(task.due_date).getTime() < new Date().setHours(0, 0, 0, 0);
+    new Date(task.due_date).getTime() < getTodayStartMs();
 
   return (
     <div
@@ -193,39 +217,59 @@ const TaskRow = memo(function TaskRow({
       style={{ contentVisibility: activePickerType ? "visible" : "auto", containIntrinsicSize: "0 40px" }}
     >
       {/* 1. Selection Checkbox */}
-      <ActionTooltip label={isChecked ? "Deselect issue" : "Select issue"} shortcut="X">
-        <div
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleSelection(task.id);
-          }}
-          className={`w-5 shrink-0 mr-3 flex items-center justify-start text-zinc-400 cursor-pointer transition-opacity ${
-            isChecked ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-          }`}
-        >
+      {canManageIssues ? (
+        <ActionTooltip label={isChecked ? "Deselect issue" : "Select issue"} shortcut="X">
           <div
-            className={`w-3.5 h-3.5 rounded border transition-colors flex items-center justify-center hover:bg-black/[0.04] dark:hover:bg-white/[0.06] ${
-              isChecked
-                ? "bg-accent border-accent text-white"
-                : "border-zinc-400/60 dark:border-zinc-600 hover:border-zinc-300"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSelection(task.id);
+            }}
+            className={`w-5 shrink-0 mr-3 flex items-center justify-start text-zinc-400 cursor-pointer transition-opacity ${
+              isChecked ? "opacity-100" : "opacity-0 group-hover:opacity-100"
             }`}
           >
-            {isChecked && <Check size={10} strokeWidth={3} />}
+            <div
+              className={`w-3.5 h-3.5 rounded border transition-colors flex items-center justify-center hover:bg-black/[0.04] dark:hover:bg-white/[0.06] ${
+                isChecked
+                  ? "bg-accent border-accent text-white"
+                  : "border-zinc-400/60 dark:border-zinc-600 hover:border-zinc-300"
+              }`}
+            >
+              {isChecked && <Check size={10} strokeWidth={3} />}
+            </div>
           </div>
-        </div>
-      </ActionTooltip>
+        </ActionTooltip>
+      ) : (
+        <div className="w-5 shrink-0 mr-3" />
+      )}
 
       {/* 2. Priority Column */}
       {visibleProperties.priority && (
         <div className="kriri-row-picker relative w-[85px] shrink-0 mr-3 flex items-center">
-          <ActionTooltip label={`Priority: ${task.priority || "No priority"}`} shortcut="P">
+          <ActionTooltip
+            label={
+              canManageIssues
+                ? `Priority: ${task.priority || "No priority"}`
+                : `Priority: ${task.priority || "No priority"} (Read-only)`
+            }
+            shortcut={canManageIssues ? "P" : undefined}
+          >
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onTogglePicker(task.id, "priority");
-              }}
-              className="flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-full hover:bg-black/[0.04] dark:hover:bg-white/[0.04] text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer text-[12px] font-medium max-w-full"
+              disabled={!canManageIssues}
+              onClick={
+                canManageIssues
+                  ? (e) => {
+                      e.stopPropagation();
+                      onTogglePicker(task.id, "priority");
+                    }
+                  : undefined
+              }
+              className={`flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-full text-zinc-600 dark:text-[#8a8f98] transition-colors text-[12px] font-medium max-w-full ${
+                canManageIssues
+                  ? "hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                  : "cursor-default"
+              }`}
             >
               {getPriorityIcon(task.priority || "No priority")}
               <span className="capitalize truncate">{task.priority || "None"}</span>
@@ -233,7 +277,7 @@ const TaskRow = memo(function TaskRow({
           </ActionTooltip>
 
           {/* Inline Priority Picker */}
-          {activePickerType === "priority" && (
+          {canManageIssues && activePickerType === "priority" && (
             <div className="absolute top-[calc(100%+4px)] left-0 z-50" onClick={(e) => e.stopPropagation()}>
               <PriorityPicker
                 value={task.priority || "No priority"}
@@ -274,14 +318,30 @@ const TaskRow = memo(function TaskRow({
       {/* 4. Status Column */}
       {visibleProperties.status && (
         <div className="kriri-row-picker relative w-[85px] shrink-0 mr-3 flex items-center">
-          <ActionTooltip label={`Status: ${task.status || "Todo"}`} shortcut="S">
+          <ActionTooltip
+            label={
+              canManageIssues
+                ? `Status: ${task.status || "Todo"}`
+                : `Status: ${task.status || "Todo"} (Read-only)`
+            }
+            shortcut={canManageIssues ? "S" : undefined}
+          >
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onTogglePicker(task.id, "status");
-              }}
-              className="flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-full hover:bg-black/[0.04] dark:hover:bg-white/[0.04] text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer text-[12px] font-medium max-w-full"
+              disabled={!canManageIssues}
+              onClick={
+                canManageIssues
+                  ? (e) => {
+                      e.stopPropagation();
+                      onTogglePicker(task.id, "status");
+                    }
+                  : undefined
+              }
+              className={`flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-full text-zinc-600 dark:text-[#8a8f98] transition-colors text-[12px] font-medium max-w-full ${
+                canManageIssues
+                  ? "hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                  : "cursor-default"
+              }`}
             >
               {getStatusIcon(task.status)}
               <span className="truncate">{task.status || "Todo"}</span>
@@ -289,7 +349,7 @@ const TaskRow = memo(function TaskRow({
           </ActionTooltip>
 
           {/* Inline Status Picker */}
-          {activePickerType === "status" && (
+          {canManageIssues && activePickerType === "status" && (
             <div className="absolute top-[calc(100%+4px)] left-0 z-50" onClick={(e) => e.stopPropagation()}>
               <StatusPicker
                 value={task.status || "Todo"}
@@ -414,37 +474,46 @@ const TaskRow = memo(function TaskRow({
       {/* 9. Progress Meter with ProgressPicker */}
       {visibleProperties.progress && (
         <div className="kriri-row-picker relative w-[90px] shrink-0 mr-4 hidden sm:flex items-center">
-          <ActionTooltip label={`Progress: ${task.progress || 0}%`}>
+          <ActionTooltip label={canManageIssues ? `Progress: ${task.progress || 0}%` : `Progress: ${task.progress || 0}% (Read-only)`}>
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onTogglePicker(task.id, "progress");
-              }}
-              className="w-full flex items-center gap-2 px-2 py-1 -ml-2 rounded-full hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition-colors cursor-pointer text-left"
+              disabled={!canManageIssues}
+              onClick={
+                canManageIssues
+                  ? (e) => {
+                      e.stopPropagation();
+                      onTogglePicker(task.id, "progress");
+                    }
+                  : undefined
+              }
+              className={`w-full flex items-center gap-2 px-2 py-1 -ml-2 rounded-full transition-colors text-left ${
+                canManageIssues
+                  ? "hover:bg-black/[0.04] dark:hover:bg-white/[0.04] cursor-pointer"
+                  : "cursor-default"
+              }`}
             >
-              <div className="flex-1 h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.06] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    (task.progress || 0) === 100
-                      ? "bg-emerald-500"
-                      : (task.progress || 0) > 50
-                        ? "bg-blue-500"
-                        : (task.progress || 0) > 0
-                          ? "bg-amber-500"
-                          : "bg-zinc-400"
-                  }`}
-                  style={{ width: `${Math.min(100, Math.max(0, task.progress || 0))}%` }}
-                />
-              </div>
-              <span className="text-[11px] font-mono text-zinc-400 dark:text-[#8a8f98] w-7 text-right">
+              <HatchProgressTrack
+                pct={task.progress || 0}
+                tone={
+                  (task.progress || 0) === 100
+                    ? "emerald"
+                    : (task.progress || 0) > 50
+                      ? "accent"
+                      : (task.progress || 0) > 0
+                        ? "amber"
+                        : "neutral"
+                }
+                heightClass="h-1.5"
+                className="flex-1"
+              />
+              <span className="text-[11px] font-mono tabular-nums text-zinc-400 dark:text-[#8a8f98] w-7 text-right">
                 {task.progress || 0}%
               </span>
             </button>
           </ActionTooltip>
 
           {/* Inline Progress Picker */}
-          {activePickerType === "progress" && (
+          {canManageIssues && activePickerType === "progress" && (
             <div className="absolute top-[calc(100%+4px)] right-0 z-50" onClick={(e) => e.stopPropagation()}>
               <ProgressPicker
                 value={task.progress || 0}
@@ -463,14 +532,32 @@ const TaskRow = memo(function TaskRow({
       {/* 10. Assignee Column with Avatar AND Name */}
       {visibleProperties.assignee && (
         <div className="kriri-row-picker relative w-[130px] lg:w-[150px] shrink-0 mr-4 flex items-center">
-          <ActionTooltip label={task.assignee_name ? `Assigned to ${task.assignee_name}` : "Assign issue"} shortcut="A">
+          <ActionTooltip
+            label={
+              canManageIssues
+                ? task.assignee_name
+                  ? `Assigned to ${task.assignee_name}`
+                  : "Assign issue"
+                : `${task.assignee_name ? `Assigned to ${task.assignee_name}` : "Unassigned"} (Read-only)`
+            }
+            shortcut={canManageIssues ? "A" : undefined}
+          >
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onTogglePicker(task.id, "assignee");
-              }}
-              className="flex items-center gap-2 px-2 py-1 -ml-2 rounded-full hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition-colors cursor-pointer w-full text-left max-w-full"
+              disabled={!canManageIssues}
+              onClick={
+                canManageIssues
+                  ? (e) => {
+                      e.stopPropagation();
+                      onTogglePicker(task.id, "assignee");
+                    }
+                  : undefined
+              }
+              className={`flex items-center gap-2 px-2 py-1 -ml-2 rounded-full transition-colors w-full text-left max-w-full ${
+                canManageIssues
+                  ? "hover:bg-black/[0.04] dark:hover:bg-white/[0.04] cursor-pointer"
+                  : "cursor-default"
+              }`}
             >
               {task.assignee_name ? (
                 <>
@@ -506,7 +593,7 @@ const TaskRow = memo(function TaskRow({
           </ActionTooltip>
 
           {/* Inline Assignee Picker */}
-          {activePickerType === "assignee" && (
+          {canManageIssues && activePickerType === "assignee" && (
             <div className="absolute top-[calc(100%+4px)] right-0 z-50" onClick={(e) => e.stopPropagation()}>
               <LeadPicker
                 value={
@@ -539,17 +626,35 @@ const TaskRow = memo(function TaskRow({
       {/* 11. Due Date */}
       {visibleProperties.dueDate && (
         <div className="kriri-row-picker relative w-[110px] shrink-0 flex items-center justify-start text-[12px]">
-          <ActionTooltip label={task.due_date ? `Due: ${formatKririDate(task.due_date)}` : "Set due date"} shortcut="D">
+          <ActionTooltip
+            label={
+              canManageIssues
+                ? task.due_date
+                  ? `Due: ${formatKririDate(task.due_date)}`
+                  : "Set due date"
+                : `${task.due_date ? `Due: ${formatKririDate(task.due_date)}` : "No due date"} (Read-only)`
+            }
+            shortcut={canManageIssues ? "D" : undefined}
+          >
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onTogglePicker(task.id, "due_date");
-              }}
-              className={`flex items-center justify-start gap-1.5 text-[11.5px] font-medium whitespace-nowrap cursor-pointer py-1 px-2 -ml-2 rounded-full hover:bg-black/[0.04] dark:hover:bg-white/[0.04] transition-colors text-left ${
+              disabled={!canManageIssues}
+              onClick={
+                canManageIssues
+                  ? (e) => {
+                      e.stopPropagation();
+                      onTogglePicker(task.id, "due_date");
+                    }
+                  : undefined
+              }
+              className={`flex items-center justify-start gap-1.5 text-[11.5px] font-medium whitespace-nowrap py-1 px-2 -ml-2 rounded-full transition-colors text-left ${
+                canManageIssues ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04]" : "cursor-default"
+              } ${
                 isOverdue
                   ? "text-rose-500 font-semibold"
-                  : "text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white"
+                  : canManageIssues
+                    ? "text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white"
+                    : "text-zinc-500 dark:text-[#8a8f98]"
               }`}
             >
               <Calendar
@@ -568,7 +673,7 @@ const TaskRow = memo(function TaskRow({
           </ActionTooltip>
 
           {/* Inline Date Picker */}
-          {activePickerType === "due_date" && (
+          {canManageIssues && activePickerType === "due_date" && (
             <div className="absolute top-[calc(100%+4px)] right-0 z-50" onClick={(e) => e.stopPropagation()}>
               <DatePicker
                 value={task.due_date}
@@ -606,17 +711,12 @@ const TaskGroupSection = memo(function TaskGroupSection({
   setIsCreateModalOpen,
   highlightedTaskId,
   selectedTaskId,
-  activeIndex,
+  activeTaskId,
   selectedTaskIds,
   visibleProperties,
-  hoveredTaskId,
   setHoveredTaskId,
-  hoveredTooltip,
-  setHoveredTooltip,
   activePicker,
   setActivePicker,
-  hoveredAssignee,
-  setHoveredAssignee,
   handleUpdateTaskProperty,
   handleUpdateTaskAssignee,
   toggleTaskSelection,
@@ -624,14 +724,15 @@ const TaskGroupSection = memo(function TaskGroupSection({
   availableMembers,
   organization,
   getAssigneeUsername,
+  canManageIssues = true,
 }) {
-  const [renderLimit, setRenderLimit] = useState(35);
+  const [renderLimit, setRenderLimit] = useState(18);
 
   useEffect(() => {
-    if (groupTasks.length <= 35) {
+    if (groupTasks.length <= 18) {
       setRenderLimit(groupTasks.length);
     } else {
-      setRenderLimit((prev) => Math.min(Math.max(prev, 35), groupTasks.length));
+      setRenderLimit((prev) => Math.min(Math.max(prev, 18), groupTasks.length));
     }
   }, [groupTasks.length]);
 
@@ -653,13 +754,7 @@ const TaskGroupSection = memo(function TaskGroupSection({
 
   const handleMouseLeave = useCallback(() => {
     setHoveredTaskId(null);
-    setHoveredTooltip(null);
-    setHoveredAssignee(null);
-  }, [setHoveredTaskId, setHoveredTooltip, setHoveredAssignee]);
-
-  const handleSetHoveredTooltip = useCallback((taskId, type) => {
-    setHoveredTooltip(type ? { type, taskId } : null);
-  }, [setHoveredTooltip]);
+  }, [setHoveredTaskId]);
 
   const handleTogglePicker = useCallback((taskId, type) => {
     setActivePicker((prev) =>
@@ -668,10 +763,6 @@ const TaskGroupSection = memo(function TaskGroupSection({
         : { type, taskId }
     );
   }, [setActivePicker]);
-
-  const handleSetHoveredAssignee = useCallback((taskId, val) => {
-    setHoveredAssignee(val ? taskId : null);
-  }, [setHoveredAssignee]);
 
   return (
     <div className="flex flex-col mb-3">
@@ -696,18 +787,20 @@ const TaskGroupSection = memo(function TaskGroupSection({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setCreateInitialStatus(grouping === "status" ? groupTitle : "Todo");
-              setIsCreateModalOpen(true);
-            }}
-            className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white rounded hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-all cursor-pointer"
-            title={`Add task to ${groupTitle}`}
-          >
-            <Plus size={13} />
-          </button>
+          {canManageIssues && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setCreateInitialStatus(grouping === "status" ? groupTitle : "Todo");
+                setIsCreateModalOpen(true);
+              }}
+              className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white rounded hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-[opacity,color,background-color] cursor-pointer"
+              title={`Add task to ${groupTitle}`}
+            >
+              <Plus size={13} />
+            </button>
+          )}
         </div>
       )}
 
@@ -719,11 +812,12 @@ const TaskGroupSection = memo(function TaskGroupSection({
               task={task}
               idx={idx}
               isHighlighted={String(highlightedTaskId) === String(task.id)}
-              isSelected={String(selectedTaskId) === String(task.id) || activeIndex === idx}
+              isSelected={
+                String(selectedTaskId) === String(task.id) ||
+                (activeTaskId !== null && String(activeTaskId) === String(task.id))
+              }
               isChecked={selectedTaskIds.has(task.id)}
               visibleProperties={visibleProperties}
-              hoveredTooltipType={hoveredTooltip?.taskId === task.id ? hoveredTooltip.type : null}
-              hoveredAssigneeTaskId={hoveredAssignee === task.id}
               activePickerType={activePicker.taskId === task.id ? activePicker.type : null}
               availableMembers={availableMembers}
               organization={organization}
@@ -731,13 +825,12 @@ const TaskGroupSection = memo(function TaskGroupSection({
               onMouseLeave={handleMouseLeave}
               onTaskClick={handleTaskClick}
               onToggleSelection={toggleTaskSelection}
-              onSetHoveredTooltip={handleSetHoveredTooltip}
               onTogglePicker={handleTogglePicker}
-              onSetHoveredAssignee={handleSetHoveredAssignee}
               onUpdateProperty={handleUpdateTaskProperty}
               onUpdateAssignee={handleUpdateTaskAssignee}
               getAssigneeUsername={getAssigneeUsername}
               navigate={navigate}
+              canManageIssues={canManageIssues}
             />
           ))}
 
@@ -769,16 +862,25 @@ export default memo(function Tasks({ isActive = true }) {
   const socket = useSocket();
 
   const [activeView, setActiveView] = useState(() => {
-    const savedViewState = viewStateStore.getTasksView();
-    if (savedViewState.activeView) return savedViewState.activeView;
     const fromParam = searchParams.get("view");
     if (fromParam === "board" || fromParam === "list") return fromParam;
+    const savedViewState = viewStateStore.getTasksView();
+    if (savedViewState.activeView) return savedViewState.activeView;
     try {
       const saved = localStorage.getItem("kriri-task-view");
       if (saved === "board" || saved === "list") return saved;
     } catch {}
     return "list";
   });
+
+  // Synchronize explicit ?view= query param changes (e.g. "Open on Board" from Inbox)
+  useEffect(() => {
+    const viewParam = searchParams.get("view");
+    if ((viewParam === "board" || viewParam === "list") && viewParam !== activeView) {
+      setActiveView(viewParam);
+      viewStateStore.setTasksView({ activeView: viewParam });
+    }
+  }, [searchParams, activeView]);
 
   // Synchronize browser back/forward buttons with activeView
   useEffect(() => {
@@ -816,6 +918,12 @@ export default memo(function Tasks({ isActive = true }) {
 
   const isAuditMock = typeof window !== "undefined" && import.meta.env.DEV && (window.__AUDIT_MOCK_AUTH__ || window.localStorage?.getItem("audit_mock_auth") === "true");
   const scopeKey = user?.id ? `${user.id}:${organization?.id || "personal"}` : (isAuditMock ? "mock_user:personal" : null);
+  const {
+    role: workspaceRole,
+    isGuest,
+    canManageIssues,
+    canViewTeam,
+  } = useWorkspaceRole();
 
   // Authoritative server-state subscription (DataStore)
   const { tasks, setTasks, fetchTasks, tasksLoading } = useTasksStore();
@@ -849,13 +957,16 @@ export default memo(function Tasks({ isActive = true }) {
   }, []);
 
   const [activeIndex, setActiveIndex] = useState(null);
-  const [hoveredTaskId, setHoveredTaskId] = useState(null);
+  const hoveredTaskIdRef = useRef(null);
+  const setHoveredTaskId = useCallback((taskId) => {
+    hoveredTaskIdRef.current = taskId;
+  }, []);
 
   const [selectedTaskIds, setSelectedTaskIds] = useState(() => {
     return viewStateStore.getTasksView().selectedTaskIds || new Set();
   });
 
-  const toggleTaskSelection = (id) => {
+  const toggleTaskSelection = useCallback((id) => {
     setSelectedTaskIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
@@ -866,7 +977,7 @@ export default memo(function Tasks({ isActive = true }) {
       viewStateStore.setTasksView({ selectedTaskIds: next });
       return next;
     });
-  };
+  }, []);
 
   const [activeFilter, setActiveFilterState] = useState(() => {
     return viewStateStore.getTasksView().activeFilter || "all";
@@ -892,6 +1003,7 @@ export default memo(function Tasks({ isActive = true }) {
       dates: [],
       relations: [],
       content: "",
+      advanced: "",
     };
   });
 
@@ -902,6 +1014,23 @@ export default memo(function Tasks({ isActive = true }) {
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    const statusParam = searchParams.get("status");
+    if (!statusParam) return;
+    setActiveFilter("all");
+    setFilterState({
+      status: [statusParam],
+      priority: [],
+      assignee: [],
+      creator: [],
+      project: [],
+      dates: [],
+      relations: [],
+      content: "",
+      advanced: "",
+    });
+  }, [searchParams, setActiveFilter, setFilterState]);
 
   const listScrollContainerRef = useRef(null);
 
@@ -933,7 +1062,8 @@ export default memo(function Tasks({ isActive = true }) {
       (filterState.project?.length || 0) +
       (filterState.dates?.length || 0) +
       (filterState.relations?.length || 0) +
-      (filterState.content?.trim() ? 1 : 0)
+      (filterState.content?.trim() ? 1 : 0) +
+      (filterState.advanced?.trim() ? 1 : 0)
     );
   }, [filterState]);
 
@@ -965,6 +1095,7 @@ export default memo(function Tasks({ isActive = true }) {
       dates: [],
       relations: [],
       content: "",
+      advanced: "",
     };
     setFilterState(emptyState);
     try {
@@ -981,75 +1112,38 @@ export default memo(function Tasks({ isActive = true }) {
   const aiFilterInputRef = useRef(null);
 
   const applyAiFilter = (q) => {
-    if (!q || !q.trim()) return;
+    const parsed = parseAiFilterQuery(q, "tasks");
+    if (!parsed) return;
     playUiSound("success");
-    const lower = q.toLowerCase().trim();
-
-    // Direct scope match
-    if (lower.includes("assigned to me") || lower.includes("my tasks") || lower.includes("mine")) {
-      setActiveFilter("assigned");
-      setIsAiFilterOpen(false);
-      setIsFilterOpen(false);
-      setAiFilterQuery("");
-      return;
+    if (parsed.scope) {
+      setActiveFilter(parsed.scope);
     }
-    if (lower.includes("created by me")) {
-      setActiveFilter("created");
-      setIsAiFilterOpen(false);
-      setIsFilterOpen(false);
-      setAiFilterQuery("");
-      return;
-    }
-
-    const newPriorities = [];
-    if (lower.includes("urgent")) newPriorities.push("Urgent");
-    if (lower.includes("high") || lower.includes("important")) newPriorities.push("High");
-    if (lower.includes("medium")) newPriorities.push("Medium");
-    if (lower.includes("low")) newPriorities.push("Low");
-    if (lower.includes("no priority")) newPriorities.push("No priority");
-
-    const newStatuses = [];
-    if (lower.includes("backlog")) newStatuses.push("Backlog");
-    if (lower.includes("todo") || lower.includes("to do") || lower.includes("to-do")) newStatuses.push("Todo");
-    if (lower.includes("in progress") || lower.includes("progress")) newStatuses.push("In Progress");
-    if (lower.includes("in review") || lower.includes("review")) newStatuses.push("In Review");
-    if (lower.includes("done") || lower.includes("completed") || lower.includes("finished")) newStatuses.push("Done");
-    if (lower.includes("canceled") || lower.includes("cancelled")) newStatuses.push("Canceled");
-
-    const newDates = [];
-    if (lower.includes("overdue") || lower.includes("late")) newDates.push("overdue");
-    if (lower.includes("today")) newDates.push("due_today");
-    if (lower.includes("2 weeks") || lower.includes("next 2 weeks") || lower.includes("due in the next 2 weeks") || lower.includes("week") || lower.includes("this week")) newDates.push("due_week");
-    if (lower.includes("month") || lower.includes("last month") || lower.includes("this month")) newDates.push("due_month");
-
-    const newRelations = [];
-    if (lower.includes("blocked")) newRelations.push("blocked");
-    if (lower.includes("subtask") || lower.includes("sub-task")) newRelations.push("has_subtasks");
-
-    const hasAnyParsed =
-      newPriorities.length > 0 ||
-      newStatuses.length > 0 ||
-      newDates.length > 0 ||
-      newRelations.length > 0;
-
-    if (!hasAnyParsed) {
-      setSearchQuery(q.trim());
-    } else {
+    const hasFilterFields =
+      (parsed.priorities?.length || 0) > 0 ||
+      (parsed.statuses?.length || 0) > 0 ||
+      (parsed.dates?.length || 0) > 0 ||
+      (parsed.relations?.length || 0) > 0 ||
+      (parsed.assigneeIds?.length || 0) > 0 ||
+      (parsed.projectIds?.length || 0) > 0;
+    if (hasFilterFields) {
       setFilterState((prev) => {
         const next = {
           ...prev,
-          priority: Array.from(new Set([...(prev.priority || []), ...newPriorities])),
-          status: Array.from(new Set([...(prev.status || []), ...newStatuses])),
-          dates: Array.from(new Set([...(prev.dates || []), ...newDates])),
-          relations: Array.from(new Set([...(prev.relations || []), ...newRelations])),
+          priority: Array.from(new Set([...(prev.priority || []), ...(parsed.priorities || [])])),
+          status: Array.from(new Set([...(prev.status || []), ...(parsed.statuses || [])])),
+          dates: Array.from(new Set([...(prev.dates || []), ...(parsed.dates || [])])),
+          relations: Array.from(new Set([...(prev.relations || []), ...(parsed.relations || [])])),
+          assignee: Array.from(new Set([...(prev.assignee || []), ...(parsed.assigneeIds || [])])),
+          project: Array.from(new Set([...(prev.project || []), ...(parsed.projectIds || [])])),
         };
         try {
           localStorage.setItem("kriri_tasks_filters", JSON.stringify(next));
         } catch {}
         return next;
       });
+    } else if (parsed.searchQuery) {
+      setSearchQuery(parsed.searchQuery);
     }
-
     setIsAiFilterOpen(false);
     setIsFilterOpen(false);
     setAiFilterQuery("");
@@ -1057,7 +1151,7 @@ export default memo(function Tasks({ isActive = true }) {
 
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isDisplayOptionsOpen, setIsDisplayOptionsOpen] = useState(false);
-  const [currentUserDb, setCurrentUserDb] = useState(null);
+  const [currentUserDb, setCurrentUserDb] = useState(() => api.getCached("/auth/me") || null);
 
   const DEFAULT_VISIBLE_PROPERTIES = useMemo(() => ({
     id: true,
@@ -1236,11 +1330,15 @@ export default memo(function Tasks({ isActive = true }) {
       .catch((err) => console.error("Failed to load user profile:", err));
   }, [user, currentUserDb?.id]);
 
-  // Inline Interactive Pickers & Tooltip State (Linear Style)
+  // Inline Interactive Pickers State (Linear Style)
   const [activePicker, setActivePicker] = useState({ type: null, taskId: null });
-  const [hoveredTooltip, setHoveredTooltip] = useState(null);
-  const [hoveredAssignee, setHoveredAssignee] = useState(null);
-  const [availableMembers, setAvailableMembers] = useState([]);
+  const [availableMembers, setAvailableMembers] = useState(() => {
+    if (organization?.id) {
+      const cached = api.getCached(`/workspaces/${organization.id}/members`);
+      if (Array.isArray(cached) && cached.length > 0) return cached;
+    }
+    return [];
+  });
 
   const currentDbUserId = useMemo(() => {
     if (currentUserDb?.id) return currentUserDb.id;
@@ -1260,9 +1358,13 @@ export default memo(function Tasks({ isActive = true }) {
   // Load available members for inline Assignee Picker
   useEffect(() => {
     if (organization?.id) {
+      if (!canViewTeam) {
+        setAvailableMembers([]);
+        return;
+      }
       const cached = api.getCached(`/workspaces/${organization.id}/members`);
       if (Array.isArray(cached) && cached.length > 0) {
-        setAvailableMembers(cached);
+        setAvailableMembers((prev) => (prev === cached ? prev : cached));
         return;
       }
       api
@@ -1345,9 +1447,13 @@ export default memo(function Tasks({ isActive = true }) {
     [availableMembers, user, currentDbUserId]
   );
 
-  const handleUpdateTaskProperty = async (taskId, property, value) => {
+  const handleUpdateTaskProperty = useCallback(async (taskId, property, value) => {
     setActivePicker({ type: null, taskId: null });
-    setHoveredTooltip(null);
+    if (!canManageIssues) {
+      toast.error("Read-only access: Viewers and Guests cannot edit issues");
+      return;
+    }
+    const prevTask = tasks.find((t) => String(t.id) === String(taskId));
     if (property === "status" && (value === "Done" || value === "Completed")) {
       playUiSound("success");
     } else {
@@ -1365,13 +1471,22 @@ export default memo(function Tasks({ isActive = true }) {
         prev.map((t) => (t.id === taskId ? { ...t, ...updated } : t))
       );
     } catch (err) {
-      console.error(`Failed to update task ${property}:`, err);
+      if (prevTask) {
+        setTasks((prev) =>
+          prev.map((t) => (t.id === taskId ? prevTask : t))
+        );
+      }
+      toast.error(err?.message || `Failed to update issue ${property}`);
     }
-  };
+  }, [canManageIssues, tasks, setTasks]);
 
-  const handleUpdateTaskAssignee = async (taskId, member) => {
+  const handleUpdateTaskAssignee = useCallback(async (taskId, member) => {
     setActivePicker({ type: null, taskId: null });
-    setHoveredAssignee(null);
+    if (!canManageIssues) {
+      toast.error("Read-only access: Viewers and Guests cannot reassign issues");
+      return;
+    }
+    const prevTask = tasks.find((t) => String(t.id) === String(taskId));
     playUiSound("toggle");
 
     const patch = {
@@ -1394,9 +1509,18 @@ export default memo(function Tasks({ isActive = true }) {
         prev.map((t) => (t.id === taskId ? { ...t, ...updated } : t))
       );
     } catch (err) {
-      console.error("Failed to update task assignee:", err);
+      if (prevTask) {
+        setTasks((prev) =>
+          prev.map((t) => (t.id === taskId ? prevTask : t))
+        );
+      }
+      toast.error(err?.message || "Failed to update assignee");
     }
-  };
+  }, [canManageIssues, tasks, setTasks]);
+
+  const handleSelectKanbanTask = useCallback((id) => {
+    navigate(`/tasks/${id}`);
+  }, [navigate]);
 
   const [grouping, setGrouping] = useState(() => {
     const savedViewState = viewStateStore.getTasksView();
@@ -1449,7 +1573,11 @@ export default memo(function Tasks({ isActive = true }) {
         setActiveFilterCategory(null);
         setFilterSearchTerm("");
       }
-      if (aiFilterRef.current && !aiFilterRef.current.contains(e.target)) {
+      if (
+        aiFilterRef.current &&
+        !aiFilterRef.current.contains(e.target) &&
+        !isInsideTokenMenu(e.target)
+      ) {
         setIsAiFilterOpen(false);
         setAiFilterQuery("");
       }
@@ -1466,10 +1594,50 @@ export default memo(function Tasks({ isActive = true }) {
 
   useEffect(() => {
     const handleFilterShortcut = (e) => {
-      if (window.location.pathname !== "/tasks" && window.location.pathname !== "/tasks/") return;
-      const isInput = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target?.tagName);
-      if (isInput) return;
-      if (e.key === "f" || e.key === "F") {
+      if (e.defaultPrevented) return;
+      if (typeof window !== "undefined" && localStorage.getItem("kriri-shortcuts-enabled") === "false") {
+        return;
+      }
+      if (!/^\/(tasks|issues)\/?$/.test(window.location.pathname)) return;
+      if (isInputFocused() || isBlockingOverlayOpen() || selectedTaskId) return;
+
+      const key = e.key ? e.key.toLowerCase() : "";
+      const isMod = e.metaKey || e.ctrlKey;
+
+      // View switching: mod+1 (List), mod+2 (Board)
+      if (isMod && !e.shiftKey && !e.altKey) {
+        if (key === "1" || e.code === "Digit1") {
+          e.preventDefault();
+          handleViewChange("list");
+          return;
+        }
+        if (key === "2" || e.code === "Digit2") {
+          e.preventDefault();
+          handleViewChange("board");
+          return;
+        }
+      }
+
+      // AI Filter: Alt+F (does not hijack global Cmd+K Command Palette)
+      if (e.altKey && !isMod && !e.shiftKey && key === "f") {
+        e.preventDefault();
+        setIsFilterOpen(false);
+        setIsDisplayOptionsOpen(false);
+        setIsAiFilterOpen((prev) => {
+          const next = !prev;
+          if (next) {
+            setTimeout(() => aiFilterInputRef.current?.focus(), 50);
+          } else {
+            setAiFilterQuery("");
+          }
+          return next;
+        });
+        return;
+      }
+
+      if (isMod || e.altKey || e.shiftKey) return;
+
+      if (key === "f") {
         e.preventDefault();
         setIsDisplayOptionsOpen(false);
         setIsAiFilterOpen(false);
@@ -1483,25 +1651,19 @@ export default memo(function Tasks({ isActive = true }) {
           }
           return next;
         });
+        return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+
+      if (key === "v" || key === "o") {
         e.preventDefault();
         setIsFilterOpen(false);
-        setIsDisplayOptionsOpen(false);
-        setIsAiFilterOpen((prev) => {
-          const next = !prev;
-          if (next) {
-            setTimeout(() => aiFilterInputRef.current?.focus(), 50);
-          } else {
-            setAiFilterQuery("");
-          }
-          return next;
-        });
+        setIsAiFilterOpen(false);
+        setIsDisplayOptionsOpen((prev) => !prev);
       }
     };
     window.addEventListener("keydown", handleFilterShortcut);
     return () => window.removeEventListener("keydown", handleFilterShortcut);
-  }, []);
+  }, [activeView, selectedTaskId]);
 
   // Asynchronous background revalidation using centralized DataStore
   useEffect(() => {
@@ -1674,11 +1836,11 @@ export default memo(function Tasks({ isActive = true }) {
             label: "Priority",
             icon: Signal,
             items: [
+              { value: "No priority", label: "No priority", icon: getPriorityIcon("No priority") },
               { value: "Urgent", label: "Urgent", icon: getPriorityIcon("Urgent") },
               { value: "High", label: "High", icon: getPriorityIcon("High") },
               { value: "Medium", label: "Medium", icon: getPriorityIcon("Medium") },
               { value: "Low", label: "Low", icon: getPriorityIcon("Low") },
-              { value: "No priority", label: "No priority", icon: getPriorityIcon("No priority") },
             ],
           },
           {
@@ -1869,6 +2031,37 @@ export default memo(function Tasks({ isActive = true }) {
       );
     }
 
+    // Advanced structured filter
+    if (filterState.advanced && filterState.advanced.trim()) {
+      const todayMs = getTodayStartMs();
+      list = list.filter((t) =>
+        matchesAdvancedQuery(filterState.advanced, t, {
+          isClosed: (item) =>
+            ["Done", "Completed", "Canceled", "Cancelled"].includes(item.status),
+          isOverdue: (item) => {
+            if (["Done", "Completed", "Canceled", "Cancelled"].includes(item.status))
+              return false;
+            return Boolean(item.due_date) && new Date(item.due_date).getTime() < todayMs;
+          },
+          getStatus: (item) => item.status || "Todo",
+          getPriority: (item) => item.priority || "No priority",
+          getAssignee: (item) =>
+            item.assignee_name || item.assignee_email
+              ? { name: item.assignee_name, email: item.assignee_email }
+              : null,
+          getCreator: (item) =>
+            item.reporter_name || item.reporter_email
+              ? { name: item.reporter_name, email: item.reporter_email }
+              : null,
+          getProject: (item) =>
+            [item.project_name, item.project_identifier]
+              .filter(Boolean)
+              .join(" "),
+          getTextFields: (item) => [item.title, item.description, item.identifier],
+        }),
+      );
+    }
+
     // Project filter
     if (filterState.project?.length > 0) {
       list = list.filter((t) => {
@@ -1996,52 +2189,73 @@ export default memo(function Tasks({ isActive = true }) {
     return { Tasks: filteredTasks };
   }, [filteredTasks, grouping]);
 
+  const visualTasks = useMemo(
+    () => Object.entries(groupedTasks).flatMap(([groupTitle, list]) => (collapsedGroups[groupTitle] ? [] : list)),
+    [groupedTasks, collapsedGroups],
+  );
+  const activeTaskId =
+    activeIndex !== null && visualTasks[activeIndex] ? visualTasks[activeIndex].id : null;
+
   // Keyboard navigation & Shortcuts for inline properties (S, P, A, D, X, Space, Enter)
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (window.location.pathname !== "/tasks" && window.location.pathname !== "/tasks/") return;
-      const isInput = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target?.tagName);
-      if (isInput) return;
+      if (e.defaultPrevented) return;
+      if (typeof window !== "undefined" && localStorage.getItem("kriri-shortcuts-enabled") === "false") {
+        return;
+      }
+      if (!/^\/(tasks|issues)\/?$/.test(window.location.pathname)) return;
+      if (isInputFocused() || isBlockingOverlayOpen() || selectedTaskId) return;
 
       if (e.key === "Escape") {
         if (activePicker.type) {
           e.preventDefault();
           setActivePicker({ type: null, taskId: null });
+          return;
+        }
+        if (isFilterOpen || isDisplayOptionsOpen || isAiFilterOpen) {
+          e.preventDefault();
+          setIsFilterOpen(false);
+          setIsDisplayOptionsOpen(false);
+          setIsAiFilterOpen(false);
         }
         return;
       }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       // If an inline picker is open, let the picker handle its keys
       if (activePicker.type) return;
 
       const targetTask =
-        filteredTasks.find((t) => t.id === hoveredTaskId) ||
-        (activeIndex !== null && filteredTasks[activeIndex] ? filteredTasks[activeIndex] : null);
+        visualTasks.find((t) => t.id === hoveredTaskIdRef.current) ||
+        (activeIndex !== null && visualTasks[activeIndex] ? visualTasks[activeIndex] : null);
 
       if (!targetTask) return;
 
       switch (e.key.toLowerCase()) {
         case "s":
+          if (!canManageIssues) return;
           e.preventDefault();
           setActivePicker({ type: "status", taskId: targetTask.id });
-          setHoveredTooltip(null);
           break;
         case "p":
+          if (!canManageIssues) return;
           e.preventDefault();
           setActivePicker({ type: "priority", taskId: targetTask.id });
-          setHoveredTooltip(null);
           break;
         case "a":
+          if (!canManageIssues) return;
           e.preventDefault();
           setActivePicker({ type: "assignee", taskId: targetTask.id });
-          setHoveredAssignee(null);
           break;
         case "d":
+          if (!canManageIssues) return;
           e.preventDefault();
           setActivePicker({ type: "due_date", taskId: targetTask.id });
           break;
         case "x":
         case " ":
+          if (!canManageIssues) return;
           e.preventDefault();
           toggleTaskSelection(targetTask.id);
           break;
@@ -2054,7 +2268,18 @@ export default memo(function Tasks({ isActive = true }) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [filteredTasks, hoveredTaskId, activeIndex, activePicker, navigate]);
+  }, [
+    visualTasks,
+    activeIndex,
+    activePicker,
+    isFilterOpen,
+    isDisplayOptionsOpen,
+    isAiFilterOpen,
+    selectedTaskId,
+    navigate,
+    toggleTaskSelection,
+    canManageIssues,
+  ]);
 
   const [, setPreferencesTick] = useState(0);
 
@@ -2077,7 +2302,7 @@ export default memo(function Tasks({ isActive = true }) {
       if (targetIdx !== -1) {
         setActiveIndex(targetIdx);
       }
-      if (searchParams.get("modal") === "true") {
+      if (searchParams.get("modal") === "true" || searchParams.get("view") === "board") {
         startTransition(() => {
           setSelectedTaskId(parsedId);
         });
@@ -2102,11 +2327,13 @@ export default memo(function Tasks({ isActive = true }) {
   }, [loading, highlightedTaskId]);
 
   useListShortcuts({
-    items: filteredTasks,
+    items: visualTasks,
     activeIndex,
     setActiveIndex,
     onOpenItem: (task) => navigate(`/tasks/${task.id}`),
-    onCreateItem: () => setIsCreateModalOpen(true),
+    onCreateItem: () => {
+      if (canManageIssues) setIsCreateModalOpen(true);
+    },
   });
 
 
@@ -2136,23 +2363,28 @@ export default memo(function Tasks({ isActive = true }) {
           </h1>
         </div>
 
-        <ActionTooltip label="Create new issue" shortcut="C">
-          <button
-            onClick={() => {
-              setCreateInitialStatus("Todo");
-              setIsCreateModalOpen(true);
-            }}
-            className="kriri-primary-btn h-[26px] sm:h-[28px] px-3 transition-all duration-300 text-[11.5px] sm:text-[12px] font-medium rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.08)] active:scale-[0.98] shrink-0 flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus size={13} strokeWidth={2.2} /> New Issue
-          </button>
-        </ActionTooltip>
+        {canManageIssues && (
+          <ActionTooltip label="Create new issue" shortcut="C">
+            <Button
+              variant="primary"
+              size="small"
+              onClick={() => {
+                setCreateInitialStatus("Todo");
+                setIsCreateModalOpen(true);
+              }}
+              className="h-[26px] sm:h-[28px] px-3 text-[11.5px] sm:text-[12px] rounded-full shrink-0"
+            >
+              <Plus size={13} strokeWidth={2.2} />
+              New Issue
+            </Button>
+          </ActionTooltip>
+        )}
       </div>
 
       <div className="h-px bg-black/[0.06] dark:bg-white/[0.06] w-full my-3 shrink-0" />
 
       {/* ROW 2: Ownership Scope Tabs on Left & Controls on Right */}
-      <div className="flex items-center justify-between gap-3 mb-3 shrink-0">
+      <div className="flex items-center justify-between gap-3 mb-3 relative z-50 shrink-0">
         {/* Left: Ownership Scope Tabs (Linear Style Pill Buttons) */}
         <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto max-w-full">
           {SCOPE_OPTIONS.map((opt) => {
@@ -2206,10 +2438,10 @@ export default memo(function Tasks({ isActive = true }) {
                     return next;
                   });
                 }}
-                className={`w-[28px] h-[28px] rounded-full flex items-center justify-center transition-colors cursor-pointer relative ${
+                className={`w-[28px] h-[28px] rounded-md flex items-center justify-center transition-colors cursor-pointer relative ${
                   isFilterOpen || activeFiltersCount > 0 || !!searchQuery
-                    ? "bg-zinc-200 text-zinc-900 dark:bg-white/[0.12] dark:text-white"
-                    : "bg-black/[0.04] dark:bg-white/[0.04] text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white"
+                    ? "bg-black/[0.08] text-zinc-900 dark:bg-white/[0.12] dark:text-white"
+                    : "bg-transparent text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:bg-white/[0.06] dark:hover:text-white"
                 }`}
               >
                 <Filter size={13} />
@@ -2225,7 +2457,7 @@ export default memo(function Tasks({ isActive = true }) {
             {isFilterOpen && (
               <div
                 ref={filterRef}
-                className="absolute top-[calc(100%+8px)] right-0 w-[230px] bg-white dark:bg-[#1a1b1e] border border-black/[0.08] dark:border-white/10 rounded-xl shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-0.5 text-[12.5px] text-zinc-900 dark:text-white overflow-x-hidden"
+                className="absolute top-[calc(100%+8px)] right-0 w-[230px] max-w-[calc(100vw-24px)] bg-white dark:bg-[#1a1b1e] border border-black/[0.08] dark:border-white/10 rounded-xl shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-0.5 text-[12.5px] text-zinc-900 dark:text-white"
               >
                 {/* Search Filter Header */}
                 <div className="relative flex items-center px-2 py-1.5 border-b border-black/[0.06] dark:border-white/[0.06] mb-1">
@@ -2236,6 +2468,15 @@ export default memo(function Tasks({ isActive = true }) {
                     value={filterSearchTerm}
                     onChange={(e) => setFilterSearchTerm(e.target.value)}
                     onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setIsFilterOpen(false);
+                        setActiveFilterCategory(null);
+                        setFilterSearchTerm("");
+                        e.currentTarget.blur();
+                        return;
+                      }
                       if (e.key === "Enter") {
                         const q = filterSearchTerm.trim();
                         if (q) {
@@ -2320,19 +2561,60 @@ export default memo(function Tasks({ isActive = true }) {
                   </div>
                 ) : (
                   <div className="flex flex-col gap-0.5 relative">
-                    {/* Top: AI filter option (Matches Linear Image 2) */}
-                    <button
-                      type="button"
+                    {/* Top: AI filter & Advanced filter */}
+                    <AiFilterMenuButton
                       onClick={() => {
                         setIsFilterOpen(false);
+                        setActiveFilterCategory(null);
                         setIsAiFilterOpen(true);
                         setTimeout(() => aiFilterInputRef.current?.focus(), 50);
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[12.5px] font-medium transition-colors cursor-pointer text-zinc-700 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.05] group mb-0.5"
-                    >
-                      <Sparkles size={14} className="shrink-0 text-zinc-500 dark:text-[#8a8f98] group-hover:text-zinc-900 dark:group-hover:text-white transition-colors" />
-                      <span className="font-medium text-zinc-900 dark:text-white">AI filter</span>
-                    </button>
+                    />
+                    <AdvancedFilterMenuItem
+                      isOpen={activeFilterCategory === "__advanced__"}
+                      onToggleOpen={() =>
+                        setActiveFilterCategory(
+                          activeFilterCategory === "__advanced__"
+                            ? null
+                            : "__advanced__",
+                        )
+                      }
+                      onHoverOpen={() =>
+                        setActiveFilterCategory("__advanced__")
+                      }
+                      value={filterState.advanced || ""}
+                      placeholder={FILTER_PRESETS.tasks.advancedPlaceholder}
+                      examples={FILTER_PRESETS.tasks.advancedExamples}
+                      onApply={(val) => {
+                        playUiSound("success");
+                        setFilterState((prev) => {
+                          const next = { ...prev, advanced: val };
+                          try {
+                            localStorage.setItem(
+                              "kriri_tasks_filters",
+                              JSON.stringify(next),
+                            );
+                          } catch {}
+                          return next;
+                        });
+                        setActiveFilterCategory(null);
+                        setIsFilterOpen(false);
+                      }}
+                      onClear={() => {
+                        setFilterState((prev) => {
+                          const next = { ...prev, advanced: "" };
+                          try {
+                            localStorage.setItem(
+                              "kriri_tasks_filters",
+                              JSON.stringify(next),
+                            );
+                          } catch {}
+                          return next;
+                        });
+                      }}
+                      onClose={() => setActiveFilterCategory(null)}
+                    />
+                    <div className="h-px bg-black/[0.06] dark:bg-white/[0.06] my-1 mx-1" />
 
                     {/* Category Sections (with Dividers like Linear Image 2) */}
                     {FILTER_SECTIONS.map((section, sIdx) => (
@@ -2352,11 +2634,15 @@ export default memo(function Tasks({ isActive = true }) {
                             <div
                               key={cat.id}
                               className="relative"
-                              onMouseEnter={() => setActiveFilterCategory(cat.id)}
+                              onMouseEnter={() => {
+                                if (typeof window !== "undefined" && window.innerWidth >= 768) {
+                                  setActiveFilterCategory(cat.id);
+                                }
+                              }}
                             >
-                              {/* Hover bridge */}
+                              {/* Hover bridge (desktop/tablet flyout only) */}
                               {isOpen && (
-                                <div className="absolute top-0 -left-2 w-2 h-full z-[55] pointer-events-auto" />
+                                <div className="hidden md:block absolute top-0 -left-2 w-2 h-full z-[55] pointer-events-auto" />
                               )}
 
                               <button
@@ -2380,123 +2666,146 @@ export default memo(function Tasks({ isActive = true }) {
                                     </span>
                                   )}
                                 </div>
-                                <ChevronRight size={13} className="text-zinc-400 dark:text-[#8a8f98] opacity-60 group-hover:opacity-100" />
+                                <ChevronRight
+                                  size={13}
+                                  className={`text-zinc-400 dark:text-[#8a8f98] transition-transform ${
+                                    isOpen ? "rotate-90 md:rotate-0 opacity-100" : "opacity-60 group-hover:opacity-100"
+                                  }`}
+                                />
                               </button>
 
-                              {/* Submenu Flyout to the Left */}
-                              {isOpen && cat.isCustomContent ? (
-                                <div
-                                  className="absolute top-0 right-[calc(100%+8px)] w-[220px] bg-white dark:bg-[#1a1b1e] border border-black/[0.08] dark:border-white/10 rounded-xl shadow-2xl p-2.5 z-[60] flex flex-col gap-2 animate-in fade-in zoom-in-95 duration-100 overflow-x-hidden"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <div className="px-1 text-[11px] font-medium text-zinc-400 dark:text-[#8a8f98]">
-                                    Filter by content
-                                  </div>
-                                  <input
-                                    type="text"
-                                    placeholder="Title or description..."
-                                    value={filterState.content || ""}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setFilterState((prev) => {
-                                        const next = { ...prev, content: val };
-                                        try {
-                                          localStorage.setItem("kriri_tasks_filters", JSON.stringify(next));
-                                        } catch {}
-                                        return next;
-                                      });
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter") {
-                                        setIsFilterOpen(false);
-                                        setActiveFilterCategory(null);
-                                      }
-                                    }}
-                                    className="w-full bg-black/[0.04] dark:bg-white/[0.06] border border-black/10 dark:border-white/10 rounded-lg px-2.5 py-1.5 text-[12px] text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none font-medium"
-                                    autoFocus
-                                  />
-                                  <div className="flex items-center justify-between px-1 text-[11px] pt-1 border-t border-black/[0.06] dark:border-white/[0.06]">
-                                    {filterState.content ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
+                              {/* Responsive Submenu: inline accordion on mobile (<md), left flyout on md+ */}
+                              {isOpen &&
+                                (() => {
+                                  const submenuBody = cat.isCustomContent ? (
+                                    <>
+                                      <div className="px-1 text-[11px] font-medium text-zinc-400 dark:text-[#8a8f98]">
+                                        Filter by content
+                                      </div>
+                                      <input
+                                        type="text"
+                                        placeholder="Title or description..."
+                                        value={filterState.content || ""}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
                                           setFilterState((prev) => {
-                                            const next = { ...prev, content: "" };
+                                            const next = { ...prev, content: val };
                                             try {
                                               localStorage.setItem("kriri_tasks_filters", JSON.stringify(next));
                                             } catch {}
                                             return next;
                                           });
                                         }}
-                                        className="text-rose-500 hover:text-rose-600 font-medium cursor-pointer"
-                                      >
-                                        Clear
-                                      </button>
-                                    ) : (
-                                      <span className="text-zinc-400">Type keywords</span>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setIsFilterOpen(false);
-                                        setActiveFilterCategory(null);
-                                      }}
-                                      className="px-2.5 py-1 rounded-md bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-[11px] font-medium cursor-pointer ml-auto"
-                                    >
-                                      Done
-                                    </button>
-                                  </div>
-                                </div>
-                              ) : isOpen && !cat.isCustomContent ? (
-                                <div
-                                  className="absolute top-0 right-[calc(100%+8px)] w-[200px] sm:w-[220px] bg-white dark:bg-[#1a1b1e] border border-black/[0.08] dark:border-white/10 rounded-xl shadow-2xl p-1.5 z-[60] flex flex-col gap-0.5 max-h-[320px] overflow-y-auto overflow-x-hidden custom-scrollbar animate-in fade-in zoom-in-95 duration-100"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <div className="px-2 py-1 text-[11px] font-medium text-zinc-400 dark:text-[#8a8f98]">
-                                    {cat.label}
-                                  </div>
-                                  {cat.items.map((item) => {
-                                    const isSelected = (filterState[cat.id] || []).includes(item.value);
-                                    const count = filterCounts[cat.id]?.[item.value];
-                                    return (
-                                      <button
-                                        key={item.value}
-                                        type="button"
-                                        onClick={() => toggleFilter(cat.id, item.value)}
-                                        className="flex items-center justify-between px-2 py-1.5 rounded-lg text-left transition-colors cursor-pointer text-[12px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-zinc-900 dark:text-[#e8e8e8] group"
-                                      >
-                                        <div className="flex items-center gap-2 truncate">
-                                          <div
-                                            className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                              isSelected
-                                                ? "bg-accent border-accent text-white"
-                                                : "border-zinc-300 dark:border-zinc-600 group-hover:border-zinc-400"
-                                            }`}
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter") {
+                                            setIsFilterOpen(false);
+                                            setActiveFilterCategory(null);
+                                          }
+                                        }}
+                                        className="w-full bg-black/[0.04] dark:bg-white/[0.06] border border-black/10 dark:border-white/10 rounded-lg px-2.5 py-1.5 text-[12px] text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none font-medium"
+                                        autoFocus
+                                      />
+                                      <div className="flex items-center justify-between px-1 text-[11px] pt-1 border-t border-black/[0.06] dark:border-white/[0.06]">
+                                        {filterState.content ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setFilterState((prev) => {
+                                                const next = { ...prev, content: "" };
+                                                try {
+                                                  localStorage.setItem("kriri_tasks_filters", JSON.stringify(next));
+                                                } catch {}
+                                                return next;
+                                              });
+                                            }}
+                                            className="text-rose-500 hover:text-rose-600 font-medium cursor-pointer"
                                           >
-                                            {isSelected && <Check size={10} strokeWidth={3} />}
-                                          </div>
-                                          {item.icon && <span className="shrink-0">{item.icon}</span>}
-                                          {item.avatar ? (
-                                            <div
-                                              className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white uppercase shrink-0 ${getAvatarColor(
-                                                item.name || item.label
-                                              )}`}
-                                            >
-                                              {getInitial(item.name || item.label)}
-                                            </div>
-                                          ) : null}
-                                          <span className="truncate font-medium">{item.label}</span>
-                                        </div>
-                                        {count !== undefined && (
-                                          <span className="text-[10.5px] font-mono text-zinc-400 dark:text-[#8a8f98] ml-2">
-                                            {count}
-                                          </span>
+                                            Clear
+                                          </button>
+                                        ) : (
+                                          <span className="text-zinc-400">Type keywords</span>
                                         )}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              ) : null}
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setIsFilterOpen(false);
+                                            setActiveFilterCategory(null);
+                                          }}
+                                          className="px-2.5 py-1 rounded-md bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-[11px] font-medium cursor-pointer ml-auto"
+                                        >
+                                          Done
+                                        </button>
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <div className="hidden md:block px-2 py-1 text-[11px] font-medium text-zinc-400 dark:text-[#8a8f98]">
+                                        {cat.label}
+                                      </div>
+                                      {cat.items.map((item) => {
+                                        const isSelected = (filterState[cat.id] || []).includes(item.value);
+                                        const count = filterCounts[cat.id]?.[item.value];
+                                        return (
+                                          <button
+                                            key={item.value}
+                                            type="button"
+                                            onClick={() => toggleFilter(cat.id, item.value)}
+                                            className="flex items-center justify-between px-2 py-1.5 rounded-lg text-left transition-colors cursor-pointer text-[12px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-zinc-900 dark:text-[#e8e8e8] group"
+                                          >
+                                            <div className="flex items-center gap-2 truncate">
+                                              <div
+                                                className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                                  isSelected
+                                                    ? "bg-accent border-accent text-white"
+                                                    : "border-zinc-300 dark:border-zinc-600 group-hover:border-zinc-400"
+                                                }`}
+                                              >
+                                                {isSelected && <Check size={10} strokeWidth={3} />}
+                                              </div>
+                                              {item.icon && <span className="shrink-0">{item.icon}</span>}
+                                              {item.avatar ? (
+                                                <div
+                                                  className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white uppercase shrink-0 ${getAvatarColor(
+                                                    item.name || item.label
+                                                  )}`}
+                                                >
+                                                  {getInitial(item.name || item.label)}
+                                                </div>
+                                              ) : null}
+                                              <span className="truncate font-medium">{item.label}</span>
+                                            </div>
+                                            {count !== undefined && (
+                                              <span className="text-[10.5px] font-mono text-zinc-400 dark:text-[#8a8f98] ml-2">
+                                                {count}
+                                              </span>
+                                            )}
+                                          </button>
+                                        );
+                                      })}
+                                    </>
+                                  );
+
+                                  return (
+                                    <>
+                                      <div
+                                        className="md:hidden mt-0.5 mb-1 ml-2.5 pl-2 border-l border-black/[0.08] dark:border-white/[0.08] flex flex-col gap-1 max-h-[220px] overflow-y-auto overflow-x-hidden custom-scrollbar py-1"
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
+                                        {submenuBody}
+                                      </div>
+                                      <div
+                                        className={`hidden md:flex absolute top-0 right-[calc(100%+8px)] w-[220px] bg-white dark:bg-[#1a1b1e] border border-black/[0.08] dark:border-white/10 rounded-xl shadow-2xl z-[60] flex-col animate-in fade-in zoom-in-95 duration-100 overflow-x-hidden ${
+                                          cat.isCustomContent
+                                            ? "p-2.5 gap-2"
+                                            : "p-1.5 gap-0.5 max-h-[320px] overflow-y-auto custom-scrollbar"
+                                        }`}
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
+                                        {submenuBody}
+                                      </div>
+                                    </>
+                                  );
+                                })()}
                             </div>
                           );
                         })}
@@ -2521,70 +2830,24 @@ export default memo(function Tasks({ isActive = true }) {
               </div>
             )}
 
-            {/* Dedicated AI Filter Popover (Linear Image 5) */}
-            {isAiFilterOpen && (
-              <div
-                ref={aiFilterRef}
-                className="absolute top-[calc(100%+8px)] right-0 w-[270px] sm:w-[280px] bg-white dark:bg-[#1a1b1e] border border-black/[0.08] dark:border-white/10 rounded-xl shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-1 text-[12.5px] text-zinc-900 dark:text-white overflow-x-hidden"
-              >
-                {/* Header (Not all caps) */}
-                <div className="px-2 py-1 text-[11px] font-medium text-zinc-400 dark:text-[#8a8f98]">
-                  AI filter
-                </div>
-
-                {/* Text input with AI Filter Icon */}
-                <div className="relative flex items-center px-2 py-1.5 bg-black/[0.03] dark:bg-white/[0.05] border border-black/[0.08] dark:border-white/10 rounded-lg">
-                  <Sparkles size={14} className="text-zinc-400 dark:text-[#8a8f98] shrink-0 mr-2" />
-                  <input
-                    ref={aiFilterInputRef}
-                    type="text"
-                    placeholder="Ask AI to filter..."
-                    value={aiFilterQuery}
-                    onChange={(e) => setAiFilterQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        applyAiFilter(aiFilterQuery);
-                      } else if (e.key === "Escape") {
-                        setIsAiFilterOpen(false);
-                        setAiFilterQuery("");
-                      }
-                    }}
-                    className="w-full bg-transparent text-[12px] text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-[#8a8f98] outline-none font-medium"
-                    autoFocus
-                  />
-                  {aiFilterQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setAiFilterQuery("")}
-                      className="text-zinc-400 hover:text-zinc-600 dark:hover:text-white p-0.5 rounded cursor-pointer"
-                    >
-                      <X size={11} />
-                    </button>
-                  )}
-                </div>
-
-                {/* Quick start reference points (Linear Image 5) */}
-                <div className="flex flex-col gap-0.5 pt-0.5">
-                  {[
-                    { label: "assigned to me", query: "assigned to me" },
-                    { label: "completed in the last month", query: "completed in the last month" },
-                    { label: "due in the next 2 weeks", query: "due in the next 2 weeks" },
-                    { label: "high priority tasks", query: "high priority" },
-                    { label: "overdue tasks", query: "overdue" },
-                  ].map((refPoint) => (
-                    <button
-                      key={refPoint.label}
-                      type="button"
-                      onClick={() => applyAiFilter(refPoint.query)}
-                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[12px] text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer group"
-                    >
-                      <Search size={13} className="text-zinc-400 dark:text-[#6e737d] group-hover:text-zinc-700 dark:group-hover:text-zinc-300 shrink-0" />
-                      <span className="truncate">{refPoint.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <AnimatePresence>
+              {isAiFilterOpen && (
+                <AiFilterPopover
+                  mode="tasks"
+                  popoverRef={aiFilterRef}
+                  inputRef={aiFilterInputRef}
+                  query={aiFilterQuery}
+                  setQuery={setAiFilterQuery}
+                  placeholder={FILTER_PRESETS.tasks.aiPlaceholder}
+                  suggestions={FILTER_PRESETS.tasks.aiSuggestions}
+                  onApply={applyAiFilter}
+                  onClose={() => {
+                    setIsAiFilterOpen(false);
+                    setAiFilterQuery("");
+                  }}
+                />
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Display Options Popover Button (Linear style with view switcher inside) */}
@@ -2596,10 +2859,10 @@ export default memo(function Tasks({ isActive = true }) {
                   setIsFilterOpen(false);
                   setIsDisplayOptionsOpen(!isDisplayOptionsOpen);
                 }}
-                className={`w-[28px] h-[28px] rounded-full flex items-center justify-center transition-colors cursor-pointer relative ${
+                className={`w-[28px] h-[28px] rounded-md flex items-center justify-center transition-colors cursor-pointer relative ${
                   isDisplayOptionsOpen
-                    ? "bg-zinc-200 text-zinc-900 dark:bg-white/[0.12] dark:text-white"
-                    : "bg-black/[0.04] dark:bg-white/[0.04] text-zinc-600 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-white"
+                    ? "bg-black/[0.08] text-zinc-900 dark:bg-white/[0.12] dark:text-white"
+                    : "bg-transparent text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:bg-white/[0.06] dark:hover:text-white"
                 }`}
               >
                 <SlidersHorizontal size={13} strokeWidth={2} />
@@ -2610,7 +2873,7 @@ export default memo(function Tasks({ isActive = true }) {
             {isDisplayOptionsOpen && (
               <div
                 ref={displayOptionsRef}
-                className="absolute top-[calc(100%+8px)] right-0 w-[270px] bg-white dark:bg-[#1a1b1e] border border-black/[0.08] dark:border-white/10 rounded-xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-3 text-zinc-900 dark:text-white overflow-x-hidden"
+                className="absolute top-[calc(100%+8px)] right-0 w-[270px] max-w-[calc(100vw-24px)] bg-white dark:bg-[#1a1b1e] border border-black/[0.08] dark:border-white/10 rounded-xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-3 text-zinc-900 dark:text-white overflow-x-hidden"
               >
                 {/* Centralized ViewSwitcher matching Project screen */}
                 <ViewSwitcher
@@ -2775,7 +3038,7 @@ export default memo(function Tasks({ isActive = true }) {
                           key={prop.key}
                           type="button"
                           onClick={() => toggleVisibleProperty(prop.key)}
-                          className={`px-2.5 py-1 text-[11px] font-medium rounded-full transition-all cursor-pointer border ${
+                          className={`px-2.5 py-1 text-[11px] font-medium rounded-full transition-colors cursor-pointer border ${
                             isVisible
                               ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 border-transparent shadow-xs"
                               : "bg-transparent text-zinc-500 dark:text-[#8a8f98] border-black/10 dark:border-white/10 hover:border-black/20 dark:hover:border-white/20"
@@ -2854,6 +3117,28 @@ export default memo(function Tasks({ isActive = true }) {
               </button>
             </span>
           )}
+          {filterState.advanced && filterState.advanced.trim() && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#3b82f6]/10 text-[#3b82f6] dark:text-[#60a5fa] border border-[#3b82f6]/20">
+              <span className="font-medium opacity-80">Advanced:</span>
+              <span className="font-semibold font-mono truncate max-w-[180px]">{filterState.advanced}</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setFilterState((prev) => {
+                    const next = { ...prev, advanced: "" };
+                    try {
+                      localStorage.setItem("kriri_tasks_filters", JSON.stringify(next));
+                    } catch {}
+                    return next;
+                  })
+                }
+                className="p-0.5 hover:bg-[#3b82f6]/15 rounded-full cursor-pointer transition-colors"
+                title="Remove advanced filter"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          )}
           {Object.entries(filterState).map(([catKey, values]) => {
             if (!Array.isArray(values)) return null;
             const category = FILTER_CATEGORIES.find((c) => c.id === catKey);
@@ -2892,6 +3177,14 @@ export default memo(function Tasks({ isActive = true }) {
       )}
 
       {/* Main Content Area: Board & Linear List */}
+      {organization && !canManageIssues && (
+        <RoleAccessNotice
+          role={workspaceRole}
+          variant="banner"
+          className="mb-3 shrink-0"
+        />
+      )}
+
       {activeView === "board" ? (
         <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
           <Kanban
@@ -2902,11 +3195,13 @@ export default memo(function Tasks({ isActive = true }) {
             searchQuery={searchQuery}
             showColumnBackgrounds={showColumnBackgrounds}
             showEmptyColumns={showEmptyColumns}
-            onSelectTask={(id) => navigate(`/tasks/${id}`)}
+            onSelectTask={handleSelectKanbanTask}
             availableMembers={availableMembers}
             onUpdateTaskProperty={handleUpdateTaskProperty}
             onUpdateTaskAssignee={handleUpdateTaskAssignee}
             visibleProperties={visibleProperties}
+            canManageIssues={canManageIssues}
+            workspaceRole={workspaceRole}
           />
         </div>
       ) : (
@@ -2921,34 +3216,45 @@ export default memo(function Tasks({ isActive = true }) {
 
           <div className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold text-zinc-900 dark:text-white tracking-tight">
-              Create your first issue
+              {canManageIssues
+                ? "Create your first issue"
+                : isGuest
+                  ? "No assigned or shared issues"
+                  : "No issues in this workspace yet"}
             </h2>
             <p className="text-[14px] text-zinc-500 dark:text-[#8a8f98] leading-relaxed">
-              Issues are used to track work, bugs, and feature requests. Get
-              started by organizing your work.
+              {canManageIssues
+                ? "Issues are used to track work, bugs, and feature requests. Get started by organizing your work."
+                : isGuest
+                  ? "Issues assigned to or reported by you, or inside shared projects, will appear here in read-only mode."
+                  : "Issues created by workspace contributors will appear here for you to inspect."}
             </p>
           </div>
 
-          <div className="flex items-center gap-3 mt-4">
-            <button
-              onClick={() => setIsCreateModalOpen(true)}
-              className="kriri-primary-btn h-8 px-4 rounded-full font-medium text-[13px] transition-all duration-300 shadow-[0_1px_2px_rgba(0,0,0,0.08)] active:scale-[0.98] flex items-center gap-2 cursor-pointer"
-            >
-              <Plus size={14} strokeWidth={2.2} />
-              New Issue
-            </button>
-          </div>
+          {canManageIssues && (
+            <div className="flex items-center gap-3 mt-4">
+              <Button
+                variant="primary"
+                size="small"
+                onClick={() => setIsCreateModalOpen(true)}
+                className="rounded-full px-4 text-[13px]"
+              >
+                <Plus size={14} strokeWidth={2.2} />
+                New Issue
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
         /* Linear Style List View (Matches Images 4, 9, 10 & ListViewRenderer.jsx) */
         <div
           ref={listScrollContainerRef}
           onScroll={handleListScroll}
-          className="flex-1 overflow-auto custom-scrollbar flex flex-col pb-16 min-h-0"
+          className="flex-1 overflow-auto custom-scrollbar flex flex-col pb-24 md:pb-16 min-h-0"
         >
           <div className="min-w-max flex flex-col min-h-full pr-4">
             {/* Sticky Table Column Header */}
-            <div className="flex items-center px-4 py-2 text-[11.5px] font-medium text-zinc-400 dark:text-[#8a8f98] select-none sticky top-0 bg-background z-20 shrink-0 mx-1">
+            <div className="flex items-center px-4 py-2 bg-[var(--card-bg,var(--background))] text-[12px] font-medium text-zinc-500 dark:text-[#8a8f98] select-none sticky top-0 z-20 shrink-0 mx-1 mt-1">
               <div className="w-5 shrink-0 mr-3" />
               {visibleProperties.priority && (
                 <div className="w-[85px] shrink-0 mr-3">Priority</div>
@@ -2978,17 +3284,12 @@ export default memo(function Tasks({ isActive = true }) {
                 setIsCreateModalOpen={setIsCreateModalOpen}
                 highlightedTaskId={highlightedTaskId}
                 selectedTaskId={selectedTaskId}
-                activeIndex={activeIndex}
+                activeTaskId={activeTaskId}
                 selectedTaskIds={selectedTaskIds}
                 visibleProperties={visibleProperties}
-                hoveredTaskId={hoveredTaskId}
                 setHoveredTaskId={setHoveredTaskId}
-                hoveredTooltip={hoveredTooltip}
-                setHoveredTooltip={setHoveredTooltip}
                 activePicker={activePicker}
                 setActivePicker={setActivePicker}
-                hoveredAssignee={hoveredAssignee}
-                setHoveredAssignee={setHoveredAssignee}
                 handleUpdateTaskProperty={handleUpdateTaskProperty}
                 handleUpdateTaskAssignee={handleUpdateTaskAssignee}
                 toggleTaskSelection={toggleTaskSelection}
@@ -2996,6 +3297,7 @@ export default memo(function Tasks({ isActive = true }) {
                 availableMembers={availableMembers}
                 organization={organization}
                 getAssigneeUsername={getAssigneeUsername}
+                canManageIssues={canManageIssues}
               />
             ))}
           </div>
@@ -3041,15 +3343,17 @@ export default memo(function Tasks({ isActive = true }) {
       />
 
       {/* Create Task Modal */}
-      <CreateTaskModal
-        isOpen={isCreateModalOpen}
-        initialStatus={createInitialStatus}
-        onClose={() => setIsCreateModalOpen(false)}
-        onTaskCreated={(newTask) => {
-          setTasks((prev) => [newTask, ...prev]);
-          setIsCreateModalOpen(false);
-        }}
-      />
+      {canManageIssues && (
+        <CreateTaskModal
+          isOpen={isCreateModalOpen}
+          initialStatus={createInitialStatus}
+          onClose={() => setIsCreateModalOpen(false)}
+          onTaskCreated={(newTask) => {
+            setTasks((prev) => [newTask, ...prev]);
+            setIsCreateModalOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 });

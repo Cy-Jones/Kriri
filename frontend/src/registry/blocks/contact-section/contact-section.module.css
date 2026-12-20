@@ -458,7 +458,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: color var(--duration-quick) var(--ease-smooth-out), background-color var(--duration-quick) var(--ease-smooth-out);
 }
 
 .closeChatBtn:hover {
@@ -514,7 +514,7 @@
   font-size: 0.8125rem;
   color: var(--foreground);
   outline: none;
-  transition: border-color 0.15s ease;
+  transition: border-color var(--duration-quick) var(--ease-smooth-out);
 }
 
 .chatField:focus {
