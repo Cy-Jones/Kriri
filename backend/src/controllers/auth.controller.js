@@ -192,10 +192,10 @@ exports.checkUsername = async (req, res) => {
     }
 
     const cleanUsername = raw.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "");
-    if (cleanUsername.length < 5) {
+    if (cleanUsername.length < 4) {
       return res.status(400).json({
         available: false,
-        error: "Username must be at least 5 characters long.",
+        error: "Username must be at least 4 characters long.",
         username: cleanUsername,
       });
     }
@@ -282,7 +282,7 @@ exports.checkUsername = async (req, res) => {
     const suggestions = [];
     for (const suffix of candidateSuffixes) {
       let candidate = `${cleanBase}${suffix}`.slice(0, 64);
-      while (candidate.length < 5) {
+      while (candidate.length < 4) {
         candidate += Math.floor(1 + Math.random() * 9);
       }
       if (candidate === cleanUsername) continue;
@@ -305,7 +305,7 @@ exports.checkUsername = async (req, res) => {
 
     if (suggestions.length < 3) {
       let fallback = `${cleanBase}${Date.now().toString().slice(-4)}`;
-      while (fallback.length < 5) fallback += "1";
+      while (fallback.length < 4) fallback += "1";
       suggestions.push(fallback.slice(0, 64));
     }
 
@@ -332,8 +332,8 @@ exports.updateUsername = async (req, res) => {
     }
 
     const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "");
-    if (cleanUsername.length < 5 || cleanUsername.length > 64) {
-      return res.status(400).json({ error: "Username must be between 5 and 64 characters." });
+    if (cleanUsername.length < 4 || cleanUsername.length > 64) {
+      return res.status(400).json({ error: "Username must be between 4 and 64 characters." });
     }
     if (/^\d+$/.test(cleanUsername)) {
       return res.status(400).json({ error: "Username cannot consist only of numbers." });
@@ -353,7 +353,7 @@ exports.updateUsername = async (req, res) => {
       const s1 = `${base}${Math.floor(10 + Math.random() * 90)}`;
       const s2 = `${base}_01`;
       const s3 = `${base}${Math.floor(100 + Math.random() * 900)}`;
-      const suggestions = [s1, s2, s3].map((s) => (s.length < 5 ? s + "01" : s).slice(0, 64));
+      const suggestions = [s1, s2, s3].map((s) => (s.length < 4 ? s + "01" : s).slice(0, 64));
       return res.status(409).json({
         error: `Username @${cleanUsername} is already in use.`,
         available: false,

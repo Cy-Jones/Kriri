@@ -653,10 +653,10 @@ export default function Settings() {
       return;
     }
 
-    if (clean.length < 5) {
+    if (clean.length < 4) {
       setUsernameStatus({
         status: "error",
-        message: "Username must be at least 5 characters",
+        message: "Username must be at least 4 characters",
         suggestions: [],
       });
       return;

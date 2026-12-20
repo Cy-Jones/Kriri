@@ -158,8 +158,8 @@ export default function ClerkSignUpEnhancer({ containerRef, onResetClerk }) {
           return;
         }
 
-        if (clean.length < 5) {
-          setFeedback("taken", "Username must be at least 5 characters long.", []);
+        if (clean.length < 4) {
+          setFeedback("taken", "Username must be at least 4 characters long.", []);
           return;
         }
 
@@ -170,7 +170,8 @@ export default function ClerkSignUpEnhancer({ containerRef, onResetClerk }) {
 
         currentCheckedNameRef.current = clean;
         try {
-          const res = await fetch(`/api/auth/check-username?username=${encodeURIComponent(clean)}`);
+          const apiBase = (import.meta.env?.VITE_API_URL || "/api").replace(/\/+$/, "");
+          const res = await fetch(`${apiBase}/auth/check-username?username=${encodeURIComponent(clean)}`);
           const data = await res.json();
 
           if (currentCheckedNameRef.current !== clean) return;
@@ -195,8 +196,8 @@ export default function ClerkSignUpEnhancer({ containerRef, onResetClerk }) {
           return;
         }
 
-        if (clean.length < 5) {
-          setFeedback("taken", "Username must be at least 5 characters long.", []);
+        if (clean.length < 4) {
+          setFeedback("taken", "Username must be at least 4 characters long.", []);
           return;
         }
 
@@ -213,19 +214,19 @@ export default function ClerkSignUpEnhancer({ containerRef, onResetClerk }) {
       usernameInput.addEventListener("input", handleInput);
       usernameInput.addEventListener("blur", (e) => checkAvailability(e.target.value));
 
-      if (usernameInput.value && usernameInput.value.trim().length >= 5) {
+      if (usernameInput.value && usernameInput.value.trim().length >= 4) {
         checkAvailability(usernameInput.value);
       }
 
       const handleSubmitCapture = (e) => {
         const val = (usernameInput.value || "").trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "");
-        if (isTakenRef.current || val.length < 5 || /^\d+$/.test(val)) {
+        if (isTakenRef.current || val.length < 4 || /^\d+$/.test(val)) {
           e.preventDefault();
           e.stopImmediatePropagation();
           usernameInput.focus();
 
-          if (val.length < 5) {
-            setFeedback("taken", "Username must be at least 5 characters long.", []);
+          if (val.length < 4) {
+            setFeedback("taken", "Username must be at least 4 characters long.", []);
           } else if (/^\d+$/.test(val)) {
             setFeedback("taken", "Username cannot consist only of numbers.", []);
           }
