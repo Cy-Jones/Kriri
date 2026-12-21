@@ -1208,9 +1208,9 @@ export default function AppLayout() {
           className={`flex-1 min-h-0 bg-transparent ${
             location.pathname.startsWith("/inbox") || location.pathname.startsWith("/agent")
               ? "h-full overflow-hidden overscroll-y-contain"
-              : location.pathname.startsWith("/kanban") || location.pathname.startsWith("/tasks") || location.pathname === "/projects" || location.pathname === "/projects/"
+              : location.pathname.startsWith("/kanban") || location.pathname === "/tasks" || location.pathname === "/tasks/" || location.pathname === "/projects" || location.pathname === "/projects/"
                 ? "h-full overflow-hidden flex flex-col px-3.5 pt-2 pb-0 sm:px-4 sm:pt-3 sm:pb-0 md:px-6 lg:px-8 md:pt-4 md:pb-0 overscroll-y-contain"
-                : location.pathname.startsWith("/projects/")
+                : location.pathname.startsWith("/projects/") || location.pathname.startsWith("/tasks/")
                   ? "h-full overflow-hidden flex flex-col"
                   : "w-full md:h-full md:overflow-y-auto md:overflow-x-hidden px-3.5 pt-2 pb-8 sm:px-4 sm:pt-4 sm:pb-8 md:px-6 lg:px-8 md:py-6"
           }`}

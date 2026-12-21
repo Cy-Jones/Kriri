@@ -49,6 +49,10 @@ import { Switch } from "@/components/base/switch/switch";
 import { Kbd } from "@/components/base/kbd/kbd";
 import { Counter } from "@/components/base/badges/counter";
 import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@/components/base/segmented-control/segmented-control";
+import {
   MENU_DIVIDER_COMPACT,
   MENU_ITEM,
   MENU_ITEM_ACTIVE,
@@ -2356,20 +2360,26 @@ export default memo(function Tasks({ isActive = true }) {
 
   return (
     <div className="w-full flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
-      {/* ROW 1: Title & New Task Button (Matches Linear & Projects) */}
-      <div className="flex items-center justify-between gap-3 min-h-[38px] shrink-0">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+      {/* ROW 1: BoardUI Header matching Dashboard / Analytics / Team */}
+      <header className="flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={openMobileNav}
-            className="md:hidden p-1.5 -ml-1 text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white rounded-md hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
+            className="md:hidden p-1.5 -ml-1 text-foreground-icon-secondary hover:text-text-primary rounded-md hover:bg-background-secondary-hover transition-colors shrink-0 cursor-pointer"
             aria-label="Open menu"
           >
             <Menu size={18} strokeWidth={1.75} />
           </button>
-          <h1 className="text-base font-semibold tracking-tight text-zinc-900 dark:text-white truncate">
-            Issues
-          </h1>
+          <div className="min-w-0">
+            <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-[-0.02em] text-text-primary truncate">
+              Issues
+            </h1>
+            <p className="text-[12.5px] sm:text-[13px] text-text-secondary truncate tabular-nums">
+              {filteredTasks.length} {filteredTasks.length === 1 ? "issue" : "issues"}
+              {activeFiltersCount > 0 || searchQuery ? " matching filters" : " across workspace"}
+            </p>
+          </div>
         </div>
 
         {canManageIssues && (
@@ -2381,47 +2391,39 @@ export default memo(function Tasks({ isActive = true }) {
                 setCreateInitialStatus("Todo");
                 setIsCreateModalOpen(true);
               }}
-              className="h-[26px] sm:h-[28px] px-3 text-[11.5px] sm:text-[12px] rounded-full shrink-0"
+              className="!rounded-full px-3.5 shrink-0"
             >
               <Plus size={13} strokeWidth={2.2} />
               New Issue
             </Button>
           </ActionTooltip>
         )}
-      </div>
+      </header>
 
-      <div className="h-px bg-black/[0.06] dark:bg-white/[0.06] w-full my-3 shrink-0" />
+      <div className="h-px bg-separator-border w-full my-3 shrink-0" />
 
-      {/* ROW 2: Ownership Scope Tabs on Left & Controls on Right */}
+      {/* ROW 2: BoardUI SegmentedControl Scope Tabs on Left & Controls on Right */}
       <div className="flex items-center justify-between gap-3 mb-3 relative z-50 shrink-0">
-        {/* Left: Ownership Scope Tabs (Linear Style Pill Buttons) */}
-        <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto max-w-full">
-          {SCOPE_OPTIONS.map((opt) => {
-            const isActive = activeFilter === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => {
-                  startTransition(() => {
-                    setActiveFilter(opt.value);
-                  });
-                }}
-                className={`relative px-3.5 py-1.5 text-[12.5px] font-medium rounded-full transition-colors cursor-pointer select-none whitespace-nowrap ${
-                  isActive
-                    ? "text-zinc-900 dark:text-white"
-                    : "text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
-                }`}
-              >
-                {isActive && (
-                  <div
-                    className="absolute inset-0 bg-black/[0.08] dark:bg-white/[0.12] rounded-full pointer-events-none"
-                  />
-                )}
-                <span className="relative z-10">{opt.label}</span>
-              </button>
-            );
-          })}
+        <div className="overflow-x-auto no-scrollbar max-w-full">
+          <SegmentedControl
+            aria-label="Issue scope"
+            selectedKeys={[activeFilter]}
+            onSelectionChange={(keys) => {
+              const next = Array.from(keys)[0];
+              if (next) {
+                startTransition(() => {
+                  setActiveFilter(String(next));
+                });
+              }
+            }}
+            className="w-fit shrink-0"
+          >
+            {SCOPE_OPTIONS.map((opt) => (
+              <SegmentedControlItem key={opt.value} id={opt.value} className="text-caption-1-medium whitespace-nowrap">
+                {opt.label}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
         </div>
 
         {/* Right: Controls (Filter & Display Options - Linear Style) */}

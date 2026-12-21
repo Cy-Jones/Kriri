@@ -62,7 +62,18 @@ import {
   Calendar,
   Check,
   Sparkles,
+  MessageSquare,
+  Diamond,
+  Trash2,
+  Send,
+  CheckCircle2,
+  Circle,
 } from "lucide-react";
+import {
+  ActionMenu,
+  ActionMenuItem,
+  ActionMenuSeparator,
+} from "../components/ActionMenu";
 import TaskDetailsModal from "../components/TaskDetailsModal";
 import CreateTaskModal from "../components/CreateTaskModal";
 import ProjectHealthCard from "../components/ai/ProjectHealthCard";
@@ -130,10 +141,146 @@ export default function ProjectDetails() {
   const [isUploadingResource, setIsUploadingResource] = useState(false);
   const [isAddingLabel, setIsAddingLabel] = useState(false);
   const [labelDraft, setLabelDraft] = useState("");
+  const [titleDraft, setTitleDraft] = useState(() => project?.name || "");
+  const [summaryDraft, setSummaryDraft] = useState(() => project?.short_summary || "");
+
+  useEffect(() => {
+    setTitleDraft(project?.name || "");
+    setSummaryDraft(project?.short_summary || "");
+  }, [project?.id, project?.name, project?.short_summary]);
   const [updateMode, setUpdateMode] = useState("update");
   const [updateHealth, setUpdateHealth] = useState("On Track");
   const [updateBody, setUpdateBody] = useState("");
   const [isPostingUpdate, setIsPostingUpdate] = useState(false);
+
+  // Inline comment reply inside Overview Latest update card
+  const [isInlineCommentOpen, setIsInlineCommentOpen] = useState(false);
+  const [inlineCommentBody, setInlineCommentBody] = useState("");
+  const [isPostingInlineComment, setIsPostingInlineComment] = useState(false);
+
+  // Inline milestone composer (Overview, Milestones tab, & Sidebar "+")
+  const [isAddingMilestone, setIsAddingMilestone] = useState(false);
+  const [milestoneNameDraft, setMilestoneNameDraft] = useState("");
+  const [milestoneDescDraft, setMilestoneDescDraft] = useState("");
+  const [milestoneDateDraft, setMilestoneDateDraft] = useState("");
+  const [isSavingMilestone, setIsSavingMilestone] = useState(false);
+
+  const formatRelativeTime = (iso) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    if (diffSec < 60) return "just now";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  };
+
+  const handlePostInlineComment = async (e) => {
+    e?.preventDefault();
+    if (!canManageProjects || isPostingInlineComment) return;
+    const body = inlineCommentBody.trim();
+    if (!body) return;
+    setIsPostingInlineComment(true);
+    try {
+      const existing = Array.isArray(project?.updates) ? project.updates : [];
+      const newEntry = {
+        id: `cmt-${Date.now()}`,
+        kind: "comment",
+        health: null,
+        body,
+        author_name: user?.fullName || user?.firstName || "Team member",
+        author_avatar: user?.imageUrl || null,
+        created_at: new Date().toISOString(),
+      };
+      const nextUpdates = [newEntry, ...existing];
+      setProject((prev) => ({ ...prev, updates: nextUpdates }));
+      await api.put(`/projects/${id}`, { updates: nextUpdates });
+      setInlineCommentBody("");
+      setIsInlineCommentOpen(false);
+      playUiSound("success");
+      toast.info("Comment posted");
+    } catch (err) {
+      playUiSound("error");
+      toast.error(err?.message || "Failed to post comment");
+    } finally {
+      setIsPostingInlineComment(false);
+    }
+  };
+
+  const handleCreateMilestone = async (e) => {
+    e?.preventDefault();
+    if (!canManageProjects || isSavingMilestone) return;
+    const name = milestoneNameDraft.trim();
+    if (!name) return;
+    setIsSavingMilestone(true);
+    try {
+      const created = await api.post("/milestones", {
+        project_id: Number(project?.id || id),
+        name,
+        description: milestoneDescDraft.trim() || null,
+        due_date: milestoneDateDraft || null,
+        status: "Pending",
+      });
+      setProject((prev) => ({
+        ...prev,
+        milestones: [...(Array.isArray(prev?.milestones) ? prev.milestones : []), created],
+      }));
+      setMilestoneNameDraft("");
+      setMilestoneDescDraft("");
+      setMilestoneDateDraft("");
+      setIsAddingMilestone(false);
+      playUiSound("success");
+      toast.info("Milestone added");
+    } catch (err) {
+      playUiSound("error");
+      toast.error(err?.message || "Failed to add milestone");
+    } finally {
+      setIsSavingMilestone(false);
+    }
+  };
+
+  const handleToggleMilestoneStatus = async (ms) => {
+    if (!canManageProjects || !ms?.id) return;
+    const nextStatus = ms.status === "Completed" ? "Pending" : "Completed";
+    setProject((prev) => ({
+      ...prev,
+      milestones: (prev?.milestones || []).map((item) =>
+        item.id === ms.id ? { ...item, status: nextStatus } : item,
+      ),
+    }));
+    try {
+      await api.put(`/milestones/${ms.id}`, { status: nextStatus });
+      playUiSound("tap");
+    } catch (err) {
+      setProject((prev) => ({
+        ...prev,
+        milestones: (prev?.milestones || []).map((item) =>
+          item.id === ms.id ? { ...item, status: ms.status } : item,
+        ),
+      }));
+      toast.error(err?.message || "Failed to update milestone");
+    }
+  };
+
+  const handleDeleteMilestone = async (msId) => {
+    if (!canManageProjects || !msId) return;
+    const prevList = Array.isArray(project?.milestones) ? project.milestones : [];
+    setProject((prev) => ({
+      ...prev,
+      milestones: prevList.filter((item) => item.id !== msId),
+    }));
+    try {
+      await api.delete(`/milestones/${msId}`);
+      playUiSound("delete");
+      toast.info("Milestone deleted");
+    } catch (err) {
+      setProject((prev) => ({ ...prev, milestones: prevList }));
+      toast.error(err?.message || "Failed to delete milestone");
+    }
+  };
 
   const handlePostProjectUpdate = async (e) => {
     e?.preventDefault();
@@ -304,6 +451,10 @@ export default function ProjectDetails() {
     if (!isMobileSidebarOpen) return;
 
     const calculateMetrics = () => {
+      if (window.innerWidth >= 1024) {
+        setIsMobileSidebarOpen(false);
+        return;
+      }
       const screenH = window.screen?.height || window.innerHeight;
       const innerH = window.innerHeight;
       const bottomBarDiff = Math.max(screenH - innerH, 120);
@@ -635,7 +786,112 @@ export default function ProjectDetails() {
     );
   }
 
-  const renderPropertiesSidebar = (isMobile = false) => (
+  const renderMilestoneComposer = () => (
+    <form
+      onSubmit={handleCreateMilestone}
+      className="flex flex-col gap-2 rounded-xl border border-border-button-default bg-background-secondary-default/40 p-2.5 focus-within:border-accent-500/60 transition-colors"
+    >
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 rounded-lg bg-background-inner-default border border-separator-border px-3 py-2">
+        <Diamond size={14} className="text-amber-500 shrink-0" />
+        <input
+          type="text"
+          autoFocus
+          value={milestoneNameDraft}
+          onChange={(e) => setMilestoneNameDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setIsAddingMilestone(false);
+              setMilestoneNameDraft("");
+              setMilestoneDescDraft("");
+              setMilestoneDateDraft("");
+            }
+          }}
+          placeholder="Milestone name"
+          className="flex-1 min-w-[140px] bg-transparent text-body-2-semibold text-text-primary placeholder:text-text-placeholder focus:outline-none"
+        />
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setActivePicker(activePicker === "milestone-dueDate" ? null : "milestone-dueDate");
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border-button-default bg-background-secondary-default/60 hover:bg-dropdown-item-hover-background px-2.5 py-1 text-[11.5px] font-medium text-text-secondary hover:text-text-primary cursor-pointer transition-colors"
+            aria-label="Milestone target date"
+          >
+            <Calendar size={12} className="text-foreground-icon-tertiary shrink-0" />
+            <span className={cx("tabular-nums", milestoneDateDraft && "text-text-primary")}>
+              {milestoneDateDraft
+                ? (() => {
+                    const d = new Date(
+                      /^\d{4}-\d{2}-\d{2}$/.test(milestoneDateDraft)
+                        ? `${milestoneDateDraft}T00:00:00`
+                        : milestoneDateDraft,
+                    );
+                    return isNaN(d.getTime())
+                      ? milestoneDateDraft
+                      : d.toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        });
+                  })()
+                : "Set target date"}
+            </span>
+          </button>
+          {activePicker === "milestone-dueDate" && (
+            <DatePicker
+              align="right"
+              value={milestoneDateDraft}
+              onChange={(val) => setMilestoneDateDraft(val || "")}
+              onClose={() => setActivePicker(null)}
+              placeholder="Target date"
+            />
+          )}
+        </div>
+        <span className="hidden sm:inline text-[11.5px] text-text-tertiary tabular-nums shrink-0">
+          0 issues · 0%
+        </span>
+      </div>
+
+      <input
+        type="text"
+        value={milestoneDescDraft}
+        onChange={(e) => setMilestoneDescDraft(e.target.value)}
+        placeholder="Add a description..."
+        className="w-full bg-transparent px-2 py-1 text-body-2-regular text-text-secondary placeholder:text-text-placeholder focus:outline-none"
+      />
+
+      <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-separator-border">
+        <button
+          type="button"
+          onClick={() => {
+            setIsAddingMilestone(false);
+            setMilestoneNameDraft("");
+            setMilestoneDescDraft("");
+            setMilestoneDateDraft("");
+          }}
+          className="h-7 px-2.5 rounded-lg text-caption-1-medium text-text-secondary hover:bg-dropdown-item-hover-background hover:text-text-primary cursor-pointer"
+        >
+          Cancel
+        </button>
+        <Button
+          type="submit"
+          variant="primary"
+          size="small"
+          isDisabled={!milestoneNameDraft.trim() || isSavingMilestone}
+          className="h-7 px-3 rounded-lg"
+        >
+          {isSavingMilestone ? "Saving..." : "Add milestone"}
+        </Button>
+      </div>
+    </form>
+  );
+
+  const renderPropertiesSidebar = (isMobile = false) => {
+    const pickerPrefix = isMobile ? "mobile-sidebar" : "sidebar";
+    const recentUpdates = Array.isArray(project.updates) ? project.updates.slice(0, 3) : [];
+    return (
     <div className={`flex flex-col ${isMobile ? "gap-6" : "p-5 gap-7"}`}>
       {/* Properties section */}
       <div>
@@ -654,13 +910,13 @@ export default function ProjectDetails() {
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (canManageProjects) setActivePicker(activePicker === "sidebar-status" ? null : "sidebar-status");
+                  if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-status` ? null : `${pickerPrefix}-status`);
                 }}
               >
                 {getStatusIcon(normalizeProjectStatus(project.status))}
                 <span>{normalizeProjectStatus(project.status)}</span>
               </div>
-              {activePicker === "sidebar-status" && (
+              {activePicker === `${pickerPrefix}-status` && (
                 <StatusPicker
                   align="right"
                   value={normalizeProjectStatus(project.status)}
@@ -680,13 +936,13 @@ export default function ProjectDetails() {
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (canManageProjects) setActivePicker(activePicker === "sidebar-priority" ? null : "sidebar-priority");
+                  if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-priority` ? null : `${pickerPrefix}-priority`);
                 }}
               >
                 {getPriorityIcon(project.priority || "No priority")}
                 <span>{project.priority || "No priority"}</span>
               </div>
-              {activePicker === "sidebar-priority" && (
+              {activePicker === `${pickerPrefix}-priority` && (
                 <PriorityPicker
                   align="right"
                   value={project.priority}
@@ -705,13 +961,13 @@ export default function ProjectDetails() {
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (canManageProjects) setActivePicker(activePicker === "sidebar-health" ? null : "sidebar-health");
+                  if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-health` ? null : `${pickerPrefix}-health`);
                 }}
               >
                 {getHealthIcon(project.health || "On track")}
                 <span>{project.health || "On track"}</span>
               </div>
-              {activePicker === "sidebar-health" && (
+              {activePicker === `${pickerPrefix}-health` && (
                 <HealthPicker
                   align="right"
                   value={project.health || "On track"}
@@ -730,7 +986,7 @@ export default function ProjectDetails() {
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (canManageProjects) setActivePicker(activePicker === "sidebar-lead" ? null : "sidebar-lead");
+                  if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-lead` ? null : `${pickerPrefix}-lead`);
                 }}
               >
                 {project.lead ? (
@@ -762,7 +1018,7 @@ export default function ProjectDetails() {
                   </>
                 )}
               </div>
-              {activePicker === "sidebar-lead" && (
+              {activePicker === `${pickerPrefix}-lead` && (
                 <LeadPicker
                   align="right"
                   value={project.lead}
@@ -805,7 +1061,7 @@ export default function ProjectDetails() {
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (canManageProjects) setActivePicker(activePicker === "sidebar-startDate" ? null : "sidebar-startDate");
+                  if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-startDate` ? null : `${pickerPrefix}-startDate`);
                 }}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -820,7 +1076,7 @@ export default function ProjectDetails() {
                     : "Set start date"}
                 </span>
               </div>
-              {activePicker === "sidebar-startDate" && (
+              {activePicker === `${pickerPrefix}-startDate` && (
                 <DatePicker
                   align="right"
                   value={project.start_date}
@@ -840,7 +1096,7 @@ export default function ProjectDetails() {
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (canManageProjects) setActivePicker(activePicker === "sidebar-dueDate" ? null : "sidebar-dueDate");
+                  if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-dueDate` ? null : `${pickerPrefix}-dueDate`);
                 }}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -855,7 +1111,7 @@ export default function ProjectDetails() {
                     : "Set target date"}
                 </span>
               </div>
-              {activePicker === "sidebar-dueDate" && (
+              {activePicker === `${pickerPrefix}-dueDate` && (
                 <DatePicker
                   align="right"
                   value={project.due_date}
@@ -963,81 +1219,158 @@ export default function ProjectDetails() {
         <div className="flex items-center justify-between mb-3">
           <div
             onClick={() => handleTabChange("Milestones")}
-            className="flex items-center gap-1.5 text-[13px] font-semibold text-zinc-900 hover:text-zinc-700 dark:text-white dark:hover:text-[#d1d2d5] cursor-pointer"
+            className="flex items-center gap-1.5 text-[13px] font-semibold text-text-primary hover:opacity-80 cursor-pointer"
           >
             <span>Milestones</span>
-            <ChevronRight size={13} className="text-zinc-400 dark:text-[#85868a]" />
+            <ChevronRight size={13} className="text-foreground-icon-tertiary" />
           </div>
-          <button
-            onClick={() => handleTabChange("Milestones")}
-            className="text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-white p-0.5 rounded transition-colors"
-          >
-            <Plus size={14} />
-          </button>
+          {canManageProjects && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isMobile) setIsMobileSidebarOpen(false);
+                if (activeTab !== "Overview" && activeTab !== "Milestones") {
+                  handleTabChange("Milestones");
+                }
+                setIsAddingMilestone(true);
+              }}
+              className="text-foreground-icon-secondary hover:text-text-primary p-1 rounded-md hover:bg-dropdown-item-hover-background transition-colors cursor-pointer"
+              title="Add milestone"
+              aria-label="Add milestone"
+            >
+              <Plus size={14} />
+            </button>
+          )}
         </div>
         {project.milestones && project.milestones.length > 0 ? (
           <div className="flex flex-col gap-2">
-            {project.milestones.map((ms, idx) => (
-              <div
-                key={idx}
-                className={
-                  isMobile
-                    ? "flex items-center justify-between p-2.5 rounded-lg bg-black/[0.02] dark:bg-white/[0.02] border border-black/[0.06] dark:border-white/[0.05] text-[13px]"
-                    : "flex items-start gap-2 text-[13px] text-zinc-700 dark:text-[#d1d2d5]"
-                }
-              >
-                <div className="flex items-center gap-2">
-                  <svg className="text-[#5e6ad2] shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                  </svg>
-                  <span className="font-medium text-zinc-900 dark:text-[#d1d2d5]">{ms.name || ms.title}</span>
+            {project.milestones.map((ms, idx) => {
+              const isDone = ms.status === "Completed";
+              return (
+                <div
+                  key={ms.id || idx}
+                  className={
+                    isMobile
+                      ? "flex items-center justify-between p-2.5 rounded-lg bg-background-secondary-default/50 border border-separator-border text-[13px]"
+                      : "flex items-start justify-between gap-2 text-[13px] text-text-primary"
+                  }
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    <Diamond
+                      size={13}
+                      className={cx(
+                        "shrink-0 mt-0.5",
+                        isDone ? "text-emerald-500 fill-emerald-500/20" : "text-amber-500",
+                      )}
+                    />
+                    <span className={cx("font-medium leading-snug", isDone && "line-through text-text-tertiary")}>
+                      {ms.name || ms.title}
+                    </span>
+                  </div>
+                  {ms.due_date && (
+                    <span className="text-[11px] text-text-tertiary tabular-nums shrink-0">
+                      {new Date(ms.due_date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                    </span>
+                  )}
                 </div>
-                {isMobile && ms.due_date && (
-                  <span className="text-xs text-text-muted">
-                    {new Date(ms.due_date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                  </span>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
-          <p className="text-[12px] text-text-muted leading-relaxed">
+          <p className="text-[12px] text-text-tertiary leading-relaxed">
             Add milestones to organize work within your project and break it into more granular stages.
           </p>
         )}
       </div>
 
-      <hr className="border-black/[0.08] dark:border-white/[0.06]" />
+      <hr className="border-separator-border" />
 
-      {/* Activity section */}
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-1.5 text-[13px] font-semibold text-zinc-900 hover:text-zinc-700 dark:text-white dark:hover:text-[#d1d2d5] cursor-pointer">
+      {/* Activity Card (matching Image 3 reference) */}
+      <div className="rounded-xl border border-separator-border bg-background-secondary-default/40 p-3 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              if (isMobile) setIsMobileSidebarOpen(false);
+              handleTabChange("Activity");
+            }}
+            className="flex items-center gap-1 text-[13px] font-semibold text-text-primary hover:opacity-80 cursor-pointer"
+          >
             <span>Activity</span>
-            <ChevronRight size={13} className="text-zinc-400 dark:text-[#85868a]" />
-          </div>
+            <ChevronDown size={13} className="text-foreground-icon-tertiary" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (isMobile) setIsMobileSidebarOpen(false);
+              handleTabChange("Activity");
+            }}
+            className="text-[11.5px] font-medium text-text-tertiary hover:text-text-primary transition-colors cursor-pointer"
+          >
+            See all
+          </button>
         </div>
 
-        <div className="flex gap-3 text-[12px]">
-          <div className="w-5 h-5 rounded-full bg-[#f97373] text-white flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">
-            {(project.lead?.name || project.lead?.email || "C").charAt(0).toUpperCase()}
-          </div>
-          <div className="text-text-muted">
-            <span className="text-zinc-800 dark:text-[#d1d2d5] font-medium mr-1">
-              {project.lead?.name || project.lead?.email || "cyrusjones"}
-            </span>
-            created the project{" "}
-            <span className="ml-1">
-              {new Date(project.created_at).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-              })}
+        <div className="flex flex-col gap-2.5 text-[12px]">
+          {recentUpdates.map((upd) => {
+            const dotColor =
+              upd.kind === "comment"
+                ? "bg-accent-500"
+                : upd.health === "On Track"
+                  ? "bg-emerald-500"
+                  : upd.health === "At Risk"
+                    ? "bg-amber-500"
+                    : "bg-rose-500";
+            return (
+              <button
+                key={upd.id}
+                type="button"
+                onClick={() => {
+                  if (isMobile) setIsMobileSidebarOpen(false);
+                  handleTabChange("Activity");
+                }}
+                className="flex items-start gap-2.5 text-left hover:opacity-85 transition-opacity cursor-pointer"
+              >
+                <span className={cx("mt-0.5 size-4 rounded-full flex items-center justify-center shrink-0", dotColor)}>
+                  <span className="size-1.5 rounded-full bg-white" />
+                </span>
+                <span className="text-text-tertiary leading-snug min-w-0">
+                  <strong className="font-medium text-text-primary">
+                    {upd.author_name || "Team member"}
+                  </strong>{" "}
+                  {upd.kind === "comment" ? "commented" : "posted an update"} ·{" "}
+                  <span className="tabular-nums">{formatRelativeTime(upd.created_at)}</span>
+                </span>
+              </button>
+            );
+          })}
+
+          <div className="flex items-start gap-2.5">
+            <ProjectIconBadge
+              icon={project.icon}
+              color={project.icon_color}
+              size="sm"
+            />
+            <span className="text-text-tertiary leading-snug min-w-0">
+              <strong className="font-medium text-text-primary">
+                {project.creator?.name || project.lead?.name || "Owner"}
+              </strong>{" "}
+              created the project ·{" "}
+              <span className="tabular-nums">
+                {project.created_at
+                  ? new Date(project.created_at).toLocaleDateString("en-US", {
+                      month: "short",
+                      day: "numeric",
+                    })
+                  : "Recently"}
+              </span>
             </span>
           </div>
         </div>
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="w-full h-full flex flex-col gap-3 bg-background-full p-2 sm:p-3 text-text-primary overflow-hidden min-h-0">
@@ -1052,9 +1385,9 @@ export default function ProjectDetails() {
           >
             <Menu size={17} strokeWidth={1.75} />
           </button>
-          <Breadcrumb className="-ml-1">
+          <Breadcrumb className="-ml-1 min-w-0 overflow-hidden">
             <BreadcrumbList maxItems={4} className="flex-nowrap">
-              <BreadcrumbItem key="projects">
+              <BreadcrumbItem key="projects" className="shrink-0">
                 <BreadcrumbLink
                   render={(props) => (
                     <Link to="/projects" {...props}>
@@ -1064,7 +1397,10 @@ export default function ProjectDetails() {
                 />
               </BreadcrumbItem>
 
-              <BreadcrumbItem key={`project-${project.id}`}>
+              <BreadcrumbItem
+                key={`project-${project.id}`}
+                className={cx("min-w-0", activeTab !== "Overview" && "hidden sm:inline-flex")}
+              >
                 <BreadcrumbSeparator />
                 {activeTab === "Overview" ? (
                   <BreadcrumbPage className="font-semibold inline-flex items-center gap-1.5">
@@ -1113,7 +1449,7 @@ export default function ProjectDetails() {
         </div>
 
         {/* Right Action Icons */}
-        <div className="flex items-center gap-1 shrink-0 text-foreground-icon-secondary">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 text-foreground-icon-secondary">
           <button
             type="button"
             onClick={() => setIsStarred(!isStarred)}
@@ -1184,7 +1520,7 @@ export default function ProjectDetails() {
         {/* Left Main Card */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0 rounded-2xl bg-background-secondary-default p-2 gap-2">
           {/* BoardUI SegmentedControl Tab Bar */}
-          <div className="flex items-center justify-between gap-2 px-1 shrink-0">
+          <div className="flex items-center justify-between gap-2 px-1 shrink-0 overflow-x-auto no-scrollbar max-w-full">
             <SegmentedControl
               aria-label="Project sections"
               selectedKeys={[activeTab]}
@@ -1192,7 +1528,7 @@ export default function ProjectDetails() {
                 const next = Array.from(keys)[0];
                 if (next) handleTabChange(String(next));
               }}
-              className="w-fit"
+              className="w-fit shrink-0"
             >
               <SegmentedControlItem id="Overview" className="text-caption-1-medium">
                 Overview
@@ -1285,13 +1621,90 @@ export default function ProjectDetails() {
                 )}
               </div>
 
-              {/* Title & Subtitle */}
-              <h1 className="text-xl sm:text-2xl font-bold text-foreground mb-2 tracking-tight">
-                {project.name}
-              </h1>
-              <p className="text-text-muted text-[13px] leading-relaxed mb-6">
-                A collaborative workspace for managing projects, tasks, and team workflows.
-              </p>
+              {/* Title & Short Summary (inline-editable, persisted to Postgres) */}
+              {canManageProjects ? (
+                <div className="flex flex-col gap-1.5 mb-6">
+                  <textarea
+                    ref={(el) => {
+                      if (el) {
+                        el.style.height = "auto";
+                        el.style.height = `${el.scrollHeight}px`;
+                      }
+                    }}
+                    rows={1}
+                    value={titleDraft}
+                    onChange={(e) => {
+                      setTitleDraft(e.target.value);
+                      e.currentTarget.style.height = "auto";
+                      e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      } else if (e.key === "Escape") {
+                        setTitleDraft(project.name || "");
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    onBlur={() => {
+                      const trimmed = titleDraft.trim();
+                      if (!trimmed) {
+                        setTitleDraft(project.name || "");
+                        return;
+                      }
+                      if (trimmed !== project.name) {
+                        updateProjectProperty("name", trimmed);
+                      }
+                    }}
+                    placeholder="Project name"
+                    aria-label="Project name"
+                    className="w-full bg-transparent border-none text-xl sm:text-2xl font-bold text-text-primary tracking-tight leading-snug placeholder:text-text-placeholder focus:outline-none p-0 resize-none overflow-hidden rounded-md hover:bg-background-secondary-default/40 focus:bg-transparent transition-colors"
+                  />
+                  <textarea
+                    ref={(el) => {
+                      if (el) {
+                        el.style.height = "auto";
+                        el.style.height = `${el.scrollHeight}px`;
+                      }
+                    }}
+                    rows={1}
+                    value={summaryDraft}
+                    onChange={(e) => {
+                      setSummaryDraft(e.target.value);
+                      e.currentTarget.style.height = "auto";
+                      e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      } else if (e.key === "Escape") {
+                        setSummaryDraft(project.short_summary || "");
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    onBlur={() => {
+                      const trimmed = summaryDraft.trim();
+                      if (trimmed !== (project.short_summary || "")) {
+                        updateProjectProperty("short_summary", trimmed || null);
+                      }
+                    }}
+                    placeholder="Add a short summary..."
+                    aria-label="Project short summary"
+                    className="w-full bg-transparent border-none text-[13.5px] leading-relaxed text-text-secondary placeholder:text-text-placeholder focus:outline-none p-0 resize-none overflow-hidden rounded-md hover:bg-background-secondary-default/40 focus:bg-transparent transition-colors"
+                  />
+                </div>
+              ) : (
+                <>
+                  <h1 className="text-xl sm:text-2xl font-bold text-text-primary mb-2 tracking-tight">
+                    {project.name}
+                  </h1>
+                  <p className="text-text-secondary text-[13.5px] leading-relaxed mb-6">
+                    {project.short_summary || "No summary provided."}
+                  </p>
+                </>
+              )}
 
               {/* AI Project Health & Risk Intelligence Card */}
               {canUseAIReadOnly && <ProjectHealthCard projectId={id} />}
@@ -1439,15 +1852,64 @@ export default function ProjectDetails() {
                     </div>
                   )}
 
-                  {/* More Properties button */}
-                  <button
-                    type="button"
-                    onClick={() => setIsMobileSidebarOpen(true)}
-                    className="w-7 h-[26px] rounded-md bg-black/[0.03] hover:bg-black/[0.06] border border-black/[0.08] text-zinc-500 hover:text-zinc-900 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] dark:border-white/[0.06] dark:text-[#8a8f98] dark:hover:text-white flex items-center justify-center transition-colors"
-                    title="View all properties"
+                  {/* More Properties ActionMenu (replaces broken desktop button) */}
+                  <ActionMenu
+                    trigger={
+                      <button
+                        type="button"
+                        aria-label="More project actions"
+                        title="More actions"
+                        className="w-7 h-[26px] rounded-md bg-background-secondary-default hover:bg-dropdown-item-hover-background border border-border-button-default text-foreground-icon-secondary hover:text-text-primary flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <MoreHorizontal size={13} />
+                      </button>
+                    }
                   >
-                    <MoreHorizontal size={13} />
-                  </button>
+                    <ActionMenuItem
+                      onClick={() => {
+                        if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+                          setIsSidebarOpen((prev) => !prev);
+                        } else {
+                          setIsMobileSidebarOpen(true);
+                        }
+                      }}
+                    >
+                      <PanelRight size={14} className="text-foreground-icon-secondary shrink-0" />
+                      <span>Toggle properties panel</span>
+                    </ActionMenuItem>
+                    <ActionMenuItem
+                      onClick={async () => {
+                        const ok = await copyTextToClipboard(window.location.href);
+                        if (ok) toast.info("Project link copied");
+                      }}
+                    >
+                      <Link2 size={14} className="text-foreground-icon-secondary shrink-0" />
+                      <span>Copy project link</span>
+                    </ActionMenuItem>
+                    {canManageProjects && (
+                      <>
+                        <ActionMenuSeparator />
+                        <ActionMenuItem
+                          onClick={() => {
+                            setUpdateMode("update");
+                            if (project?.health) setUpdateHealth(project.health);
+                            handleTabChange("Activity");
+                          }}
+                        >
+                          <SquarePen size={14} className="text-foreground-icon-secondary shrink-0" />
+                          <span>Write project update</span>
+                        </ActionMenuItem>
+                        <ActionMenuItem onClick={() => setIsAddingMilestone(true)}>
+                          <Diamond size={14} className="text-foreground-icon-secondary shrink-0" />
+                          <span>Add milestone</span>
+                        </ActionMenuItem>
+                        <ActionMenuItem onClick={() => setIsAddingResource(true)}>
+                          <Upload size={14} className="text-foreground-icon-secondary shrink-0" />
+                          <span>Add resource or file</span>
+                        </ActionMenuItem>
+                      </>
+                    )}
+                  </ActionMenu>
                 </div>
               </div>
 
@@ -1633,24 +2095,230 @@ export default function ProjectDetails() {
                 )}
               </div>
 
-              {/* Project Update — opens Activity tab in Update composer mode */}
-              {canManageProjects && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUpdateMode("update");
-                    if (project?.health) setUpdateHealth(project.health);
-                    handleTabChange("Activity");
-                  }}
-                  className="inline-flex items-center gap-2 py-1.5 mb-6 text-body-2-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer group"
-                >
-                  <SquarePen
-                    size={14}
-                    className="text-foreground-icon-tertiary group-hover:text-text-primary transition-colors"
-                  />
-                  <span>Write first project update</span>
-                </button>
-              )}
+              {/* Latest Update Card (Images 1 & 2) — replaces "Write first project update" once posted */}
+              {(() => {
+                const updatesList = Array.isArray(project.updates) ? project.updates : [];
+                const latestUpdate = updatesList.find((u) => u.kind === "update") || updatesList[0] || null;
+                const commentCount = updatesList.filter((u) => u.kind === "comment").length;
+
+                if (!latestUpdate) {
+                  return canManageProjects ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUpdateMode("update");
+                        if (project?.health) setUpdateHealth(project.health);
+                        handleTabChange("Activity");
+                      }}
+                      className="inline-flex items-center gap-2 py-1.5 mb-6 text-body-2-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer group"
+                    >
+                      <SquarePen
+                        size={14}
+                        className="text-foreground-icon-tertiary group-hover:text-text-primary transition-colors"
+                      />
+                      <span>Write first project update</span>
+                    </button>
+                  ) : null;
+                }
+
+                const healthLabel = latestUpdate.health || project.health || "On Track";
+                const healthColor =
+                  healthLabel === "On Track"
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : healthLabel === "At Risk"
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-rose-500";
+                const healthDot =
+                  healthLabel === "On Track"
+                    ? "bg-emerald-500"
+                    : healthLabel === "At Risk"
+                      ? "bg-amber-500"
+                      : "bg-rose-500";
+
+                return (
+                  <div className="mb-7 rounded-2xl border border-separator-border bg-background-secondary-default/40 p-4 flex flex-col gap-3">
+                    {/* Header */}
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleTabChange("Activity")}
+                        className="inline-flex items-center gap-1 text-caption-1-semibold text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+                      >
+                        <span>Latest update</span>
+                        <ChevronDown size={13} className="text-foreground-icon-tertiary" />
+                      </button>
+
+                      {canManageProjects && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUpdateMode("update");
+                            if (project?.health) setUpdateHealth(project.health);
+                            handleTabChange("Activity");
+                          }}
+                          className="inline-flex items-center gap-1.5 text-caption-1-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+                        >
+                          <SquarePen size={13} />
+                          <span>Update</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Inner Update Surface */}
+                    <div className="rounded-xl bg-background-inner-default border border-separator-border/70 p-3.5 flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                          {latestUpdate.kind === "update" && (
+                            <span className={cx("inline-flex items-center gap-1.5 text-[12px] font-semibold shrink-0", healthColor)}>
+                              <span className={cx("size-2 rounded-full", healthDot)} />
+                              <span>{healthLabel}</span>
+                            </span>
+                          )}
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {latestUpdate.author_avatar ? (
+                              <img
+                                src={latestUpdate.author_avatar}
+                                alt={latestUpdate.author_name || "Author"}
+                                className="size-4 rounded-full object-cover shrink-0"
+                              />
+                            ) : (
+                              <span
+                                className={cx(
+                                  "size-4 rounded-full flex items-center justify-center text-[9px] font-semibold text-white shrink-0",
+                                  getAvatarColor(latestUpdate.author_name || "U"),
+                                )}
+                              >
+                                {(latestUpdate.author_name || "U").charAt(0).toUpperCase()}
+                              </span>
+                            )}
+                            <span className="text-[12.5px] font-medium text-text-primary truncate">
+                              {latestUpdate.author_name || "Team member"}
+                            </span>
+                            <span className="text-[12px] text-text-tertiary tabular-nums shrink-0">
+                              {formatRelativeTime(latestUpdate.created_at)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <ActionMenu
+                          trigger={
+                            <button
+                              type="button"
+                              aria-label="Update options"
+                              className="size-6 flex items-center justify-center rounded-md text-foreground-icon-tertiary hover:text-text-primary hover:bg-dropdown-item-hover-background cursor-pointer shrink-0"
+                            >
+                              <MoreHorizontal size={13} />
+                            </button>
+                          }
+                        >
+                          <ActionMenuItem onClick={() => handleTabChange("Activity")}>
+                            <MessageSquare size={13} className="text-foreground-icon-secondary shrink-0" />
+                            <span>View all activity</span>
+                          </ActionMenuItem>
+                          {canManageProjects && (
+                            <>
+                              <ActionMenuSeparator />
+                              <ActionMenuItem
+                                destructive
+                                onClick={() => handleDeleteProjectUpdate(latestUpdate.id)}
+                              >
+                                <Trash2 size={13} className="shrink-0" />
+                                <span>Delete update</span>
+                              </ActionMenuItem>
+                            </>
+                          )}
+                        </ActionMenu>
+                      </div>
+
+                      <p className="text-body-2-regular text-text-primary whitespace-pre-wrap leading-relaxed">
+                        {latestUpdate.body}
+                      </p>
+
+                      {latestUpdate.kind === "update" && (
+                        <div className="grid grid-cols-[90px_1fr] gap-y-1.5 border-l-2 border-separator-border pl-3 py-0.5 text-[12px]">
+                          <span className="text-text-tertiary">Priority</span>
+                          <span className="inline-flex items-center gap-1.5 text-text-primary">
+                            {getPriorityIcon(project.priority || "No priority")}
+                            <span>{project.priority || "No priority"}</span>
+                          </span>
+                          <span className="text-text-tertiary">Lead</span>
+                          <span className="text-text-primary">
+                            {project.lead?.name || "Unassigned"}
+                          </span>
+                          <span className="text-text-tertiary">Target date</span>
+                          <span className="text-text-primary tabular-nums">
+                            {project.due_date
+                              ? new Date(project.due_date).toLocaleDateString("en-US", {
+                                  month: "short",
+                                  day: "numeric",
+                                  year: "numeric",
+                                })
+                              : "Not set"}
+                          </span>
+                          <span className="text-text-tertiary">Start date</span>
+                          <span className="text-text-primary tabular-nums">
+                            {project.start_date
+                              ? new Date(project.start_date).toLocaleDateString("en-US", {
+                                  month: "short",
+                                  day: "numeric",
+                                  year: "numeric",
+                                })
+                              : "Not set"}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Footer action row (Image 1/2 inline comment toggle) */}
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setIsInlineCommentOpen((prev) => !prev)}
+                          className={cx(
+                            "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-medium transition-colors cursor-pointer",
+                            isInlineCommentOpen
+                              ? "bg-dropdown-item-hover-background text-text-primary"
+                              : "text-text-tertiary hover:text-text-primary hover:bg-dropdown-item-hover-background",
+                          )}
+                          title="Leave a comment"
+                        >
+                          <MessageSquare size={13} />
+                          {commentCount > 0 && <span className="tabular-nums">{commentCount}</span>}
+                        </button>
+                      </div>
+
+                      {isInlineCommentOpen && canManageProjects && (
+                        <form
+                          onSubmit={handlePostInlineComment}
+                          className="flex items-center gap-2 rounded-xl border border-border-button-default bg-background-secondary-default/50 px-3 py-2 focus-within:border-accent-500/60 transition-colors"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={inlineCommentBody}
+                            onChange={(e) => setInlineCommentBody(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                setIsInlineCommentOpen(false);
+                                setInlineCommentBody("");
+                              }
+                            }}
+                            placeholder="Leave a comment..."
+                            className="flex-1 min-w-0 bg-transparent text-body-2-regular text-text-primary placeholder:text-text-placeholder focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!inlineCommentBody.trim() || isPostingInlineComment}
+                            className="size-7 rounded-lg bg-accent-500 hover:bg-accent-600 text-white flex items-center justify-center disabled:opacity-40 cursor-pointer shrink-0 transition-colors"
+                            aria-label="Send comment"
+                          >
+                            <Send size={13} />
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Description Section — seamless directly on main background (no box) */}
               <div className="mb-8">
@@ -1670,66 +2338,128 @@ export default function ProjectDetails() {
                 {isDescriptionExpanded && (
                   canManageProjects ? (
                     <textarea
+                      ref={(el) => {
+                        if (el) {
+                          el.style.height = "auto";
+                          el.style.height = `${Math.max(200, el.scrollHeight)}px`;
+                        }
+                      }}
                       defaultValue={project.description || ""}
                       placeholder="Add a project description..."
+                      onInput={(e) => {
+                        const el = e.currentTarget;
+                        el.style.height = "auto";
+                        el.style.height = `${Math.max(200, el.scrollHeight)}px`;
+                      }}
                       onBlur={(e) => {
                         if (e.target.value !== project.description) {
                           updateProjectProperty("description", e.target.value);
                         }
                       }}
-                      className="w-full min-h-[120px] text-body-regular leading-relaxed text-text-primary placeholder:text-text-placeholder whitespace-pre-wrap bg-transparent border-none focus:outline-none p-0 resize-none"
+                      className="w-full min-h-[200px] sm:min-h-[240px] text-[15px] leading-7 text-text-primary placeholder:text-text-placeholder whitespace-pre-wrap bg-transparent border-none focus:outline-none p-0 resize-none overflow-hidden"
                     />
                   ) : (
-                    <div className="text-body-regular leading-relaxed text-text-secondary whitespace-pre-wrap">
+                    <div className="min-h-[120px] text-[15px] leading-7 text-text-secondary whitespace-pre-wrap">
                       {project.description || "No description provided."}
                     </div>
                   )
                 )}
               </div>
 
-              {/* Milestones in Overview */}
-              <div className="mb-8">
-                <div
-                  onClick={() => handleTabChange("Milestones")}
-                  className="flex items-center gap-1.5 text-[13px] text-zinc-500 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white cursor-pointer py-1 transition-colors"
-                >
-                  <Plus size={14} />
-                  <span>Milestone</span>
+              {/* Milestones in Overview (Image 4 inline composer + BoardUI rows) */}
+              <div className="mb-8 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-caption-1-semibold text-text-tertiary">
+                    Milestones
+                  </span>
+                  {canManageProjects && !isAddingMilestone && (
+                    <button
+                      type="button"
+                      onClick={() => setIsAddingMilestone(true)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-caption-1-medium text-text-secondary hover:text-text-primary hover:bg-dropdown-item-hover-background transition-colors cursor-pointer"
+                    >
+                      <Plus size={13} />
+                      <span>Milestone</span>
+                    </button>
+                  )}
                 </div>
+
                 {project.milestones && project.milestones.length > 0 && (
-                  <div className="flex flex-col gap-2 mt-3">
-                    {project.milestones.map((ms, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center justify-between p-2.5 rounded-lg bg-black/[0.02] dark:bg-white/[0.02] border border-black/[0.06] dark:border-white/[0.05] text-[13px]"
-                      >
-                        <div className="flex items-center gap-2">
-                          <svg
-                            className="text-[#5e6ad2] shrink-0"
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                          </svg>
-                          <span className="text-foreground font-medium">{ms.name || ms.title}</span>
+                  <div className="flex flex-col gap-2">
+                    {project.milestones.map((ms, idx) => {
+                      const isDone = ms.status === "Completed";
+                      return (
+                        <div
+                          key={ms.id || idx}
+                          className="group flex flex-col gap-1 p-3 rounded-xl bg-background-secondary-default/40 border border-separator-border text-[13px]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <button
+                                type="button"
+                                disabled={!canManageProjects || !ms.id}
+                                onClick={() => handleToggleMilestoneStatus(ms)}
+                                className="shrink-0 cursor-pointer disabled:cursor-default"
+                                title={isDone ? "Mark pending" : "Mark completed"}
+                              >
+                                {isDone ? (
+                                  <CheckCircle2 size={15} className="text-emerald-500" />
+                                ) : (
+                                  <Diamond size={14} className="text-amber-500" />
+                                )}
+                              </button>
+                              <span
+                                className={cx(
+                                  "font-medium truncate",
+                                  isDone ? "line-through text-text-tertiary" : "text-text-primary",
+                                )}
+                              >
+                                {ms.name || ms.title}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[11.5px] text-text-tertiary tabular-nums">
+                                {ms.due_date
+                                  ? new Date(ms.due_date).toLocaleDateString("en-US", {
+                                      month: "short",
+                                      day: "numeric",
+                                    })
+                                  : "No target date"}
+                              </span>
+                              {canManageProjects && ms.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteMilestone(ms.id)}
+                                  className="opacity-0 group-hover:opacity-100 p-1 rounded text-foreground-icon-tertiary hover:text-rose-500 hover:bg-rose-500/10 transition-all cursor-pointer"
+                                  title="Delete milestone"
+                                >
+                                  <Trash2 size={12.5} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          {ms.description && (
+                            <p className="text-[12.5px] text-text-secondary pl-6 leading-relaxed">
+                              {ms.description}
+                            </p>
+                          )}
                         </div>
-                        <span className="text-xs text-text-muted">
-                          {ms.due_date
-                            ? new Date(ms.due_date).toLocaleDateString("en-US", {
-                                month: "short",
-                                day: "numeric",
-                              })
-                            : ""}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
+                )}
+
+                {canManageProjects && isAddingMilestone && renderMilestoneComposer()}
+
+                {canManageProjects && !isAddingMilestone && (!project.milestones || project.milestones.length === 0) && (
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingMilestone(true)}
+                    className="flex items-center gap-1.5 text-body-2-medium text-text-secondary hover:text-text-primary cursor-pointer py-1 transition-colors w-fit"
+                  >
+                    <Plus size={14} />
+                    <span>Milestone</span>
+                  </button>
                 )}
               </div>
             </div>
@@ -1966,74 +2696,117 @@ export default function ProjectDetails() {
             </div>
           )}
 
-          {deferredTab === "Milestones" &&
-            (project.milestones && project.milestones.length > 0 ? (
-              <div className="flex flex-col gap-4 mt-2 w-full">
-                {project.milestones.map((ms, idx) => (
-                  <div
-                    key={idx}
-                    className="p-4 rounded-xl border border-border bg-surface flex flex-col gap-2 shadow-2xs"
+          {deferredTab === "Milestones" && (
+            <div className="mx-auto w-full max-w-3xl flex flex-col gap-4 pb-8">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-body-semibold text-text-primary">Milestones</h2>
+                {canManageProjects && !isAddingMilestone && (
+                  <Button
+                    variant="primary"
+                    size="small"
+                    onClick={() => setIsAddingMilestone(true)}
+                    className="!rounded-full px-3.5"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <svg
-                          className="text-[#5e6ad2]"
-                          width="16"
-                          height="16"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                        </svg>
-                        <span className="font-semibold text-foreground text-[14px]">
-                          {ms.name || ms.title}
-                        </span>
+                    <Plus size={13} strokeWidth={2.2} />
+                    <span>Milestone</span>
+                  </Button>
+                )}
+              </div>
+
+              {canManageProjects && isAddingMilestone && renderMilestoneComposer()}
+
+              {project.milestones && project.milestones.length > 0 ? (
+                <div className="flex flex-col gap-2.5">
+                  {project.milestones.map((ms, idx) => {
+                    const isDone = ms.status === "Completed";
+                    return (
+                      <div
+                        key={ms.id || idx}
+                        className="group p-4 rounded-xl border border-separator-border bg-background-secondary-default/40 flex flex-col gap-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <button
+                              type="button"
+                              disabled={!canManageProjects || !ms.id}
+                              onClick={() => handleToggleMilestoneStatus(ms)}
+                              className="shrink-0 cursor-pointer disabled:cursor-default"
+                              title={isDone ? "Mark pending" : "Mark completed"}
+                            >
+                              {isDone ? (
+                                <CheckCircle2 size={16} className="text-emerald-500" />
+                              ) : (
+                                <Diamond size={15} className="text-amber-500" />
+                              )}
+                            </button>
+                            <span
+                              className={cx(
+                                "font-semibold text-[14px] truncate",
+                                isDone ? "line-through text-text-tertiary" : "text-text-primary",
+                              )}
+                            >
+                              {ms.name || ms.title}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <span className="text-xs text-text-tertiary tabular-nums">
+                              {ms.due_date
+                                ? new Date(ms.due_date).toLocaleDateString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                    year: "numeric",
+                                  })
+                                : "No target date"}
+                            </span>
+                            {canManageProjects && ms.id && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMilestone(ms.id)}
+                                className="opacity-0 group-hover:opacity-100 p-1 rounded text-foreground-icon-tertiary hover:text-rose-500 hover:bg-rose-500/10 transition-all cursor-pointer"
+                                title="Delete milestone"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {ms.description && (
+                          <p className="text-[13px] text-text-secondary pl-6 leading-relaxed">
+                            {ms.description}
+                          </p>
+                        )}
                       </div>
-                      <span className="text-xs text-text-muted">
-                        {ms.due_date
-                          ? new Date(ms.due_date).toLocaleDateString()
-                          : "No date"}
-                      </span>
+                    );
+                  })}
+                </div>
+              ) : (
+                !isAddingMilestone && (
+                  <div className="flex flex-col items-center justify-center max-w-md mx-auto text-center py-14 gap-3">
+                    <div className="size-12 rounded-2xl bg-background-secondary-default border border-separator-border flex items-center justify-center text-amber-500">
+                      <Diamond size={20} />
                     </div>
-                    {ms.description && (
-                      <p className="text-[13px] text-zinc-600 dark:text-[#a1a1aa] ml-6">
-                        {ms.description}
-                      </p>
+                    <h2 className="text-[15px] font-semibold text-text-primary">
+                      No milestones yet
+                    </h2>
+                    <p className="text-[13px] text-text-secondary leading-relaxed">
+                      Project milestones such as key deliverables and target dates will appear here.
+                    </p>
+                    {canManageProjects && (
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        onClick={() => setIsAddingMilestone(true)}
+                        className="mt-1 rounded-lg"
+                      >
+                        <Plus size={13} />
+                        <span>Add first milestone</span>
+                      </Button>
                     )}
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center h-full max-w-md mx-auto text-center mt-20">
-                <div className="w-16 h-16 bg-black/[0.03] border border-black/[0.08] dark:bg-white/[0.03] dark:border-white/[0.05] rounded-2xl flex items-center justify-center text-zinc-400 dark:text-[#8a8f98] shadow-sm relative overflow-hidden mb-6">
-                  <div className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-8 bg-zinc-900/10 dark:bg-white/20 blur-xl rounded-full" />
-                  <svg
-                    width="24"
-                    height="24"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M5 12h14" />
-                    <path d="M12 5v14" />
-                  </svg>
-                </div>
-                <h2 className="text-[16px] font-semibold text-foreground mb-3">
-                  No milestones yet
-                </h2>
-                <p className="text-[14px] text-text-muted leading-relaxed">
-                  Project milestones such as key deliverables and dates will
-                  appear here.
-                </p>
-              </div>
-            ))}
+                )
+              )}
+            </div>
+          )}
 
           {deferredTab === "Issues" && (
             <div className="flex-1 flex flex-col min-h-0">

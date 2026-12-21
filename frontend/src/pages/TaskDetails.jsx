@@ -108,6 +108,14 @@ export default function TaskDetails() {
   const [loading, setLoading] = useState(() => !task);
 
   const descriptionRef = useRef(null);
+  const titleRef = useRef(null);
+
+  useEffect(() => {
+    if (titleRef.current) {
+      titleRef.current.style.height = "auto";
+      titleRef.current.style.height = `${titleRef.current.scrollHeight}px`;
+    }
+  }, [title, loading]);
 
   useEffect(() => {
     if (descriptionRef.current) {
@@ -149,7 +157,9 @@ export default function TaskDetails() {
 
   const [isStarred, setIsStarred] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true,
+  );
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
 
   const commentInputRef = useRef(null);
@@ -766,9 +776,9 @@ export default function TaskDetails() {
           >
             <Menu size={17} strokeWidth={1.75} />
           </button>
-          <Breadcrumb className="-ml-1">
+          <Breadcrumb className="-ml-1 min-w-0 overflow-hidden">
             <BreadcrumbList maxItems={4} className="flex-nowrap">
-              <BreadcrumbItem key="issues">
+              <BreadcrumbItem key="issues" className="shrink-0">
                 <BreadcrumbLink
                   render={(props) => (
                     <Link to="/tasks" {...props}>
@@ -779,14 +789,14 @@ export default function TaskDetails() {
               </BreadcrumbItem>
 
               {task?.project_name && (
-                <BreadcrumbItem key={`project-${task.project_id}`}>
+                <BreadcrumbItem key={`project-${task.project_id}`} className="hidden sm:inline-flex min-w-0">
                   <BreadcrumbSeparator />
                   <BreadcrumbLink
                     render={(props) => (
                       <Link
                         to={`/projects/${task.project_id}`}
                         {...props}
-                        className={cx(props.className, "inline-flex items-center gap-1.5")}
+                        className={cx(props.className, "inline-flex items-center gap-1.5 min-w-0")}
                       >
                         <ProjectIconBadge
                           icon={task.project_icon}
@@ -802,10 +812,10 @@ export default function TaskDetails() {
                 </BreadcrumbItem>
               )}
 
-              <BreadcrumbItem key={`task-${task.id}`}>
+              <BreadcrumbItem key={`task-${task.id}`} className="min-w-0">
                 <BreadcrumbSeparator />
-                <BreadcrumbPage className="min-w-0">
-                  <span className="font-mono font-semibold shrink-0 text-text-primary">
+                <BreadcrumbPage className="min-w-0 inline-flex items-center gap-1.5">
+                  <span className="font-mono font-semibold truncate text-text-primary">
                     {taskIdentifier}
                   </span>
                   {task.title && (
@@ -817,14 +827,17 @@ export default function TaskDetails() {
               </BreadcrumbItem>
             </BreadcrumbList>
           </Breadcrumb>
+        </div>
 
+        {/* Right Action Icons + BoardUI ActionMenu */}
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           <button
             type="button"
             onClick={() => {
               playUiSound("tap");
               setIsStarred(!isStarred);
             }}
-            className="p-1.5 rounded-lg text-foreground-icon-tertiary hover:text-amber-500 hover:bg-dropdown-item-hover-background transition-colors cursor-pointer shrink-0"
+            className="size-8 flex items-center justify-center rounded-lg text-foreground-icon-tertiary hover:text-amber-500 hover:bg-dropdown-item-hover-background transition-colors cursor-pointer shrink-0"
             title={isStarred ? "Starred" : "Star issue"}
             aria-label={isStarred ? "Unstar issue" : "Star issue"}
           >
@@ -833,10 +846,6 @@ export default function TaskDetails() {
               className={isStarred ? "text-amber-500 fill-amber-500" : ""}
             />
           </button>
-        </div>
-
-        {/* Right Action Icons + BoardUI ActionMenu */}
-        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={handleCopyLink}
@@ -914,9 +923,9 @@ export default function TaskDetails() {
       </div>
 
       {/* 2. FRAMED BOARDUI SPLIT-CARDS */}
-      <div className="flex-1 flex flex-col md:flex-row gap-3 min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row gap-3 min-h-0 overflow-y-auto md:overflow-hidden">
         {/* Left: Main Content Column */}
-        <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar">
+        <div className="w-full md:flex-1 min-w-0 md:overflow-y-auto custom-scrollbar shrink-0 md:shrink">
           <div className="mx-auto w-full max-w-3xl flex flex-col gap-3 pb-10">
             {organization && !canManageIssues && (
               <RoleAccessNotice
@@ -950,6 +959,7 @@ export default function TaskDetails() {
 
               <div className="rounded-2lg bg-background-inner-default p-4 sm:p-5 shadow-card flex flex-col gap-3">
                 <textarea
+                  ref={titleRef}
                   rows={1}
                   value={title}
                   readOnly={!canManageIssues}
@@ -1175,7 +1185,7 @@ export default function TaskDetails() {
 
             {/* Card C: Activity Timeline & Comment Composer (matching Inbox — no @ button) */}
             <div className="flex flex-col gap-2 rounded-2xl bg-background-secondary-default p-2">
-              <div className="flex items-center justify-between px-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 pt-1">
                 <div className="flex items-center gap-2">
                   <span className="text-caption-1-semibold uppercase tracking-wide text-text-tertiary">
                     Activity
