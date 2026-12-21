@@ -13,8 +13,9 @@ export default function Privacy() {
 
   const brand = {
     name: "Kriri",
+    hideName: true,
     href: "/",
-    mark: <img src="/brand/kriri-mark-dark.svg" alt="Kriri" width="26" height="26" />,
+    mark: <img src="/brand/kriri-logo-dark-coral.svg" alt="kriri" height="28" />,
   };
 
   const navItems = [

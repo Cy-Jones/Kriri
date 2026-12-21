@@ -13,10 +13,9 @@ export function Footer({
     href: "/",
     mark: (
       <img
-        src="/brand/kriri-mark-dark.svg"
-        alt="Kriri"
-        width="22"
-        height="22"
+        src="/brand/kriri-logo-dark-coral.svg"
+        alt="kriri"
+        height="28"
         className="transition-transform group-hover:scale-105"
       />
     ),

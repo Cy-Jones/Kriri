@@ -538,7 +538,7 @@ export const SiteHeader = forwardRef(function SiteHeader(
       }}
     >
       {brand.mark ?? <ArcMark className={styles.brandMark} />}
-      <span>{brand.name}</span>
+      {brand.hideName ? null : <span>{brand.name}</span>}
     </Destination>
   );
 
