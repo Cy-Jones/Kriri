@@ -9,7 +9,6 @@ import {
   ArrowUp,
   ArrowRight,
   Plus,
-  Mic,
   Paperclip,
   AtSign,
   Activity,
@@ -58,7 +57,6 @@ export default function AIAssistantModal({
   const [loading, setLoading] = useState(false);
   const [activePlan, setActivePlan] = useState(null);
   const [conversationId, setConversationId] = useState(null);
-  const [isListening, setIsListening] = useState(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const { canUseAIWrite } = useWorkspaceRole();
   const [accessMode, setAccessMode] = useState(() => {
@@ -86,8 +84,6 @@ export default function AIAssistantModal({
   const inputRef = useRef(null);
   const plusMenuRef = useRef(null);
   const fileInputRef = useRef(null);
-  const recognitionRef = useRef(null);
-  const isListeningRef = useRef(false);
   const stepperRef = useRef(null);
 
   useEffect(() => {
@@ -165,89 +161,9 @@ export default function AIAssistantModal({
     inputRef.current?.focus();
   };
 
-  const handleVoiceToggle = () => {
-    const SpeechRecognition =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      inputRef.current?.focus();
-      return;
-    }
-
-    if (isListening) {
-      isListeningRef.current = false;
-      recognitionRef.current?.stop();
-      setIsListening(false);
-      return;
-    }
-
-    try {
-      const recognition = new SpeechRecognition();
-      recognitionRef.current = recognition;
-      recognition.lang = "en-US";
-      recognition.continuous = true;
-      recognition.interimResults = true;
-
-      let finalTranscript = input ? input + " " : "";
-
-      recognition.onstart = () => {
-        isListeningRef.current = true;
-        setIsListening(true);
-      };
-
-      recognition.onend = () => {
-        if (isListeningRef.current) {
-          try {
-            recognition.start();
-          } catch {
-            // Restart
-          }
-        } else {
-          setIsListening(false);
-        }
-      };
-
-      recognition.onerror = (e) => {
-        console.warn("Speech recognition warning:", e.error);
-        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-          isListeningRef.current = false;
-          setIsListening(false);
-        }
-      };
-
-      recognition.onresult = (e) => {
-        let interim = "";
-        for (let i = e.resultIndex; i < e.results.length; ++i) {
-          const trans = e.results[i][0]?.transcript || "";
-          if (e.results[i].isFinal) {
-            finalTranscript += trans.trim() + " ";
-          } else {
-            interim += trans;
-          }
-        }
-        const fullText = (finalTranscript + interim).trim();
-        if (fullText) {
-          setInput(fullText);
-        }
-      };
-
-      isListeningRef.current = true;
-      recognition.start();
-    } catch (err) {
-      console.error("Voice recognition failed:", err);
-      isListeningRef.current = false;
-      setIsListening(false);
-    }
-  };
-
   const handleSend = async (customPrompt = null) => {
     const rawToSend = typeof customPrompt === "string" ? customPrompt : input;
     if (!hasNonEmptyTokenContent(rawToSend) || loading) return;
-
-    if (isListening) {
-      isListeningRef.current = false;
-      recognitionRef.current?.stop();
-      setIsListening(false);
-    }
 
     const {
       rawMessage,
@@ -712,8 +628,6 @@ export default function AIAssistantModal({
                   value={input}
                   onChange={setInput}
                   onSubmit={(submittedText) => handleSend(submittedText)}
-                  isListening={isListening}
-                  onVoiceToggle={handleVoiceToggle}
                   loading={loading}
                   variant="compact"
                   onAttachFile={(file) => {
@@ -850,8 +764,6 @@ export default function AIAssistantModal({
                 value={input}
                 onChange={setInput}
                 onSubmit={(submittedText) => handleSend(submittedText)}
-                isListening={isListening}
-                onVoiceToggle={handleVoiceToggle}
                 loading={loading}
                 variant="compact"
                 onAttachFile={(file) => {

@@ -12,7 +12,6 @@ import {
   RotateCcw,
   Activity,
   CheckSquare,
-  Mic,
   Paperclip,
   AtSign,
   Menu,
@@ -120,7 +119,6 @@ export default function Agent() {
   const [activePlan, setActivePlan] = useState(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
-  const [isListening, setIsListening] = useState(false);
   const [pinnedIds, setPinnedIds] = useState(() => {
     try {
       const saved = localStorage.getItem("kriri_pinned_chats");
@@ -160,8 +158,6 @@ export default function Agent() {
   const plusMenuRef = useRef(null);
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
-  const recognitionRef = useRef(null);
-  const isListeningRef = useRef(false);
   const stepperRef = useRef(null);
   const prevWorkspaceKeyRef = useRef(userScopeKey);
   const currentConvIdRef = useRef(currentConvId);
@@ -552,89 +548,9 @@ export default function Agent() {
     inputRef.current?.focus();
   };
 
-  const handleVoiceToggle = () => {
-    const SpeechRecognition =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      inputRef.current?.focus();
-      return;
-    }
-
-    if (isListening) {
-      isListeningRef.current = false;
-      recognitionRef.current?.stop();
-      setIsListening(false);
-      return;
-    }
-
-    try {
-      const recognition = new SpeechRecognition();
-      recognitionRef.current = recognition;
-      recognition.lang = "en-US";
-      recognition.continuous = true;
-      recognition.interimResults = true;
-
-      let finalTranscript = input ? input + " " : "";
-
-      recognition.onstart = () => {
-        isListeningRef.current = true;
-        setIsListening(true);
-      };
-
-      recognition.onend = () => {
-        if (isListeningRef.current) {
-          try {
-            recognition.start();
-          } catch {
-            // Browser restarted session
-          }
-        } else {
-          setIsListening(false);
-        }
-      };
-
-      recognition.onerror = (e) => {
-        console.warn("Speech recognition warning:", e.error);
-        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-          isListeningRef.current = false;
-          setIsListening(false);
-        }
-      };
-
-      recognition.onresult = (e) => {
-        let interim = "";
-        for (let i = e.resultIndex; i < e.results.length; ++i) {
-          const trans = e.results[i][0]?.transcript || "";
-          if (e.results[i].isFinal) {
-            finalTranscript += trans.trim() + " ";
-          } else {
-            interim += trans;
-          }
-        }
-        const fullText = (finalTranscript + interim).trim();
-        if (fullText) {
-          setInput(fullText);
-        }
-      };
-
-      isListeningRef.current = true;
-      recognition.start();
-    } catch (err) {
-      console.error("Voice recognition start error:", err);
-      isListeningRef.current = false;
-      setIsListening(false);
-    }
-  };
-
   const handleSend = async (customPrompt = null) => {
     const rawToSend = typeof customPrompt === "string" ? customPrompt : input;
     if (!hasNonEmptyTokenContent(rawToSend) || loading) return;
-
-    if (isListening) {
-      isListeningRef.current = false;
-      recognitionRef.current?.stop();
-      setIsListening(false);
-    }
 
     const {
       rawMessage,
@@ -1591,8 +1507,6 @@ export default function Agent() {
                   value={input}
                   onChange={setInput}
                   onSubmit={(submittedText) => handleSend(submittedText)}
-                  isListening={isListening}
-                  onVoiceToggle={handleVoiceToggle}
                   loading={loading}
                   variant="default"
                   members={teamMembers}
@@ -1813,8 +1727,6 @@ export default function Agent() {
                 value={input}
                 onChange={setInput}
                 onSubmit={(submittedText) => handleSend(submittedText)}
-                isListening={isListening}
-                onVoiceToggle={handleVoiceToggle}
                 loading={loading}
                 variant="default"
                 members={teamMembers}

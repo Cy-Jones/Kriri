@@ -9,7 +9,7 @@ import {
 import { cx } from "@/utils/cx";
 import { playUiSound } from "@/lib/sound";
 
-export function ActionMenu({ trigger, children, align = "end", className }) {
+export function ActionMenu({ trigger, children, align = "end", side = "bottom", sideOffset = 6, className }) {
   return (
     <DropdownPrimitive.Root
       onOpenChange={(open) => {
@@ -20,7 +20,8 @@ export function ActionMenu({ trigger, children, align = "end", className }) {
       <DropdownPrimitive.Portal>
         <DropdownPrimitive.Content
           align={align}
-          sideOffset={6}
+          side={side}
+          sideOffset={sideOffset}
           style={{ transformOrigin: "var(--radix-dropdown-menu-content-transform-origin)" }}
           className={cx(
             MENU_POPOVER_SURFACE,
