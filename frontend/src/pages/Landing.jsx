@@ -17,7 +17,7 @@ export default function Landing() {
   const brand = {
     name: "Kriri",
     href: "/",
-    mark: <img src="/brand/kriri-tile-coral.svg" alt="Kriri" width="24" height="24" />,
+    mark: <img src="/brand/kriri-mark-dark.svg" alt="Kriri" width="26" height="26" />,
   };
   const items = [
     { value: "features", label: "Features", href: "/features" },

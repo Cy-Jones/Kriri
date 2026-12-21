@@ -13,7 +13,7 @@ export function Footer({
     href: "/",
     mark: (
       <img
-        src="/brand/kriri-tile-coral.svg"
+        src="/brand/kriri-mark-dark.svg"
         alt="Kriri"
         width="22"
         height="22"
