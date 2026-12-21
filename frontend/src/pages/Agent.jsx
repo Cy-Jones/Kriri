@@ -34,6 +34,7 @@ import InlineDecisionCard from "../components/ai/InlineDecisionCard";
 import TodoList from "../components/agents/todo-list";
 import { MessageScroller } from "../components/agents/message-scroller";
 import FormattedAIMessage from "../components/ai/FormattedAIMessage";
+import MissingApiKeyCard, { isMissingApiKeyMessage } from "../components/ai/MissingApiKeyCard";
 import ExecutiveProjectCard from "../components/ai/ExecutiveProjectCard";
 import { generatePlanForPrompt, startPlanStepper } from "../lib/agentPlanHelper";
 import RoleAccessNotice from "../components/RoleAccessNotice";
@@ -1588,7 +1589,11 @@ export default function Agent() {
                         data-slot="message-bubble-content"
                         className="w-full text-zinc-900 dark:text-[#ececec] py-1"
                       >
-                        <FormattedAIMessage content={msg.content} />
+                        {msg.missing_api_key || isMissingApiKeyMessage(msg.content) ? (
+                          <MissingApiKeyCard />
+                        ) : (
+                          <FormattedAIMessage content={msg.content} />
+                        )}
                       </div>
                     )
                   )}

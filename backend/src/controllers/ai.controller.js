@@ -1082,21 +1082,23 @@ Give an executive summary and 2 specific recommendations.`;
       demoContext: analytics,
     });
 
-    // 3. Store insight in PostgreSQL
-    await db.query(
-      `INSERT INTO ai_insights (workspace_id, project_id, health_score, health_status, risk_level, metrics_breakdown, summary, risk_factors)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [
-        workspaceId,
-        projectId,
-        analytics.healthScore,
-        analytics.healthStatus,
-        analytics.riskLevel,
-        JSON.stringify(analytics.metrics),
-        response.content,
-        JSON.stringify(analytics.risks),
-      ]
-    );
+    // 3. Store insight in PostgreSQL (skip storing BYOK setup messages)
+    if (!response.missing_api_key) {
+      await db.query(
+        `INSERT INTO ai_insights (workspace_id, project_id, health_score, health_status, risk_level, metrics_breakdown, summary, risk_factors)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          workspaceId,
+          projectId,
+          analytics.healthScore,
+          analytics.healthStatus,
+          analytics.riskLevel,
+          JSON.stringify(analytics.metrics),
+          response.content,
+          JSON.stringify(analytics.risks),
+        ]
+      );
+    }
 
     res.json({
       healthScore: analytics.healthScore,
@@ -1106,6 +1108,7 @@ Give an executive summary and 2 specific recommendations.`;
       risks: analytics.risks,
       explanation: response.content,
       is_demo: response.is_demo,
+      missing_api_key: Boolean(response.missing_api_key),
       model: response.model,
     });
   } catch (err) {

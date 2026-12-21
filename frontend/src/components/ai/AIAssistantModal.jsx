@@ -22,6 +22,7 @@ import { useWorkspaceRole } from "../../hooks/useWorkspaceRole";
 import InlineDecisionCard from "./InlineDecisionCard";
 import TodoList from "../agents/todo-list";
 import FormattedAIMessage from "./FormattedAIMessage";
+import MissingApiKeyCard, { isMissingApiKeyMessage } from "./MissingApiKeyCard";
 import { generatePlanForPrompt, startPlanStepper } from "../../lib/agentPlanHelper";
 import { playUiSound } from "../../lib/sound";
 import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
@@ -688,7 +689,11 @@ export default function AIAssistantModal({
                       </div>
                     ) : (
                       <div className="w-full text-zinc-900 dark:text-[#ececec] py-1 text-[13px]">
-                        <FormattedAIMessage content={msg.content} />
+                        {msg.missing_api_key || isMissingApiKeyMessage(msg.content) ? (
+                          <MissingApiKeyCard compact onNavigate={onClose} />
+                        ) : (
+                          <FormattedAIMessage content={msg.content} />
+                        )}
                       </div>
                     )
                   )}

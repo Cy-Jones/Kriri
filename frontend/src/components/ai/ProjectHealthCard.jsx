@@ -3,6 +3,7 @@ import { AlertTriangle, RefreshCw, ChevronDown, CheckCircle2 } from "lucide-reac
 import { api } from "../../lib/api";
 import { cx } from "@/utils/cx";
 import FormattedAIMessage from "./FormattedAIMessage";
+import MissingApiKeyCard, { isMissingApiKeyMessage } from "./MissingApiKeyCard";
 import { KririAgentIcon } from "./KririAgentIcon";
 
 /** Parse an AI health explanation into structured summary + numbered recommendations. */
@@ -71,9 +72,13 @@ export default function ProjectHealthCard({ projectId }) {
     fetchHealth();
   }, [projectId]);
 
+  const isMissingKey = Boolean(
+    data?.missing_api_key || isMissingApiKeyMessage(data?.explanation),
+  );
+
   const parsed = useMemo(
-    () => parseHealthExplanation(data?.explanation),
-    [data?.explanation],
+    () => (isMissingKey ? { summary: "", recommendations: [] } : parseHealthExplanation(data?.explanation)),
+    [data?.explanation, isMissingKey],
   );
 
   if (loading) {
@@ -130,7 +135,7 @@ export default function ProjectHealthCard({ projectId }) {
         </div>
 
         <div className="flex items-center gap-1.5">
-          {data.explanation && (
+          {data.explanation && !isMissingKey && (
             <button
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
@@ -215,8 +220,11 @@ export default function ProjectHealthCard({ projectId }) {
         </div>
       )}
 
+      {/* Direct BoardUI setup CTA when workspace OpenRouter key is not configured */}
+      {isMissingKey && <MissingApiKeyCard compact />}
+
       {/* Structured Analysis Drawer (clean Executive Summary + Recommendations cards) */}
-      {expanded && data.explanation && (
+      {expanded && !isMissingKey && data.explanation && (
         <div className="flex flex-col gap-3 pt-2 border-t border-separator-border">
           {parsed.summary || parsed.recommendations.length > 0 ? (
             <>
