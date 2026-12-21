@@ -316,7 +316,7 @@ export const SiteFooter = forwardRef(function SiteFooter(
   const brandWithMark = (
     <span className={styles.brandRow}>
       {brand.mark ?? <ArcMark className={styles.brandMark} />}
-      {brandNode}
+      {brand.hideName ? null : brandNode}
     </span>
   );
 

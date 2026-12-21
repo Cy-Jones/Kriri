@@ -10,6 +10,7 @@ export function Footer({
 
   const brand = {
     name: "Kriri",
+    hideName: true,
     href: "/",
     mark: (
       <img
@@ -19,25 +20,7 @@ export function Footer({
       />
     ),
     bigMark: (
-      <svg
-        className="w-full h-auto block"
-        viewBox="0 6 100 36"
-        fill="none"
-        strokeWidth="4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        preserveAspectRatio="xMidYMin meet"
-      >
-        <defs>
-          <linearGradient id="kriri-big-mark-gradient" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" style={{ stopColor: "var(--arc-gradient-from)" }} />
-            <stop offset="100%" style={{ stopColor: "var(--arc-gradient-to)" }} />
-          </linearGradient>
-        </defs>
-        <g stroke="url(#kriri-big-mark-gradient)">
-          <rect x="25" y="10" width="50" height="50" rx="14" />
-        </g>
-      </svg>
+      <img src="/brand/kriri-logo-dark-coral.svg" alt="kriri" className="w-full h-auto block" />
     ),
   };
 
