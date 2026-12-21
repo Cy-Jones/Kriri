@@ -12,24 +12,13 @@ export function Footer({
     name: "Kriri",
     href: "/",
     mark: (
-      <svg
+      <img
+        src="/brand/kriri-tile-coral.svg"
+        alt="Kriri"
         width="22"
         height="22"
-        viewBox="0 0 24 24"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="text-foreground transition-transform group-hover:scale-105"
-      >
-        <rect
-          x="3"
-          y="3"
-          width="18"
-          height="18"
-          rx="5"
-          stroke="currentColor"
-          strokeWidth="6"
-        />
-      </svg>
+        className="transition-transform group-hover:scale-105"
+      />
     ),
     bigMark: (
       <svg
