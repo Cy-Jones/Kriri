@@ -15,27 +15,9 @@ export default function MarketingLayout() {
 
   const brand = {
     name: "Kriri",
+    hideName: true,
     href: "/",
-    mark: (
-      <svg
-        width="24"
-        height="24"
-        viewBox="0 0 24 24"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="text-foreground"
-      >
-        <rect
-          x="3"
-          y="3"
-          width="18"
-          height="18"
-          rx="5"
-          stroke="currentColor"
-          strokeWidth="6"
-        />
-      </svg>
-    ),
+    mark: <img src="/brand/kriri-logo-dark-coral.svg" alt="kriri" className="h-7 w-auto" />,
   };
 
   const navItems = [

@@ -39,27 +39,7 @@ export default function NotFound() {
           className="flex items-center gap-2.5 transition-opacity hover:opacity-80"
           title="Kriri Home"
         >
-          <svg
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="text-white"
-          >
-            <rect
-              x="3"
-              y="3"
-              width="18"
-              height="18"
-              rx="5"
-              stroke="currentColor"
-              strokeWidth="5"
-            />
-          </svg>
-          <span className="font-medium text-lg tracking-tight text-white">
-            Kriri
-          </span>
+          <img src="/brand/kriri-logo-dark-coral.svg" alt="kriri" className="h-7 w-auto" />
         </Link>
       </header>
 

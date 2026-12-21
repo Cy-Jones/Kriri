@@ -106,12 +106,7 @@ export default function Onboarding() {
             className="flex items-center gap-2 hover:opacity-80 transition-opacity"
             title="Kriri Home"
           >
-            <div className="w-6 h-6 bg-white rounded-md flex items-center justify-center shadow-sm">
-              <div className="w-2.5 h-2.5 bg-[#080808] rounded-[2px]" />
-            </div>
-            <span className="font-semibold tracking-tight text-[15px]">
-              Kriri
-            </span>
+            <img src="/brand/kriri-logo-dark-coral.svg" alt="kriri" className="h-7 w-auto" />
           </Link>
 
           {/* Back button integrated into nav */}

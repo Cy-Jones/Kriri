@@ -18,7 +18,7 @@ export default function Landing() {
     name: "Kriri",
     hideName: true,
     href: "/",
-    mark: <img src="/brand/kriri-logo-dark-coral.svg" alt="kriri" height="28" />,
+    mark: <img src="/brand/kriri-logo-dark-coral.svg" alt="kriri" className="h-7 w-auto" />,
   };
   const items = [
     { value: "features", label: "Features", href: "/features" },
