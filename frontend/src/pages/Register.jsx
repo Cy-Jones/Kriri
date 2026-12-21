@@ -40,7 +40,7 @@ export default function Register() {
             to="/"
             className="flex items-center gap-3 transition-transform hover:opacity-80"
           >
-            <img src="/brand/kriri-logo-dark-coral.svg" alt="kriri" className="h-7 w-auto" />
+            <img src="/brand/kriri-logo-dark-coral.svg" alt="kriri" className="h-5 w-auto" />
           </Link>
         </div>
 

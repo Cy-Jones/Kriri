@@ -16,7 +16,7 @@ export function Footer({
       <img
         src="/brand/kriri-logo-dark-coral.svg"
         alt="kriri"
-        className="h-6 w-auto transition-transform group-hover:scale-105"
+        className="h-5 w-auto transition-transform group-hover:scale-105"
       />
     ),
     bigMark: (

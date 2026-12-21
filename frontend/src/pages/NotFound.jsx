@@ -39,7 +39,7 @@ export default function NotFound() {
           className="flex items-center gap-2.5 transition-opacity hover:opacity-80"
           title="Kriri Home"
         >
-          <img src="/brand/kriri-logo-dark-coral.svg" alt="kriri" className="h-7 w-auto" />
+          <img src="/brand/kriri-logo-dark-coral.svg" alt="kriri" className="h-5 w-auto" />
         </Link>
       </header>
 
