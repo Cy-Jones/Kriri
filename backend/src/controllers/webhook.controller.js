@@ -1,7 +1,7 @@
 const { Webhook } = require("svix");
 const db = require("../config/database");
 const { generateWorkspaceSlug } = require("../utils/slug");
-const { sendWelcomeEmail } = require("../services/email.service");
+const { sendWelcomeEmail, sendAccountDeletedEmail } = require("../services/email.service");
 
 exports.handleClerkWebhook = async (req, res) => {
   const WEBHOOK_SECRET = process.env.CLERK_WEBHOOK_SECRET;
@@ -244,9 +244,20 @@ exports.handleClerkWebhook = async (req, res) => {
       }
     } else if (eventType === "user.deleted") {
       const { id: clerkUserId } = evt.data;
+      const delRes = await db.query(
+        "SELECT email, name FROM users WHERE clerk_user_id = $1",
+        [clerkUserId],
+      );
       await db.query("DELETE FROM users WHERE clerk_user_id = $1", [
         clerkUserId,
       ]);
+      const deletedUser = delRes.rows[0];
+      if (deletedUser?.email) {
+        sendAccountDeletedEmail({
+          email: deletedUser.email,
+          firstName: (deletedUser.name || "").split(" ")[0],
+        });
+      }
     }
 
     res.status(200).json({ success: true });

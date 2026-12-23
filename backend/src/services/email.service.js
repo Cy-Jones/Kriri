@@ -4,6 +4,7 @@ const TEMPLATES = {
   welcome: "65803459-34b3-4f32-beee-d719dee58b54",
   taskAssigned: "c86ca574-e267-4fbc-956e-6763f9262d44",
   mention: "97c3804c-4be1-46ae-a3d5-ab544a06d2b1",
+  accountDeleted: "a3250688-899a-4d4c-9a22-fe802f36e3e1",
 };
 
 const appUrl = () =>
@@ -75,8 +76,18 @@ function sendMentionEmail({ email, actorName, taskTitle, taskId, excerpt }) {
   });
 }
 
+function sendAccountDeletedEmail({ email, firstName }) {
+  void sendTemplateEmail({
+    to: email,
+    subject: "Your Kriri account has been deleted",
+    templateId: TEMPLATES.accountDeleted,
+    variables: { FIRST_NAME: firstName || "there" },
+  });
+}
+
 module.exports = {
   sendWelcomeEmail,
+  sendAccountDeletedEmail,
   sendTaskAssignedEmail,
   sendMentionEmail,
   taskUrl,
