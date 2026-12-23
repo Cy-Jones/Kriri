@@ -1955,3 +1955,9 @@ html[data-theme-mode="custom"][data-theme="dark"] main [class*="bg-white/[0.015]
   outline-offset: 2px !important;
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-border-focus-ring, var(--accent, #5e6ad2)) 25%, transparent) !important;
 }
+
+/* Clerk danger section: title renders as both left label and button — hide label, keep button */
+.cl-profileSection__organizationDanger .cl-profileSectionTitle,
+[class*="profileSection__organizationDanger"] [class*="profileSectionTitle"] {
+  visibility: hidden !important;
+}
