@@ -1,5 +1,6 @@
 const db = require("../config/database");
 const { handleError } = require("../utils/errorHandler");
+const { sendTaskAssignedEmail } = require("../services/email.service");
 
 const { getIO, safeGetIO } = require("../socket");
 const { taskSchema, taskUpdateSchema } = require("../validators");
@@ -264,6 +265,9 @@ exports.createTask = async (req, res) => {
       console.error("Error enriching new task:", enrichErr);
     }
 
+    if (assignee_id && assignee_id !== req.user.id && completeNewTask.assignee_email) {
+      sendTaskAssignedEmail({ email: completeNewTask.assignee_email, task: completeNewTask, assignerName: req.user.name });
+    }
     emitWorkspaceEvent(req.workspace.id, "TASK_CREATED", completeNewTask);
 
     res.status(201).json(completeNewTask);
@@ -419,6 +423,9 @@ exports.updateTask = async (req, res) => {
       console.error("Error enriching updated task:", enrichErr);
     }
 
+    if (assignee_id !== undefined && assignee_id !== existingAssigneeId && assignee_id !== req.user.id && assignee_id !== null && completeTask.assignee_email) {
+      sendTaskAssignedEmail({ email: completeTask.assignee_email, task: completeTask, assignerName: req.user.name });
+    }
     emitWorkspaceEvent(req.workspace.id, "TASK_UPDATED", completeTask);
 
     res.json(completeTask);

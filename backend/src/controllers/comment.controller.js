@@ -2,6 +2,7 @@ const db = require("../config/database");
 const { handleError } = require("../utils/errorHandler");
 const { safeGetIO } = require("../socket");
 const { canAccessTaskForRequest } = require("../utils/permissions");
+const { sendMentionEmail } = require("../services/email.service");
 
 const TOKEN_MARKUP_RE = /\[@((?:\\[\s\S]|[^\\\]])*)\]\(([\w-]+):((?:\\[\s\S]|[^\\()])*)\)/g;
 const unescapeTokenValue = (val) => String(val || "").replace(/\\([\s\S])/g, "$1");
@@ -92,7 +93,7 @@ const notifyTaskCommentParticipants = async ({
   const mentionedUserIds = extractMentionedUserIds(content);
   if (mentionedUserIds.length > 0) {
     const mentionedRes = await db.query(
-      `SELECT DISTINCT u.clerk_user_id
+      `SELECT DISTINCT u.clerk_user_id, u.email, u.id
        FROM workspace_members wm
        JOIN users u ON wm.user_id = u.id
        LEFT JOIN project_members pm ON pm.project_id = $3 AND pm.user_id = u.id
@@ -104,6 +105,11 @@ const notifyTaskCommentParticipants = async ({
       [workspaceId, mentionedUserIds, taskInfo.project_id, taskId],
     );
     mentionedClerkIds = mentionedRes.rows.map((r) => r.clerk_user_id);
+    for (const r of mentionedRes.rows) {
+      if (r.email && r.id !== commenter?.id) {
+        sendMentionEmail({ email: r.email, actorName: commenter?.name || "A teammate", taskTitle: taskInfo.title, taskId, excerpt: formatCommentSnippet(content) });
+      }
+    }
   }
 
   let resolvedCommenterClerkId = commenterClerkId || commenter?.clerk_user_id || null;

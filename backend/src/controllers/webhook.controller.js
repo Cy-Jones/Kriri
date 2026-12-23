@@ -1,6 +1,7 @@
 const { Webhook } = require("svix");
 const db = require("../config/database");
 const { generateWorkspaceSlug } = require("../utils/slug");
+const { sendWelcomeEmail } = require("../services/email.service");
 
 exports.handleClerkWebhook = async (req, res) => {
   const WEBHOOK_SECRET = process.env.CLERK_WEBHOOK_SECRET;
@@ -234,6 +235,7 @@ exports.handleClerkWebhook = async (req, res) => {
             [clerkUserId, name, email, image_url, username],
           );
         }
+        if (email) sendWelcomeEmail({ email, firstName: first_name || name.split(" ")[0] });
       } else {
         await db.query(
           "UPDATE users SET name = $1, avatar_url = $2, username = COALESCE($3, username) WHERE clerk_user_id = $4",
