@@ -129,7 +129,8 @@ class RagService {
 
     const queryVec = this.generateSemanticVector(query);
 
-    // Fetch chunks within active workspace scope
+    // Fetch chunks within active workspace scope, pre-filtering by query keywords in Postgres
+    // so older documents aren't dropped by LIMIT 200.
     let q = `SELECT c.id, c.document_id, c.content, c.embedding, c.metadata, d.filename
              FROM ai_knowledge_chunks c
              LEFT JOIN ai_documents d ON c.document_id = d.id
@@ -139,6 +140,17 @@ class RagService {
     if (projectId) {
       q += ` AND (c.project_id = $2 OR c.project_id IS NULL)`;
       params.push(projectId);
+    }
+
+    const keywords = Array.from(
+      new Set((query || "").toLowerCase().match(/\b[a-z0-9_]{3,}\b/g) || []),
+    ).slice(0, 8);
+    if (keywords.length > 0) {
+      const kwClauses = keywords.map((kw) => {
+        params.push(`%${kw}%`);
+        return `c.content ILIKE $${params.length}`;
+      });
+      q += ` AND (${kwClauses.join(" OR ")})`;
     }
 
     q += ` ORDER BY c.id DESC LIMIT 200`;

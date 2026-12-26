@@ -72,22 +72,35 @@ describe("AI Gateway Resilience & Overload Protection Suite", () => {
     assert.strictEqual(circuitBreaker.canExecute().allowed, true);
   });
 
-  it("RateLimiter: exempts developer test account smartjones07@gmail from rate limits and quota", async () => {
-    const exemptEmail = "smartjones07@gmail.com";
-    const exemptUserId = 795;
+  it("RateLimiter: exempts emails listed in AI_EXEMPT_EMAILS env var and has no hardcoded bypass", async () => {
+    const prev = process.env.AI_EXEMPT_EMAILS;
+    const exemptEmail = "exempt-test@example.com";
+    try {
+      process.env.AI_EXEMPT_EMAILS = ` ${exemptEmail.toUpperCase()} `;
 
-    // Verify rate limit is bypassed even after 20 continuous calls
-    for (let i = 0; i < 20; i++) {
-      const res = rateLimiter.checkUserRateLimit(exemptUserId, exemptEmail);
-      assert.strictEqual(res.allowed, true, `Exempt call ${i + 1} must be allowed`);
-      assert.strictEqual(res.isExempt, true);
+      // Hardcoded legacy email/id must NOT be exempt unless listed in AI_EXEMPT_EMAILS
+      assert.strictEqual(rateLimiter.isExempt(795, "smartjones07@gmail.com"), false);
+      assert.strictEqual(rateLimiter.isExempt("user_3KQ54CSWNImj8PTkQXCGysXShAs", "other@example.com"), false);
+
+      // Verify rate limit is bypassed for env-configured exempt email even after 20 continuous calls
+      for (let i = 0; i < 20; i++) {
+        const res = rateLimiter.checkUserRateLimit(12345, exemptEmail);
+        assert.strictEqual(res.allowed, true, `Exempt call ${i + 1} must be allowed`);
+        assert.strictEqual(res.isExempt, true);
+      }
+
+      // Verify master daily quota bypass for exempt user
+      const quotaRes = await rateLimiter.checkMasterDailyQuota(false, true);
+      assert.strictEqual(quotaRes.allowed, true);
+      assert.strictEqual(quotaRes.isExempt, true);
+      assert.strictEqual(quotaRes.remainingToday, 999999);
+    } finally {
+      if (prev === undefined) {
+        delete process.env.AI_EXEMPT_EMAILS;
+      } else {
+        process.env.AI_EXEMPT_EMAILS = prev;
+      }
     }
-
-    // Verify master daily quota bypass for exempt user
-    const quotaRes = await rateLimiter.checkMasterDailyQuota(false, true);
-    assert.strictEqual(quotaRes.allowed, true);
-    assert.strictEqual(quotaRes.isExempt, true);
-    assert.strictEqual(quotaRes.remainingToday, 999999);
   });
 });
 

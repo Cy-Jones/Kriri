@@ -120,16 +120,6 @@ exports.getCurrentWorkspace = async (req, res) => {
 
     const ws = rows[0];
 
-    // Ensure Clerk organization has adminDeleteEnabled: true so owner can delete
-    if (ws.clerk_org_id) {
-      try {
-        const { clerkClient } = require("@clerk/express");
-        clerkClient.organizations
-          .updateOrganization(ws.clerk_org_id, { adminDeleteEnabled: true })
-          .catch(() => {});
-      } catch (e) {}
-    }
-
     res.json({
       ...ws,
       role: req.workspaceRole,
@@ -378,8 +368,16 @@ exports.updateCurrentWorkspace = async (req, res) => {
       if (typeof logo_url !== "string") {
         return res.status(400).json({ error: "Invalid logo URL" });
       }
+      const trimmedLogoUrl = logo_url.trim();
+      const isHttpUrl = /^https?:\/\/.+/i.test(trimmedLogoUrl);
+      const isImageDataUri = /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(trimmedLogoUrl);
+      if (!isHttpUrl && !isImageDataUri) {
+        return res.status(400).json({
+          error: "Logo URL must be an http/https URL or a valid PNG, JPG, JPEG, or WebP data URI.",
+        });
+      }
       updates.push(`logo_url = $${paramIdx++}`);
-      values.push(logo_url);
+      values.push(trimmedLogoUrl);
     }
   }
 

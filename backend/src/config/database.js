@@ -12,7 +12,7 @@ const pool = new Pool({
   max: parseInt(process.env.DB_POOL_MAX || "20", 10),
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
-  ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+  ...(useSsl ? { ssl: { rejectUnauthorized: true } } : {}),
 });
 
 pool.on("error", (err, client) => {

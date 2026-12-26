@@ -153,13 +153,29 @@ module.exports = {
         }
       });
 
-      socket.on("disconnect", () => {
+      socket.on("disconnecting", () => {
         const clerkUserId = onlineClerkUsers.get(socket.id);
         onlineClerkUsers.delete(socket.id);
-        if (clerkUserId) {
+        if (!clerkUserId) return;
+
+        // Only mark user offline if no other tab/socket remains connected for them
+        const stillOnline = Array.from(onlineClerkUsers.values()).includes(clerkUserId);
+        if (!stillOnline) {
           db.query("UPDATE users SET last_seen_at = NOW() WHERE clerk_user_id = $1", [clerkUserId]).catch(() => {});
-          io.emit("member_presence", { clerkUserId, isOnline: false, lastSeenAt: new Date().toISOString() });
+          const lastSeenAt = new Date().toISOString();
+          for (const room of socket.rooms) {
+            if (room.startsWith("workspace_")) {
+              socket.to(room).emit("member_presence", {
+                clerkUserId,
+                isOnline: false,
+                lastSeenAt,
+              });
+            }
+          }
         }
+      });
+
+      socket.on("disconnect", () => {
         console.log("Client disconnected:", socket.id);
       });
     });

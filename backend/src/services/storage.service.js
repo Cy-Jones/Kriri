@@ -50,7 +50,7 @@ function validateKey(key) {
   }
 }
 
-async function uploadBuffer({ key, buffer, contentType, cacheControl }) {
+async function uploadBuffer({ key, buffer, contentType, cacheControl, contentDisposition }) {
   validateKey(key);
   const { bucket, publicBaseUrl } = getR2Config();
   if (!isStorageConfigured()) {
@@ -65,6 +65,7 @@ async function uploadBuffer({ key, buffer, contentType, cacheControl }) {
       Body: buffer,
       ContentType: contentType,
       ...(cacheControl ? { CacheControl: cacheControl } : {}),
+      ...(contentDisposition ? { ContentDisposition: contentDisposition } : {}),
     }),
   );
 

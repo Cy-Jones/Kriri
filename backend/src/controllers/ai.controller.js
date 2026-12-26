@@ -47,7 +47,7 @@ async function assembleProjectContext(projectId, workspaceId) {
   );
   const membersList = membersRes.rows;
 
-  // 3. Fetch ALL projects in the workspace ordered by created_at DESC (most recently created first)
+  // 3. Fetch recent projects in the workspace ordered by created_at DESC (capped at 50)
   const projRes = await db.query(
     `SELECT 
        p.id, p.name, p.slug, p.identifier, p.status, p.priority, p.health,
@@ -59,7 +59,8 @@ async function assembleProjectContext(projectId, workspaceId) {
      FROM projects p
      LEFT JOIN users u ON p.lead_id = u.id
      WHERE p.workspace_id = $1
-     ORDER BY p.created_at DESC`,
+     ORDER BY p.created_at DESC
+     LIMIT 50`,
     [workspaceId]
   );
   const allProjects = projRes.rows;
@@ -115,9 +116,15 @@ ${projMilestones.map((m) => `  * [${m.status}] "${m.name}" (Due: ${m.due_date ? 
     }
   }
 
-  // Format full project inventory with timestamps
+  // Format project inventory with timestamps (truncate non-focused descriptions to 250 chars)
   const projectsListFormatted = allProjects.map((p, idx) => {
     const createdDate = new Date(p.created_at);
+    const isFocused = projectId && parseInt(projectId, 10) === p.id;
+    const rawDesc = p.description || p.short_summary || "No description provided.";
+    const formattedDesc =
+      !isFocused && rawDesc.length > 250
+        ? `${rawDesc.slice(0, 250)}...`
+        : rawDesc;
     return `${idx + 1}. **${p.name}**
    - Identifier: \`${p.identifier || "N/A"}\` | Database ID: ${p.id}
    - Created: ${createdDate.toISOString()} (${createdDate.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })})
@@ -126,7 +133,7 @@ ${projMilestones.map((m) => `  * [${m.status}] "${m.name}" (Due: ${m.due_date ? 
    - Lead: ${p.lead_name || "Unassigned"}
    - Tasks: ${p.completed_tasks}/${p.total_tasks} completed
    - Description / Scope:
-     ${(p.description || p.short_summary || "No description provided.").replace(/\n/g, "\n     ")}`;
+     ${formattedDesc.replace(/\n/g, "\n     ")}`;
   }).join("\n\n");
 
   const completedProjects = allProjects.filter((p) => p.status === "Completed" || p.status === "Done");

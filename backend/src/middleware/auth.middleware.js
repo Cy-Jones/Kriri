@@ -121,7 +121,10 @@ exports.verifyToken = async (req, res, next) => {
       }
 
       req.user = userRes.rows[0];
-      db.query("UPDATE users SET last_seen_at = NOW() WHERE id = $1", [req.user.id]).catch(() => {});
+      db.query(
+        "UPDATE users SET last_seen_at = NOW() WHERE id = $1 AND (last_seen_at IS NULL OR last_seen_at < NOW() - INTERVAL '5 minutes')",
+        [req.user.id],
+      ).catch(() => {});
 
       // 2. Resolve Active Organization / Workspace
       const requestedWsId = req.headers["x-workspace-id"];

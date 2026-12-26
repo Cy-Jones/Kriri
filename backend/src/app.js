@@ -5,6 +5,8 @@ require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 const { clerkMiddleware } = require("@clerk/express");
 
 const app = express();
+// Trust Render's single reverse proxy so req.ip reflects the real client IP
+app.set("trust proxy", 1);
 
 const isProduction = process.env.NODE_ENV === "production";
 

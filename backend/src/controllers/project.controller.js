@@ -15,22 +15,28 @@ const {
   uploadBuffer,
 } = require("../services/storage.service");
 
-const ALLOWED_RESOURCE_EXTENSIONS = new Set([
-  ".pdf",
-  ".md",
-  ".markdown",
-  ".txt",
-  ".csv",
-  ".json",
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".webp",
-  ".doc",
-  ".docx",
-  ".xls",
-  ".xlsx",
-]);
+const ALLOWED_RESOURCE_TYPES = Object.freeze({
+  ".pdf": { mime: "application/pdf", isImage: false },
+  ".md": { mime: "text/markdown; charset=utf-8", isImage: false },
+  ".markdown": { mime: "text/markdown; charset=utf-8", isImage: false },
+  ".txt": { mime: "text/plain; charset=utf-8", isImage: false },
+  ".csv": { mime: "text/csv; charset=utf-8", isImage: false },
+  ".json": { mime: "application/json; charset=utf-8", isImage: false },
+  ".png": { mime: "image/png", isImage: true },
+  ".jpg": { mime: "image/jpeg", isImage: true },
+  ".jpeg": { mime: "image/jpeg", isImage: true },
+  ".webp": { mime: "image/webp", isImage: true },
+  ".doc": { mime: "application/msword", isImage: false },
+  ".docx": {
+    mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    isImage: false,
+  },
+  ".xls": { mime: "application/vnd.ms-excel", isImage: false },
+  ".xlsx": {
+    mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    isImage: false,
+  },
+});
 
 exports.getAllProjects = async (req, res) => {
   try {
@@ -616,7 +622,7 @@ exports.uploadProjectResource = async (req, res) => {
     return res.status(404).json({ error: "No active workspace context" });
   }
 
-  const { fileName, contentType, dataUrl } = req.body || {};
+  const { fileName, dataUrl } = req.body || {};
   if (!fileName || typeof fileName !== "string" || !dataUrl || typeof dataUrl !== "string") {
     return res.status(400).json({ error: "fileName and dataUrl are required" });
   }
@@ -624,7 +630,8 @@ exports.uploadProjectResource = async (req, res) => {
   const rawName = fileName.trim();
   const dotIdx = rawName.lastIndexOf(".");
   const ext = dotIdx >= 0 ? rawName.slice(dotIdx).toLowerCase() : "";
-  if (!ALLOWED_RESOURCE_EXTENSIONS.has(ext)) {
+  const allowedType = ALLOWED_RESOURCE_TYPES[ext];
+  if (!allowedType) {
     return res.status(400).json({
       error: "Unsupported file type. Allowed: PDF, MD, TXT, CSV, JSON, PNG, JPG, WebP, DOC/DOCX, XLS/XLSX.",
     });
@@ -635,7 +642,13 @@ exports.uploadProjectResource = async (req, res) => {
     return res.status(400).json({ error: "Invalid base64 file payload" });
   }
 
-  const mime = (contentType || match[1] || "application/octet-stream").trim();
+  const dataUriMime = match[1].trim().toLowerCase();
+  if (dataUriMime.includes("html") || dataUriMime.includes("svg")) {
+    return res.status(400).json({ error: "HTML and SVG uploads are not allowed." });
+  }
+
+  // Always derive Content-Type from the server-side extension allowlist
+  const mime = allowedType.mime;
   const base64Data = match[2];
   const buffer = Buffer.from(base64Data, "base64");
   const maxSize = 5 * 1024 * 1024; // 5MB
@@ -654,19 +667,23 @@ exports.uploadProjectResource = async (req, res) => {
       return res.status(404).json({ error: "Project not found" });
     }
 
-    let resourceUrl = dataUrl;
+    const safeName = rawName
+      .replace(/[^a-zA-Z0-9._-]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 80) || `file${ext}`;
+
+    let resourceUrl = `data:${mime};base64,${base64Data}`;
     if (isStorageConfigured()) {
-      const safeName = rawName
-        .replace(/[^a-zA-Z0-9._-]+/g, "-")
-        .replace(/-+/g, "-")
-        .replace(/^-|-$/g, "")
-        .slice(0, 80) || `file${ext}`;
       const key = `workspaces/${req.workspace.id}/projects/${id}/resources/${Date.now()}-${safeName}`;
       resourceUrl = await uploadBuffer({
         key,
         buffer,
         contentType: mime,
         cacheControl: "public, max-age=31536000, immutable",
+        ...(!allowedType.isImage
+          ? { contentDisposition: `attachment; filename="${safeName}"` }
+          : {}),
       });
     } else {
       console.warn(

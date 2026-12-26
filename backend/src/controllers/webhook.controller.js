@@ -43,6 +43,7 @@ exports.handleClerkWebhook = async (req, res) => {
   }
 
   // Deduplication / Replay Protection via svix_id
+  let dedupInserted = false;
   try {
     const dedupRes = await db.query(
       "INSERT INTO processed_webhooks (id) VALUES ($1) ON CONFLICT (id) DO NOTHING RETURNING id",
@@ -52,6 +53,7 @@ exports.handleClerkWebhook = async (req, res) => {
       console.log(`Webhook with svix_id ${svix_id} already processed, skipping`);
       return res.status(200).json({ message: "Webhook already processed" });
     }
+    dedupInserted = true;
   } catch (dedupErr) {
     console.error("Error checking webhook deduplication:", dedupErr);
   }
@@ -262,6 +264,13 @@ exports.handleClerkWebhook = async (req, res) => {
 
     res.status(200).json({ success: true });
   } catch (err) {
+    if (dedupInserted) {
+      try {
+        await db.query("DELETE FROM processed_webhooks WHERE id = $1", [svix_id]);
+      } catch (cleanupErr) {
+        console.error("Error releasing failed webhook dedup key:", cleanupErr);
+      }
+    }
     console.error("Error processing webhook:", err);
     res.status(500).json({ error: "Database error" });
   }

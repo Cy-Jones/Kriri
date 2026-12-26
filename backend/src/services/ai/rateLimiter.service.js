@@ -64,28 +64,18 @@ class RateLimiterService {
   }
 
   /**
-   * Check if user is exempt from rate limits & quota throttling (main developer testing account)
+   * Check if user is exempt from rate limits & quota throttling via AI_EXEMPT_EMAILS env var
    */
   isExempt(userId, userEmail = null) {
     const rawEmail = (userEmail || "").trim().toLowerCase();
-    if (
-      rawEmail.startsWith("smartjones07@gmail") ||
-      rawEmail === "smartjones07@gmail.com" ||
-      rawEmail.includes("smartjones07")
-    ) {
-      return true;
+    if (!rawEmail || !process.env.AI_EXEMPT_EMAILS) {
+      return false;
     }
 
-    if (process.env.AI_EXEMPT_EMAILS) {
-      const exempts = process.env.AI_EXEMPT_EMAILS.split(",").map((e) => e.trim().toLowerCase());
-      if (exempts.includes(rawEmail)) return true;
-    }
-
-    if (userId === 795 || userId === "795" || userId === "user_3KQ54CSWNImj8PTkQXCGysXShAs") {
-      return true;
-    }
-
-    return false;
+    const exempts = process.env.AI_EXEMPT_EMAILS.split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+    return exempts.includes(rawEmail);
   }
 
   /**
