@@ -24,7 +24,7 @@ export default function Integrations() {
       name: "Real-Time WebSocket Fabric",
       status: "Live",
       description:
-        "Bi-directional event stream syncing task mutations, status transitions, and user presence dots in under 50ms.",
+        "Bi-directional event stream syncing task mutations, status transitions, and user presence dots in real time.",
     },
     {
       figure: Branches,

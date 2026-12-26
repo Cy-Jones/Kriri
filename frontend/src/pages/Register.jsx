@@ -63,8 +63,18 @@ export default function Register() {
           />
         </div>
 
-        {/* Bottom subtle spacer to balance header */}
-        <div className="w-full h-8" />
+        {/* Subtle legal consent notice matching Clerk SignUp */}
+        <p className="w-full text-center text-xs text-zinc-400 pb-2">
+          By creating an account, you agree to our{" "}
+          <Link to="/terms" className="text-zinc-200 underline underline-offset-4 hover:text-white">
+            Terms of Service
+          </Link>{" "}
+          and{" "}
+          <Link to="/privacy" className="text-zinc-200 underline underline-offset-4 hover:text-white">
+            Privacy Policy
+          </Link>
+          .
+        </p>
       </div>
     </div>
   );

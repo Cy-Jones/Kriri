@@ -1641,10 +1641,21 @@ export default function Inbox() {
                             return (
                               <div key={idx} className="flex flex-col">
                                 <div
+                                  role="button"
+                                  tabIndex={0}
+                                  aria-expanded={isSubOpen}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setSubFilterSearchTerm("");
                                     setActiveFilterSubmenu(isSubOpen ? null : item.label);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setSubFilterSearchTerm("");
+                                      setActiveFilterSubmenu(isSubOpen ? null : item.label);
+                                    }
                                   }}
                                   onMouseEnter={() => {
                                     if (typeof window !== "undefined" && window.innerWidth >= 1024) {

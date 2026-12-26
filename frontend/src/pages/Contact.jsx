@@ -1,5 +1,6 @@
 import { ContactSectionBlock } from "@/registry/blocks/contact-section/contact-section";
 import { FaqSection } from "@/registry/blocks/faq-section/faq-section";
+import { api } from "@/lib/api";
 
 const contactFaqs = [
   {
@@ -7,7 +8,7 @@ const contactFaqs = [
     category: "Support",
     question: "How fast do you typically reply?",
     answer:
-      "Every message lands directly with the creator. You will typically receive a detailed reply within 2–4 hours during IST daytime hours, and within 24 hours at most.",
+      "Every message goes to the Kriri team. We aim to reply within 1 business day.",
   },
   {
     id: "feature-requests",
@@ -28,15 +29,24 @@ const contactFaqs = [
     category: "Privacy",
     question: "Is communication confidential?",
     answer:
-      "Yes. All emails and direct channels are private, encrypted, and handled exclusively by the core team. We never share logs or user data.",
+      "Messages sent to us are handled privately by the Kriri team and used only to respond to your inquiry. See our Privacy Policy for details on our infrastructure and subprocessors.",
   },
 ];
 
 export default function Contact() {
+  const handleContactSubmit = async ({ name, email, topic, message }) => {
+    await api.post("/contact", {
+      name,
+      email,
+      topic: topic || "General",
+      message,
+    });
+  };
+
   return (
     <div className="pt-4 pb-12 sm:pt-16 sm:pb-24 relative">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <ContactSectionBlock />
+        <ContactSectionBlock onSubmit={handleContactSubmit} />
 
         {/* Seamless FAQ & Help Flow */}
         <div className="mt-14 sm:mt-24 pt-10 sm:pt-16 border-t border-border">

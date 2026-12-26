@@ -151,11 +151,20 @@ const ProjectListRow = memo(function ProjectListRow({
   const hasActivePicker = activePicker?.projectId === project.id;
   return (
     <div
+      role="button"
+      tabIndex={0}
       draggable={config.ordering === "manual"}
       onDragStart={(e) => onDragStart(e, project)}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => onDropOnRow(e, project)}
       onClick={() => onProjectClick(project)}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onProjectClick(project);
+        }
+      }}
       className={`grid gap-8 items-center px-6 py-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.02] rounded-xl transition-colors cursor-pointer text-[13px] group mx-2 text-foreground select-none ${
         hasActivePicker ? "relative z-30" : ""
       }`}
@@ -221,6 +230,9 @@ const ProjectListRow = memo(function ProjectListRow({
         <div className="relative">
           <ActionTooltip label="Update health status">
             <div
+              role={canManageProjects ? "button" : undefined}
+              tabIndex={canManageProjects ? 0 : undefined}
+              aria-label={canManageProjects ? "Update health status" : undefined}
               className={`text-[12px] text-text-muted flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-full transition-colors ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04]" : "cursor-default"}`}
               onClick={(e) => {
                 e.stopPropagation();
@@ -228,6 +240,16 @@ const ProjectListRow = memo(function ProjectListRow({
                   type: "health",
                   projectId: project.id,
                 });
+              }}
+              onKeyDown={(e) => {
+                if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setActivePicker({
+                    type: "health",
+                    projectId: project.id,
+                  });
+                }
               }}
             >
               {getHealthIcon(project.health || "No updates")}
@@ -263,6 +285,9 @@ const ProjectListRow = memo(function ProjectListRow({
             shortcut="P then P"
           >
             <div
+              role={canManageProjects ? "button" : undefined}
+              tabIndex={canManageProjects ? 0 : undefined}
+              aria-label={canManageProjects ? "Update priority" : undefined}
               className={`flex items-center p-1 -ml-1 rounded-full transition-colors ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04]" : "cursor-default"}`}
               onClick={(e) => {
                 e.stopPropagation();
@@ -270,6 +295,16 @@ const ProjectListRow = memo(function ProjectListRow({
                   type: "priority",
                   projectId: project.id,
                 });
+              }}
+              onKeyDown={(e) => {
+                if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setActivePicker({
+                    type: "priority",
+                    projectId: project.id,
+                  });
+                }
               }}
             >
               {getPriorityIcon(project.priority)}
@@ -303,10 +338,31 @@ const ProjectListRow = memo(function ProjectListRow({
             }
           >
             <div
+              role={canManageProjects ? "button" : undefined}
+              tabIndex={canManageProjects ? 0 : undefined}
+              aria-label={canManageProjects ? "Assign project lead" : undefined}
               className={`flex items-center p-1 -ml-1 rounded-full transition-colors ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04]" : "cursor-default"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (canManageProjects) {
+                  setActivePicker({
+                    type:
+                      activePicker.type === "lead" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : "lead",
+                    projectId:
+                      activePicker.type === "lead" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : project.id,
+                  });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  e.stopPropagation();
                   setActivePicker({
                     type:
                       activePicker.type === "lead" &&
@@ -388,10 +444,31 @@ const ProjectListRow = memo(function ProjectListRow({
             }
           >
             <div
+              role={canManageProjects ? "button" : undefined}
+              tabIndex={canManageProjects ? 0 : undefined}
+              aria-label={canManageProjects ? "Set target date" : undefined}
               className={`text-[12px] text-text-muted flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-full transition-colors ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04]" : "cursor-default"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (canManageProjects) {
+                  setActivePicker({
+                    type:
+                      activePicker.type === "dueDate" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : "dueDate",
+                    projectId:
+                      activePicker.type === "dueDate" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : project.id,
+                  });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  e.stopPropagation();
                   setActivePicker({
                     type:
                       activePicker.type === "dueDate" &&
@@ -485,10 +562,31 @@ const ProjectListRow = memo(function ProjectListRow({
         <div className="relative">
           <ActionTooltip label={`Progress: ${project.progress || 0}%`}>
             <div
+              role={canManageProjects ? "button" : undefined}
+              tabIndex={canManageProjects ? 0 : undefined}
+              aria-label={canManageProjects ? "Update progress" : undefined}
               className={`flex items-center gap-2 group/prog px-2 py-1 -ml-2 rounded-full transition-colors ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04]" : "cursor-default"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (canManageProjects) {
+                  setActivePicker({
+                    type:
+                      activePicker.type === "progress" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : "progress",
+                    projectId:
+                      activePicker.type === "progress" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : project.id,
+                  });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  e.stopPropagation();
                   setActivePicker({
                     type:
                       activePicker.type === "progress" &&
@@ -540,10 +638,31 @@ const ProjectListRow = memo(function ProjectListRow({
             shortcut="P then S"
           >
             <div
+              role={canManageProjects ? "button" : undefined}
+              tabIndex={canManageProjects ? 0 : undefined}
+              aria-label={canManageProjects ? "Change project status" : undefined}
               className={`text-[12px] text-text-muted whitespace-nowrap px-2 py-1 -ml-2 rounded-full transition-colors flex items-center gap-1.5 ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04]" : "cursor-default"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (canManageProjects) {
+                  setActivePicker({
+                    type:
+                      activePicker.type === "status" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : "status",
+                    projectId:
+                      activePicker.type === "status" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : project.id,
+                  });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  e.stopPropagation();
                   setActivePicker({
                     type:
                       activePicker.type === "status" &&
@@ -592,10 +711,31 @@ const ProjectListRow = memo(function ProjectListRow({
             }
           >
             <div
+              role={canManageProjects ? "button" : undefined}
+              tabIndex={canManageProjects ? 0 : undefined}
+              aria-label={canManageProjects ? "Manage project members" : undefined}
               className={`flex items-center px-2 py-1 -ml-2 rounded-full transition-colors ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04]" : "cursor-default"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (canManageProjects) {
+                  setActivePicker({
+                    type:
+                      activePicker.type === "members" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : "members",
+                    projectId:
+                      activePicker.type === "members" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : project.id,
+                  });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  e.stopPropagation();
                   setActivePicker({
                     type:
                       activePicker.type === "members" &&
@@ -655,10 +795,31 @@ const ProjectListRow = memo(function ProjectListRow({
             }
           >
             <div
+              role={canManageProjects ? "button" : undefined}
+              tabIndex={canManageProjects ? 0 : undefined}
+              aria-label={canManageProjects ? "Set start date" : undefined}
               className={`text-[12px] text-text-muted flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-full transition-colors ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04]" : "cursor-default"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (canManageProjects) {
+                  setActivePicker({
+                    type:
+                      activePicker.type === "start_date" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : "start_date",
+                    projectId:
+                      activePicker.type === "start_date" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : project.id,
+                  });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  e.stopPropagation();
                   setActivePicker({
                     type:
                       activePicker.type === "start_date" &&
@@ -715,10 +876,31 @@ const ProjectListRow = memo(function ProjectListRow({
             }
           >
             <div
+              role={canManageProjects ? "button" : undefined}
+              tabIndex={canManageProjects ? 0 : undefined}
+              aria-label={canManageProjects ? "Manage labels" : undefined}
               className={`flex items-center gap-1 px-2 py-1 -ml-2 rounded-full transition-colors ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04]" : "cursor-default"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (canManageProjects) {
+                  setActivePicker({
+                    type:
+                      activePicker.type === "labels" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : "labels",
+                    projectId:
+                      activePicker.type === "labels" &&
+                      activePicker.projectId === project.id
+                        ? null
+                        : project.id,
+                  });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  e.stopPropagation();
                   setActivePicker({
                     type:
                       activePicker.type === "labels" &&
@@ -971,7 +1153,16 @@ export default memo(function ListViewRenderer({
                 <div key={groupTitle} className="flex flex-col">
                   {config.grouping !== "none" && (
                     <div
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={!isCollapsed}
                       onClick={() => toggleGroupCollapse(`list_${groupTitle}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          toggleGroupCollapse(`list_${groupTitle}`);
+                        }
+                      }}
                       className="flex items-center gap-2 px-6 py-2 bg-surface-elevated hover:bg-black/[0.02] dark:hover:bg-white/[0.02] cursor-pointer text-[13px] font-medium text-zinc-900 dark:text-[#e8e8e8] transition-colors"
                     >
                       {isCollapsed ? (

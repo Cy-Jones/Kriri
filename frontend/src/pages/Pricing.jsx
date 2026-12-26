@@ -31,7 +31,7 @@ export default function Pricing() {
                   $0
                 </span>
                 <span className="text-xs font-mono text-muted-foreground">
-                  / forever during preview
+                  / during preview
                 </span>
               </div>
 

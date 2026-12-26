@@ -403,7 +403,7 @@ export function generateThemePalette(options = {}) {
         "--text-primary": "#ffffff",
         "--text-body": "#f2f2f2",
         "--text-secondary": "#8a8a93",
-        "--text-muted": "#5f6066",
+        "--text-muted": "#85868a",
         "--text-faint": "#373940",
 
         // Primary & Accent Actions

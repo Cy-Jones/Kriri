@@ -43,7 +43,7 @@ const features = [
     figure: Relay,
     title: "Instant synchronisation",
     description:
-      "Local-first architecture guarantees your changes save instantly, even offline.",
+      "Optimistic UI updates keep your workflow fast while syncing safely with your workspace database.",
   },
 ];
 

@@ -807,6 +807,7 @@ export default function ProjectDetails() {
             }
           }}
           placeholder="Milestone name"
+          aria-label="Milestone name"
           className="flex-1 min-w-[140px] bg-transparent text-body-2-semibold text-text-primary placeholder:text-text-placeholder focus:outline-none"
         />
         <div className="relative shrink-0">
@@ -859,6 +860,7 @@ export default function ProjectDetails() {
         value={milestoneDescDraft}
         onChange={(e) => setMilestoneDescDraft(e.target.value)}
         placeholder="Add a description..."
+        aria-label="Milestone description"
         className="w-full bg-transparent px-2 py-1 text-body-2-regular text-text-secondary placeholder:text-text-placeholder focus:outline-none"
       />
 
@@ -907,10 +909,20 @@ export default function ProjectDetails() {
             <span>Status</span>
             <div className="relative">
               <div
+                role={canManageProjects ? "button" : undefined}
+                tabIndex={canManageProjects ? 0 : undefined}
+                aria-label={canManageProjects ? "Change project status" : undefined}
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-status` ? null : `${pickerPrefix}-status`);
+                }}
+                onKeyDown={(e) => {
+                  if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setActivePicker(activePicker === `${pickerPrefix}-status` ? null : `${pickerPrefix}-status`);
+                  }
                 }}
               >
                 {getStatusIcon(normalizeProjectStatus(project.status))}
@@ -933,10 +945,20 @@ export default function ProjectDetails() {
             <span>Priority</span>
             <div className="relative">
               <div
+                role={canManageProjects ? "button" : undefined}
+                tabIndex={canManageProjects ? 0 : undefined}
+                aria-label={canManageProjects ? "Change project priority" : undefined}
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-priority` ? null : `${pickerPrefix}-priority`);
+                }}
+                onKeyDown={(e) => {
+                  if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setActivePicker(activePicker === `${pickerPrefix}-priority` ? null : `${pickerPrefix}-priority`);
+                  }
                 }}
               >
                 {getPriorityIcon(project.priority || "No priority")}
@@ -958,10 +980,20 @@ export default function ProjectDetails() {
             <span>Health</span>
             <div className="relative">
               <div
+                role={canManageProjects ? "button" : undefined}
+                tabIndex={canManageProjects ? 0 : undefined}
+                aria-label={canManageProjects ? "Change project health" : undefined}
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-health` ? null : `${pickerPrefix}-health`);
+                }}
+                onKeyDown={(e) => {
+                  if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setActivePicker(activePicker === `${pickerPrefix}-health` ? null : `${pickerPrefix}-health`);
+                  }
                 }}
               >
                 {getHealthIcon(project.health || "On track")}
@@ -983,10 +1015,20 @@ export default function ProjectDetails() {
             <span>Lead</span>
             <div className="relative">
               <div
+                role={canManageProjects ? "button" : undefined}
+                tabIndex={canManageProjects ? 0 : undefined}
+                aria-label={canManageProjects ? "Change project lead" : undefined}
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-lead` ? null : `${pickerPrefix}-lead`);
+                }}
+                onKeyDown={(e) => {
+                  if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setActivePicker(activePicker === `${pickerPrefix}-lead` ? null : `${pickerPrefix}-lead`);
+                  }
                 }}
               >
                 {project.lead ? (
@@ -1039,8 +1081,7 @@ export default function ProjectDetails() {
                 <MembersAvatarStack members={project.members} max={3} />
               )}
               <div
-                className={`flex items-center gap-1.5 transition-colors rounded p-1 ${project.members && project.members.length > 0 ? "" : "-ml-1"} ${canManageProjects ? "text-zinc-600 hover:text-zinc-900 dark:text-[#85868a] dark:hover:text-white cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "text-zinc-400 dark:text-[#85868a] cursor-default"}`}
-                onClick={canManageProjects ? () => {} : undefined}
+                className={`flex items-center gap-1.5 rounded p-1 ${project.members && project.members.length > 0 ? "" : "-ml-1"} text-zinc-400 dark:text-[#85868a] cursor-default`}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M16 21v-2a4 4 0 0 0-4-4H5c-2.2 0-4 1.8-4 4v2" />
@@ -1058,10 +1099,20 @@ export default function ProjectDetails() {
             <span>Start date</span>
             <div className="relative">
               <div
+                role={canManageProjects ? "button" : undefined}
+                tabIndex={canManageProjects ? 0 : undefined}
+                aria-label={canManageProjects ? "Set start date" : undefined}
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-startDate` ? null : `${pickerPrefix}-startDate`);
+                }}
+                onKeyDown={(e) => {
+                  if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setActivePicker(activePicker === `${pickerPrefix}-startDate` ? null : `${pickerPrefix}-startDate`);
+                  }
                 }}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1093,10 +1144,20 @@ export default function ProjectDetails() {
             <span>Target date</span>
             <div className="relative">
               <div
+                role={canManageProjects ? "button" : undefined}
+                tabIndex={canManageProjects ? 0 : undefined}
+                aria-label={canManageProjects ? "Set target date" : undefined}
                 className={`flex items-center gap-2 text-foreground p-1 -ml-1 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" : "cursor-default"}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (canManageProjects) setActivePicker(activePicker === `${pickerPrefix}-dueDate` ? null : `${pickerPrefix}-dueDate`);
+                }}
+                onKeyDown={(e) => {
+                  if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setActivePicker(activePicker === `${pickerPrefix}-dueDate` ? null : `${pickerPrefix}-dueDate`);
+                  }
                 }}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1180,6 +1241,7 @@ export default function ProjectDetails() {
                         }
                       }}
                       placeholder="Label name..."
+                      aria-label="Label name"
                       className="h-7 min-w-0 flex-1 rounded-lg border border-border-button-default bg-background-secondary-default px-2 text-caption-1-medium text-text-primary outline-none focus:border-accent-500"
                     />
                     <button
@@ -1218,7 +1280,15 @@ export default function ProjectDetails() {
       <div>
         <div className="flex items-center justify-between mb-3">
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => handleTabChange("Milestones")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleTabChange("Milestones");
+              }
+            }}
             className="flex items-center gap-1.5 text-[13px] font-semibold text-text-primary hover:opacity-80 cursor-pointer"
           >
             <span>Milestones</span>
@@ -1718,10 +1788,20 @@ export default function ProjectDetails() {
                   {/* Status Chip */}
                   <div className="relative">
                     <div
+                      role={canManageProjects ? "button" : undefined}
+                      tabIndex={canManageProjects ? 0 : undefined}
+                      aria-label={canManageProjects ? "Change project status" : undefined}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (canManageProjects)
                           setActivePicker(activePicker === "chip-status" ? null : "chip-status");
+                      }}
+                      onKeyDown={(e) => {
+                        if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setActivePicker(activePicker === "chip-status" ? null : "chip-status");
+                        }
                       }}
                       className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/[0.03] hover:bg-black/[0.06] border border-black/[0.08] text-zinc-900 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] dark:border-white/[0.06] dark:text-white transition-colors ${
                         canManageProjects ? "cursor-pointer" : "cursor-default"
@@ -1744,10 +1824,20 @@ export default function ProjectDetails() {
                   {/* Priority Chip */}
                   <div className="relative">
                     <div
+                      role={canManageProjects ? "button" : undefined}
+                      tabIndex={canManageProjects ? 0 : undefined}
+                      aria-label={canManageProjects ? "Change project priority" : undefined}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (canManageProjects)
                           setActivePicker(activePicker === "chip-priority" ? null : "chip-priority");
+                      }}
+                      onKeyDown={(e) => {
+                        if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setActivePicker(activePicker === "chip-priority" ? null : "chip-priority");
+                        }
                       }}
                       className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/[0.03] hover:bg-black/[0.06] border border-black/[0.08] text-zinc-900 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] dark:border-white/[0.06] dark:text-white transition-colors ${
                         canManageProjects ? "cursor-pointer" : "cursor-default"
@@ -1769,10 +1859,20 @@ export default function ProjectDetails() {
                   {/* Lead Chip */}
                   <div className="relative">
                     <div
+                      role={canManageProjects ? "button" : undefined}
+                      tabIndex={canManageProjects ? 0 : undefined}
+                      aria-label={canManageProjects ? "Change project lead" : undefined}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (canManageProjects)
                           setActivePicker(activePicker === "chip-lead" ? null : "chip-lead");
+                      }}
+                      onKeyDown={(e) => {
+                        if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setActivePicker(activePicker === "chip-lead" ? null : "chip-lead");
+                        }
                       }}
                       className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/[0.03] hover:bg-black/[0.06] border border-black/[0.08] text-zinc-900 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] dark:border-white/[0.06] dark:text-white transition-colors ${
                         canManageProjects ? "cursor-pointer" : "cursor-default"
@@ -1819,10 +1919,20 @@ export default function ProjectDetails() {
                   {/* Dates Chip */}
                   <div className="relative">
                     <div
+                      role={canManageProjects ? "button" : undefined}
+                      tabIndex={canManageProjects ? 0 : undefined}
+                      aria-label={canManageProjects ? "Set target date" : undefined}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (canManageProjects)
                           setActivePicker(activePicker === "chip-dueDate" ? null : "chip-dueDate");
+                      }}
+                      onKeyDown={(e) => {
+                        if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setActivePicker(activePicker === "chip-dueDate" ? null : "chip-dueDate");
+                        }
                       }}
                       className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/[0.03] hover:bg-black/[0.06] border border-black/[0.08] text-zinc-900 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] dark:border-white/[0.06] dark:text-white transition-colors ${
                         canManageProjects ? "cursor-pointer" : "cursor-default"
@@ -2006,6 +2116,7 @@ export default function ProjectDetails() {
                             value={resourceTitle}
                             onChange={(e) => setResourceTitle(e.target.value)}
                             placeholder="Title (e.g. Design spec)"
+                            aria-label="Resource title"
                             className="h-8 flex-1 min-w-0 rounded-lg border border-border-button-default bg-background-secondary-default px-2.5 text-caption-1-medium text-text-primary outline-none focus:border-accent-500"
                           />
                           <input
@@ -2013,6 +2124,7 @@ export default function ProjectDetails() {
                             value={resourceUrl}
                             onChange={(e) => setResourceUrl(e.target.value)}
                             placeholder="https://..."
+                            aria-label="Resource URL"
                             className="h-8 flex-[1.4] min-w-0 rounded-lg border border-border-button-default bg-background-secondary-default px-2.5 text-caption-1-medium text-text-primary outline-none focus:border-accent-500"
                           />
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -2303,6 +2415,7 @@ export default function ProjectDetails() {
                               }
                             }}
                             placeholder="Leave a comment..."
+                            aria-label="Comment on project update"
                             className="flex-1 min-w-0 bg-transparent text-body-2-regular text-text-primary placeholder:text-text-placeholder focus:outline-none"
                           />
                           <button
@@ -2323,7 +2436,16 @@ export default function ProjectDetails() {
               {/* Description Section — seamless directly on main background (no box) */}
               <div className="mb-8">
                 <div
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isDescriptionExpanded}
                   onClick={() => setIsDescriptionExpanded(!isDescriptionExpanded)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setIsDescriptionExpanded(!isDescriptionExpanded);
+                    }
+                  }}
                   className="flex items-center gap-1.5 text-caption-1-semibold text-text-tertiary hover:text-text-primary cursor-pointer mb-2 select-none transition-colors w-fit"
                 >
                   <span>Description</span>
@@ -2346,6 +2468,7 @@ export default function ProjectDetails() {
                       }}
                       defaultValue={project.description || ""}
                       placeholder="Add a project description..."
+                      aria-label="Project description"
                       onInput={(e) => {
                         const el = e.currentTarget;
                         el.style.height = "auto";
@@ -2539,6 +2662,11 @@ export default function ProjectDetails() {
                       updateMode === "update"
                         ? "Write a project update..."
                         : "Leave a comment on this project..."
+                    }
+                    aria-label={
+                      updateMode === "update"
+                        ? "Project update"
+                        : "Project comment"
                     }
                     className="w-full bg-transparent text-body-regular text-text-primary placeholder:text-text-placeholder outline-none resize-none leading-relaxed"
                   />
@@ -2865,8 +2993,17 @@ export default function ProjectDetails() {
                     {tasks.map((task, idx) => (
                       <div
                         key={task.id}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
                           navigate(`/tasks/${task.id}`);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            navigate(`/tasks/${task.id}`);
+                          }
                         }}
                         className={`p-3.5 flex flex-col gap-2 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition-colors cursor-pointer ${
                           activeIndex === idx
@@ -2945,8 +3082,17 @@ export default function ProjectDetails() {
                       {tasks.map((task, idx) => (
                         <div
                           key={task.id}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => {
                             navigate(`/tasks/${task.id}`);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              navigate(`/tasks/${task.id}`);
+                            }
                           }}
                           className={`grid ${
                             isSidebarOpen

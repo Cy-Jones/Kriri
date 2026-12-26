@@ -320,6 +320,7 @@ export default function WorkspaceProfileGeneralPage() {
               <div className="flex items-center gap-2 mt-1">
                 <input
                   type="text"
+                  aria-label="Workspace name"
                   value={orgName}
                   onChange={(e) => setOrgName(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleSaveName()}
@@ -328,6 +329,7 @@ export default function WorkspaceProfileGeneralPage() {
                 />
                 <button
                   type="button"
+                  aria-label="Save workspace name"
                   onClick={handleSaveName}
                   disabled={isSavingName}
                   className="p-1.5 rounded-md bg-emerald-500 text-white hover:bg-emerald-600 transition-colors"
@@ -336,6 +338,7 @@ export default function WorkspaceProfileGeneralPage() {
                 </button>
                 <button
                   type="button"
+                  aria-label="Cancel editing workspace name"
                   onClick={() => setIsEditingName(false)}
                   className="p-1.5 rounded-md hover:bg-black/5 dark:hover:bg-white/10 text-zinc-400 transition-colors"
                 >

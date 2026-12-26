@@ -24,7 +24,6 @@ import { Input } from "@/registry/components/input/input";
 import SegmentedControl from "@/registry/components/segmented-control/segmented-control";
 import { Textarea } from "@/registry/components/textarea/textarea";
 import { motionTokens } from "@/lib/motion-tokens";
-import { person } from "@/lib/media";
 import styles from "./contact-section.module.css";
 import {
   contactExampleChannels,
@@ -308,10 +307,11 @@ function ContactForm({ topics = contactTopics, onSubmit, reduced }) {
         email: payload.email,
       });
       setPhase("sent");
-    } catch {
+    } catch (err) {
       setPhase("editing");
       setFailure(
-        "We couldn't deliver your message. Check your connection and try again.",
+        err?.message ||
+          "We couldn't deliver your message. Please try again or email support@kriri.app.",
       );
     }
   }
@@ -357,11 +357,10 @@ function ContactForm({ topics = contactTopics, onSubmit, reduced }) {
             </svg>
           </span>
           <h3 ref={successRef} tabIndex={-1} className={styles.successTitle}>
-            Thanks, {sentTo.name}
+            Message sent, {sentTo.name}
           </h3>
           <p className={styles.successText}>
-            Your message has been sent to our {topic.toLowerCase()} inbox. We'll
-            reply to {sentTo.email} promptly.
+            We received your {topic.toLowerCase()} message and will reply to {sentTo.email}.
           </p>
           <Button variant="secondary" onClick={reset}>
             Send another message
@@ -445,7 +444,13 @@ function ContactForm({ topics = contactTopics, onSubmit, reduced }) {
             )}
           </AnimatePresence>
           <div className={styles.submitRow}>
-            <p className={styles.fine}>We read and reply to every message.</p>
+            <p className={styles.fine}>
+              Used only to reply to your inquiry. See our{" "}
+              <a href="/privacy" style={{ textDecoration: "underline", textUnderlineOffset: "3px" }}>
+                Privacy Policy
+              </a>
+              .
+            </p>
             <Button
               type="submit"
               variant="primary"

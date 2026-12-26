@@ -119,7 +119,7 @@ export default function Privacy() {
             <h1 className="text-3xl sm:text-5xl font-semibold tracking-tight text-white">
               Privacy Policy
             </h1>
-            <p className="text-sm text-zinc-500 mt-2">
+            <p className="text-sm text-zinc-400 mt-2">
               Last revised: October 11, 2026
             </p>
             <div className="mt-6 space-y-4 text-[15px] leading-relaxed text-zinc-300">
@@ -144,7 +144,7 @@ export default function Privacy() {
             {/* Sticky Table of Contents */}
             <aside className="hidden lg:block lg:col-span-4">
               <div className="sticky top-28 space-y-3">
-                <span className="text-xs font-sans uppercase tracking-wider text-zinc-500 font-medium block">
+                <span className="text-xs font-sans uppercase tracking-wider text-zinc-400 font-medium block">
                   Table of Contents
                 </span>
                 <nav className="space-y-1 font-sans">
@@ -155,7 +155,7 @@ export default function Privacy() {
                       className={`block w-full text-left py-1 text-sm font-sans transition-colors ${
                         activeSection === item.id
                           ? "text-white font-medium"
-                          : "text-zinc-500 hover:text-zinc-200"
+                          : "text-zinc-400 hover:text-zinc-200"
                       }`}
                     >
                       {item.title}
@@ -191,7 +191,7 @@ export default function Privacy() {
                         <strong className="text-zinc-200">Communications Data:</strong> Inquiries, feedback, bug submissions, and support requests submitted when you contact customer support or email our team.
                       </li>
                       <li>
-                        <strong className="text-zinc-200">Billing & Transactional Data:</strong> For paid workspace tiers, transaction histories, subscription tier details, and billing contact information. Payment card numbers are tokenized and processed directly by our third-party payment processor; Kriri never stores raw credit card details.
+                        <strong className="text-zinc-200">Billing & Transactional Data (Future Paid Tiers):</strong> Kriri is currently free during preview and does not collect payment card details. If paid tiers are introduced in the future, payment processing will be handled directly by a third-party payment processor and updated terms will be published before any charge.
                       </li>
                     </ul>
                   </div>
@@ -249,7 +249,7 @@ export default function Privacy() {
                       <strong className="text-zinc-200">Functional & Preference Cookies:</strong> Remember your workspace preferences, such as sidebar state, active project view (Kanban vs. List), and display theme.
                     </li>
                     <li>
-                      <strong className="text-zinc-200">Analytics & Diagnostic Cookies:</strong> Operated via PostHog to analyze performance, track application errors, and measure feature adoption so we can optimize rendering speeds and query latency.
+                      <strong className="text-zinc-200">Analytics & Diagnostic Telemetry:</strong> Operated via PostHog in cookieless, memory-only mode (<code className="text-zinc-300">persistence: "memory"</code>, no session recording, no autocapture) to measure aggregate feature usage and performance without storing persistent analytics cookies in your browser.
                     </li>
                   </ol>
                   <p>
@@ -298,13 +298,19 @@ export default function Privacy() {
                   </p>
                   <ul className="list-disc list-outside pl-5 space-y-2">
                     <li>
-                      <strong className="text-zinc-200">Authentication & Identity Providers:</strong> We utilize <strong className="text-zinc-200">Clerk</strong> to provide industry-standard, secure user authentication, identity verification, and SSO token handling.
+                      <strong className="text-zinc-200">Authentication & Identity Providers:</strong> We utilize <strong className="text-zinc-200">Clerk</strong> (United States and other cloud regions, with optional Google or GitHub OAuth) to provide user authentication, identity verification, and SSO token handling.
                     </li>
                     <li>
-                      <strong className="text-zinc-200">Analytics & Observability Providers:</strong> We use <strong className="text-zinc-200">PostHog</strong> for product analytics, telemetry, and error monitoring under contractual privacy and data protection terms.
+                      <strong className="text-zinc-200">Analytics Provider:</strong> We use <strong className="text-zinc-200">PostHog</strong> (<code className="text-zinc-300">us.i.posthog.com</code>, United States) for cookieless, memory-only product analytics under contractual privacy and data protection terms. We do not use a separate third-party error tracker or advertising trackers.
                     </li>
                     <li>
-                      <strong className="text-zinc-200">Cloud Infrastructure & Hosting:</strong> Reliable cloud hosting and managed PostgreSQL database providers that host our backend servers, encrypted databases, and WebSocket connections.
+                      <strong className="text-zinc-200">Cloud Infrastructure, Database & Storage:</strong> We host the frontend and DNS on <strong className="text-zinc-200">Cloudflare Pages/DNS</strong> (global CDN edge), uploaded workspace logos and project files on <strong className="text-zinc-200">Cloudflare R2</strong> (Asia-Pacific), the backend API and real-time WebSocket server on <strong className="text-zinc-200">Render</strong> (Singapore), and relational data on <strong className="text-zinc-200">Neon</strong> managed PostgreSQL (AWS <code className="text-zinc-300">ap-southeast-1</code>, Singapore). Webhook signatures are verified using <strong className="text-zinc-200">Svix</strong>.
+                    </li>
+                    <li>
+                      <strong className="text-zinc-200">Email & Support Communications:</strong> Transactional emails are routed via <strong className="text-zinc-200">Resend</strong> (Japan, <code className="text-zinc-300">ap-northeast-1</code>), and support email correspondence is hosted on <strong className="text-zinc-200">Zoho Mail</strong> (India data center).
+                    </li>
+                    <li>
+                      <strong className="text-zinc-200">Optional AI Processing (OpenRouter — Bring Your Own Key):</strong> When a workspace administrator adds their own OpenRouter API key (encrypted at rest using AES-256-GCM in Neon) and a user invokes AI features, relevant prompts and authorized workspace context are routed through <strong className="text-zinc-200">OpenRouter</strong> to the model provider selected by the workspace (United States or other global regions). Workspaces without a configured key do not send data to OpenRouter.
                     </li>
                     <li>
                       <strong className="text-zinc-200">Team Members within Your Workspaces:</strong> Other authenticated members of workspaces you belong to can view your name, avatar, comments, assigned tasks, and collaborative activity within that workspace.
@@ -377,10 +383,10 @@ export default function Privacy() {
                 </h2>
                 <div className="space-y-3 text-zinc-400">
                   <p>
-                    Kriri is operated from India. Our servers, databases, and third-party cloud infrastructure (including hosting, authentication, and real-time networking providers) are primarily located in the United States and other globally distributed cloud regions. If you access the Service from the European Economic Area (EEA), the United Kingdom, Switzerland, India, or other jurisdictions, your information will be transferred to, stored, and processed by cloud infrastructure located in the United States and other international facilities.
+                    Kriri is operated from India. Our core application infrastructure—including our backend API, real-time networking services (Render), and primary database (Neon Postgres)—is hosted in Singapore, and workspace asset storage (Cloudflare R2) is located in the Asia-Pacific region. Supporting services operate in other jurisdictions: frontend delivery and DNS (Cloudflare) run on a global edge network; transactional email delivery (Resend) is routed through Japan (ap-northeast-1); product analytics (PostHog) is hosted in the United States; authentication services (Clerk, and optional Google or GitHub OAuth) operate in the United States and other cloud regions; and support correspondence (Zoho Mail) is hosted in India. If a workspace enables optional AI features using its own API key (BYOK via OpenRouter), prompts and relevant content are routed to the model provider selected by the workspace, which may be located in the United States or other regions.
                   </p>
                   <p>
-                    Where required by applicable law, we implement recognized transfer mechanisms—such as the European Commission's Standard Contractual Clauses (SCCs) and UK International Data Transfer Addendum—to ensure your personal data receives equivalent protection wherever processed.
+                    If you access the Service from India, the European Economic Area (EEA), the United Kingdom, Switzerland, or other jurisdictions, your information may be transferred to, stored, and processed in Singapore, Japan, the United States, India, and other countries where our infrastructure and service providers operate. Where required by applicable law, we rely on recognized transfer mechanisms—such as the European Commission's Standard Contractual Clauses (SCCs) and the UK International Data Transfer Addendum—incorporated into our service providers' data processing agreements.
                   </p>
                 </div>
               </section>
@@ -583,7 +589,7 @@ export default function Privacy() {
                 </div>
               </section>
 
-              <div className="pt-8 border-t border-white/5 text-xs text-zinc-500">
+              <div className="pt-8 border-t border-white/5 text-xs text-zinc-400">
                 This document was adapted from attorney-drafted templates made publicly available by General Legal, PC under CC0 1.0 Universal.
               </div>
             </div>

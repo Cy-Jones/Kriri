@@ -6,7 +6,7 @@ export default function Blog() {
       topic: "Systems Architecture",
       readTime: "6 min read",
       summary:
-        "A breakdown of how Kriri broadcasts state mutations across concurrent client sessions in under 50ms with optimistic UI updates.",
+        "A breakdown of how Kriri broadcasts state mutations across concurrent client sessions in real time with optimistic UI updates.",
     },
     {
       id: "dark-mode",

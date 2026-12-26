@@ -43,7 +43,7 @@ export default function Features() {
       figure: Relay,
       title: "Real-Time WebSocket Sync",
       description:
-        "Bi-directional event stream with optimistic local state updates. Every column move, edit, or comment broadcasts immediately in under 50ms.",
+        "Bi-directional event stream with optimistic local state updates so column moves, edits, and comments sync in real time.",
     },
     {
       figure: Hub,

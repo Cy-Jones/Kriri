@@ -506,7 +506,16 @@ const TimelineProjectRow = memo(function TimelineProjectRow({
 
   return (
     <div
+      role="button"
+      tabIndex={0}
       onClick={handleRowClick}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          handleRowClick(e);
+        }
+      }}
       className="flex items-stretch border-b border-black/[0.05] dark:border-white/[0.05] group/row cursor-pointer transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.025]"
       style={{ height: ROW_HEIGHT }}
     >
@@ -1503,9 +1512,18 @@ export default memo(function TimelineViewRenderer({
               <div key={block.groupTitle} className="flex flex-col">
                 {grouping !== "none" && (
                   <div
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={!block.isCollapsed}
                     onClick={() =>
                       toggleGroupCollapse?.(`timeline_${block.groupTitle}`)
                     }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        toggleGroupCollapse?.(`timeline_${block.groupTitle}`);
+                      }
+                    }}
                     className="h-9 flex items-stretch border-b border-black/[0.06] dark:border-white/[0.06] bg-zinc-50/90 dark:bg-[#131418] cursor-pointer"
                   >
                     {showProjectList && (

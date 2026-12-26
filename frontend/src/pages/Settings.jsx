@@ -1601,6 +1601,7 @@ export default function Settings() {
                               </div>
                               <input
                                 type="text"
+                                aria-label="Job title"
                                 value={jobTitle}
                                 onChange={handleJobTitleChange}
                                 onBlur={handleSaveJobTitle}
@@ -1624,6 +1625,7 @@ export default function Settings() {
                                 <div className="relative w-full sm:w-60 shrink-0">
                                   <input
                                     type="text"
+                                    aria-label="Username"
                                     value={username}
                                     onChange={handleUsernameChange}
                                     onBlur={handleSaveUsername}
@@ -1968,6 +1970,7 @@ export default function Settings() {
 
                   <div className="border-t border-b border-border-subtle py-3.5 space-y-3">
                     <textarea
+                      aria-label="Agent custom instructions"
                       rows={3}
                       maxLength={1000}
                       value={agentInstructions}
@@ -2324,6 +2327,7 @@ export default function Settings() {
                   </label>
                   <div className="relative">
                     <select
+                      aria-label="New workspace owner"
                       value={selectedNewOwnerId}
                       onChange={(e) => setSelectedNewOwnerId(e.target.value)}
                       className="w-full h-10 pl-3 pr-8 rounded-xl bg-background-secondary-default border border-border-button-default text-body-2-regular text-text-primary focus:outline-none focus:border-border-focus-ring appearance-none cursor-pointer"

@@ -92,7 +92,7 @@ export default function Landing() {
           <CtaSection
             variant="centered"
             title="Ready to organize your work?"
-            description="Join thousands of teams who rely on Kriri every day."
+            description="Built for focused engineering and product teams."
             primaryAction={{ label: "Get started", href: "/register" }}
             secondaryAction={null}
             note=""

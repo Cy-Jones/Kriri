@@ -1,22 +1,26 @@
 import { useState, useEffect, useRef } from "react";
-import { Paperclip, ArrowUpRight, CheckCircle2 } from "lucide-react";
+import { ArrowUpRight, CheckCircle2 } from "lucide-react";
 import { useUser } from "@clerk/react";
 import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
 import { Button } from "@/components/base/buttons/button";
+import { api } from "@/lib/api";
 
 export default function ContactModal({ isOpen, onOpenChange }) {
   const { user } = useUser();
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState("idle"); // 'idle' | 'submitting' | 'success'
+  const [error, setError] = useState("");
   const textareaRef = useRef(null);
 
-  const userEmail = user?.primaryEmailAddress?.emailAddress || "your email";
+  const userEmail = user?.primaryEmailAddress?.emailAddress || "";
+  const userName = user?.fullName || user?.firstName || userEmail;
 
   // Reset & focus
   useEffect(() => {
     if (isOpen) {
       setMessage("");
       setStatus("idle");
+      setError("");
       const t = setTimeout(() => {
         textareaRef.current?.focus();
       }, 50);
@@ -25,14 +29,35 @@ export default function ContactModal({ isOpen, onOpenChange }) {
   }, [isOpen]);
 
   const handleSend = async () => {
-    if (!message.trim() || status === "submitting") return;
+    const trimmed = message.trim();
+    if (!trimmed || status === "submitting") return;
+    if (trimmed.length < 10) {
+      setError("Please enter at least 10 characters.");
+      return;
+    }
+    if (!userEmail) {
+      setError("We couldn't find your account email. Please email support@kriri.app directly.");
+      return;
+    }
     setStatus("submitting");
-
-    await new Promise((r) => setTimeout(r, 450));
-    setStatus("success");
-    setTimeout(() => {
-      onOpenChange(false);
-    }, 1500);
+    setError("");
+    try {
+      await api.post("/contact", {
+        name: userName,
+        email: userEmail,
+        topic: "In-app Support",
+        message: trimmed,
+      });
+      setStatus("success");
+      setTimeout(() => {
+        onOpenChange(false);
+      }, 1800);
+    } catch (err) {
+      setStatus("idle");
+      setError(
+        err?.message || "Could not send your message. Please email support@kriri.app directly.",
+      );
+    }
   };
 
   // Cmd+Enter to submit while open
@@ -48,7 +73,7 @@ export default function ContactModal({ isOpen, onOpenChange }) {
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, message, status]);
+  }, [isOpen, message, status, userEmail, userName]);
 
   return (
     <Modal
@@ -64,8 +89,9 @@ export default function ContactModal({ isOpen, onOpenChange }) {
             <CheckCircle2 className="w-9 h-9 text-text-primary mb-3" />
             <h4 className="text-body-semibold text-text-primary">Message sent</h4>
             <p className="text-caption-1-regular text-text-secondary mt-1.5 max-w-sm leading-relaxed">
-              Thanks for reaching out! We will reply to{" "}
-              <span className="text-text-primary font-medium">{userEmail}</span> shortly.
+              Thanks for reaching out. We'll reply to{" "}
+              <span className="text-text-primary font-medium">{userEmail}</span>{" "}
+              shortly.
             </p>
           </div>
         </ModalBody>
@@ -91,22 +117,31 @@ export default function ContactModal({ isOpen, onOpenChange }) {
               <textarea
                 ref={textareaRef}
                 value={message}
-                onChange={(e) => setMessage(e.target.value)}
+                onChange={(e) => {
+                  setMessage(e.target.value);
+                  if (error) setError("");
+                }}
                 rows={7}
+                aria-label="Message"
                 placeholder="Tell us what's on your mind, describe a bug, or share your feedback..."
                 className="w-full min-h-[160px] bg-transparent border-0 outline-none resize-none text-body-2-regular text-text-primary placeholder:text-text-placeholder leading-relaxed focus:ring-0"
               />
 
-              <div className="flex items-center justify-between pt-2.5 border-t border-separator-border mt-2">
-                <button
-                  type="button"
-                  className="text-text-secondary hover:text-text-primary p-1.5 rounded-md hover:bg-background-primary-hover transition-colors"
-                  title="Attach file (optional)"
-                >
-                  <Paperclip className="w-4 h-4" />
-                </button>
+              {error && (
+                <p role="alert" className="text-caption-2-regular text-rose-500 mt-1.5">
+                  {error}
+                </p>
+              )}
 
-                <div className="flex items-center gap-2.5">
+              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-separator-border mt-2">
+                <p className="text-caption-2-regular text-text-tertiary">
+                  Used only to reply.{" "}
+                  <a href="/privacy" className="underline underline-offset-2 hover:text-text-primary">
+                    Privacy Policy
+                  </a>
+                </p>
+
+                <div className="flex items-center gap-2.5 shrink-0">
                   <span className="hidden sm:inline-block text-caption-2-regular text-text-tertiary">
                     ⌘ + Enter
                   </span>
@@ -116,7 +151,7 @@ export default function ContactModal({ isOpen, onOpenChange }) {
                     onClick={handleSend}
                     disabled={!message.trim() || status === "submitting"}
                   >
-                    {status === "submitting" ? "Sending..." : "Send"}
+                    {status === "submitting" ? "Sending..." : "Send message"}
                   </Button>
                 </div>
               </div>

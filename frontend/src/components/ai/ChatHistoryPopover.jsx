@@ -171,9 +171,19 @@ export default function ChatHistoryPopover({
               filteredConversations.map((conv) => (
                 <div
                   key={conv.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     onSelectConversation?.(conv.id);
                     onClose?.();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSelectConversation?.(conv.id);
+                      onClose?.();
+                    }
                   }}
                   className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[12.5px] text-zinc-700 dark:text-[#c4c7cc] hover:bg-black/5 dark:hover:bg-white/[0.06] hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer group"
                 >

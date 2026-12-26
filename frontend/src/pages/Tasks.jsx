@@ -237,11 +237,22 @@ const TaskRow = memo(function TaskRow({
       {canManageIssues ? (
         <ActionTooltip label={isChecked ? "Deselect issue" : "Select issue"} shortcut="X">
           <div
+            role="checkbox"
+            aria-checked={Boolean(isChecked)}
+            aria-label={isChecked ? "Deselect issue" : "Select issue"}
+            tabIndex={0}
             onClick={(e) => {
               e.stopPropagation();
               onToggleSelection(task.id);
             }}
-            className={`w-5 shrink-0 mr-3 flex items-center justify-start text-zinc-400 cursor-pointer transition-opacity ${
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                onToggleSelection(task.id);
+              }
+            }}
+            className={`w-5 shrink-0 mr-3 flex items-center justify-start text-zinc-400 cursor-pointer transition-opacity focus-visible:opacity-100 ${
               isChecked ? "opacity-100" : "opacity-0 group-hover:opacity-100"
             }`}
           >
@@ -785,7 +796,17 @@ const TaskGroupSection = memo(function TaskGroupSection({
     <div className="flex flex-col mb-3">
       {grouping !== "none" && (
         <div
+          role="button"
+          tabIndex={0}
+          aria-expanded={!isCollapsed}
           onClick={() => toggleGroupCollapse(groupTitle)}
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              toggleGroupCollapse(groupTitle);
+            }
+          }}
           className="flex items-center justify-between px-3 py-1.5 hover:bg-black/[0.02] dark:hover:bg-white/[0.02] cursor-pointer text-[12.5px] font-semibold text-zinc-900 dark:text-white transition-colors select-none group rounded-md"
         >
           <div className="flex items-center gap-2">
@@ -2479,6 +2500,7 @@ export default memo(function Tasks({ isActive = true }) {
                   <input
                     ref={filterSearchInputRef}
                     type="text"
+                    aria-label="Search filters"
                     placeholder="Add Filter..."
                     value={filterSearchTerm}
                     onChange={(e) => setFilterSearchTerm(e.target.value)}
@@ -2707,6 +2729,7 @@ export default memo(function Tasks({ isActive = true }) {
                                       </div>
                                       <input
                                         type="text"
+                                        aria-label="Filter by content"
                                         placeholder="Title or description..."
                                         value={filterState.content || ""}
                                         onChange={(e) => {
@@ -2925,6 +2948,7 @@ export default memo(function Tasks({ isActive = true }) {
                   <span className="text-body-2-medium text-text-secondary">Grouping</span>
                   <div className="relative">
                     <select
+                      aria-label="Grouping"
                       value={grouping}
                       onChange={(e) => handleGroupingChange(e.target.value)}
                       className="rounded-lg border border-border-button-default bg-background-secondary-default pl-2.5 pr-7 py-1 text-caption-1-medium text-text-primary outline-none h-7 appearance-none cursor-pointer hover:bg-dropdown-item-hover-background transition-colors"
@@ -2946,6 +2970,7 @@ export default memo(function Tasks({ isActive = true }) {
                   <span className="text-body-2-medium text-text-secondary">Ordering</span>
                   <div className="relative">
                     <select
+                      aria-label="Ordering"
                       value={sortOrder}
                       onChange={(e) => {
                         setSortOrder(e.target.value);

@@ -85,10 +85,83 @@ function sendAccountDeletedEmail({ email, firstName }) {
   });
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function sanitizeHeader(value, maxLen) {
+  return String(value ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+// Awaited by contact.controller.js so the UI gets real delivery status.
+async function sendContactEmail({ name, email, topic, message, userId }) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    return { ok: false, reason: "not_configured" };
+  }
+
+  const safeName = sanitizeHeader(name || email, 120);
+  const safeEmail = sanitizeHeader(email, 254);
+  const safeTopic = sanitizeHeader(topic || "Support", 80);
+  const safeMessage = String(message ?? "").trim().slice(0, 4000);
+  const recipient = sanitizeHeader(process.env.CONTACT_TO || "support@kriri.app", 254);
+
+  const metaLines = [
+    `From: ${safeName} <${safeEmail}>`,
+    `Topic: ${safeTopic}`,
+    ...(userId ? [`User ID: ${sanitizeHeader(userId, 128)}`] : []),
+  ];
+
+  const textBody = `${metaLines.join("\n")}\n\n${safeMessage}`;
+  const htmlBody = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; line-height: 1.5; color: #111827;">
+      <p style="margin: 0 0 12px; color: #4b5563; font-size: 13px;">
+        ${metaLines.map((line) => escapeHtml(line)).join("<br />")}
+      </p>
+      <div style="padding: 14px 16px; border: 1px solid #e5e7eb; border-radius: 8px; background: #f9fafb; white-space: pre-wrap;">${escapeHtml(safeMessage)}</div>
+    </div>
+  `.trim();
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: process.env.EMAIL_FROM || "Kriri <noreply@kriri.app>",
+        to: [recipient],
+        reply_to: safeEmail,
+        subject: `[Kriri ${safeTopic}] Message from ${safeName}`,
+        text: textBody,
+        html: htmlBody,
+      }),
+    });
+    if (!res.ok) {
+      console.error("Resend contact email failed:", res.status, await res.text());
+      return { ok: false, reason: "send_failed" };
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error("Resend contact email error:", err.message);
+    return { ok: false, reason: "send_failed" };
+  }
+}
+
 module.exports = {
   sendWelcomeEmail,
   sendAccountDeletedEmail,
   sendTaskAssignedEmail,
   sendMentionEmail,
+  sendContactEmail,
   taskUrl,
 };

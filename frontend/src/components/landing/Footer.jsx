@@ -48,6 +48,7 @@ export function Footer({
   const legal = [
     { label: "Privacy", href: "/privacy" },
     { label: "Terms", href: "/terms" },
+    { label: "Cookies", href: "/privacy#section-2" },
   ];
 
   const socials = [

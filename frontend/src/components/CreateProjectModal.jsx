@@ -332,6 +332,7 @@ export default function CreateProjectModal({
             <input
               autoFocus
               type="text"
+              aria-label="Project title"
               placeholder="Project title"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -339,6 +340,7 @@ export default function CreateProjectModal({
             />
             <input
               type="text"
+              aria-label="Project short summary"
               placeholder="Add a brief summary of this project..."
               value={shortSummary}
               onChange={(e) => setShortSummary(e.target.value)}
@@ -627,6 +629,7 @@ export default function CreateProjectModal({
 
           {/* Description */}
           <textarea
+            aria-label="Project description"
             placeholder="What are you building? Add context, goals, and key details here..."
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -713,6 +716,7 @@ export default function CreateProjectModal({
 
             <input
               autoFocus
+              aria-label="Milestone name"
               placeholder="Milestone name"
               value={milestoneName}
               onChange={(e) => setMilestoneName(e.target.value)}
@@ -720,6 +724,7 @@ export default function CreateProjectModal({
             />
 
             <textarea
+              aria-label="Milestone details"
               placeholder="Add milestone details (optional)..."
               value={milestoneDesc}
               onChange={(e) => setMilestoneDesc(e.target.value)}

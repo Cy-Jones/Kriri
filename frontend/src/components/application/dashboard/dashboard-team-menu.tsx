@@ -170,7 +170,7 @@ export function DashboardTeamMenu({
   onHoverSuppressionEnd,
   teamName = "Board team",
   teamSubtitle = "hi@boardui.com",
-  teamAvatarUrl = "/brand/boardui_logo_circle.webp",
+  teamAvatarUrl = "/brand/kriri-tile-coral.svg",
   teamInitials,
   groups = GROUPS,
   footerLabel = "BoardUI",

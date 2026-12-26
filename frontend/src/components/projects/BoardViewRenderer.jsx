@@ -221,6 +221,9 @@ const SortableProjectItem = memo(function SortableProjectItem({
                     shortcut="P then S"
                   >
                     <div
+                      role={canManageProjects ? "button" : undefined}
+                      tabIndex={canManageProjects ? 0 : undefined}
+                      aria-label={canManageProjects ? "Change project status" : undefined}
                       className={`relative text-zinc-600 dark:text-[#8a8f98] transition-colors flex items-center justify-center w-5 h-5 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-zinc-900 dark:hover:text-[#e8e8e8]" : "cursor-default"}`}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
@@ -229,6 +232,16 @@ const SortableProjectItem = memo(function SortableProjectItem({
                           type: "status",
                           projectId: project.id,
                         });
+                      }}
+                      onKeyDown={(e) => {
+                        if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setActivePicker({
+                            type: "status",
+                            projectId: project.id,
+                          });
+                        }
                       }}
                     >
                       {getStatusIcon(normalizeProjectStatus(project.status))}
@@ -264,6 +277,9 @@ const SortableProjectItem = memo(function SortableProjectItem({
                     shortcut="P then P"
                   >
                     <div
+                      role={canManageProjects ? "button" : undefined}
+                      tabIndex={canManageProjects ? 0 : undefined}
+                      aria-label={canManageProjects ? "Change project priority" : undefined}
                       className={`relative text-zinc-600 dark:text-[#8a8f98] transition-colors flex items-center justify-center w-5 h-5 rounded ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-zinc-900 dark:hover:text-[#e8e8e8]" : "cursor-default"}`}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
@@ -272,6 +288,16 @@ const SortableProjectItem = memo(function SortableProjectItem({
                           type: "priority",
                           projectId: project.id,
                         });
+                      }}
+                      onKeyDown={(e) => {
+                        if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setActivePicker({
+                            type: "priority",
+                            projectId: project.id,
+                          });
+                        }
                       }}
                     >
                       {getPriorityIcon(project.priority || "No priority")}
@@ -297,7 +323,11 @@ const SortableProjectItem = memo(function SortableProjectItem({
             <ActionMenu
               trigger={
                 <ActionTooltip label="Project actions">
-                  <button className="text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center h-5 w-5 rounded-md hover:bg-black/[0.04] dark:hover:bg-white/[0.04] outline-none ml-1">
+                  <button
+                    type="button"
+                    aria-label="Project actions"
+                    className="text-zinc-500 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity flex items-center justify-center h-5 w-5 rounded-md hover:bg-black/[0.04] dark:hover:bg-white/[0.04] ml-1"
+                  >
                     <MoreHorizontal size={13} />
                   </button>
                 </ActionTooltip>
@@ -355,6 +385,9 @@ const SortableProjectItem = memo(function SortableProjectItem({
                 <span>
                   <ActionTooltip label="Set start date" shortcut="Ctrl S">
                     <span
+                      role={canManageProjects ? "button" : undefined}
+                      tabIndex={canManageProjects ? 0 : undefined}
+                      aria-label={canManageProjects ? "Set start date" : undefined}
                       className={`transition-colors rounded px-1 py-0.5 ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-zinc-900 dark:hover:text-[#e8e8e8]" : "cursor-default"}`}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
@@ -363,6 +396,16 @@ const SortableProjectItem = memo(function SortableProjectItem({
                           type: "startDate",
                           projectId: project.id,
                         });
+                      }}
+                      onKeyDown={(e) => {
+                        if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setActivePicker({
+                            type: "startDate",
+                            projectId: project.id,
+                          });
+                        }
                       }}
                     >
                       {project.start_date
@@ -402,6 +445,9 @@ const SortableProjectItem = memo(function SortableProjectItem({
                 <span>
                   <ActionTooltip label="Set target date" shortcut="Ctrl D">
                     <span
+                      role={canManageProjects ? "button" : undefined}
+                      tabIndex={canManageProjects ? 0 : undefined}
+                      aria-label={canManageProjects ? "Set target date" : undefined}
                       className={`transition-colors rounded px-1 py-0.5 ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-zinc-900 dark:hover:text-[#e8e8e8]" : "cursor-default"}`}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
@@ -410,6 +456,16 @@ const SortableProjectItem = memo(function SortableProjectItem({
                           type: "dueDate",
                           projectId: project.id,
                         });
+                      }}
+                      onKeyDown={(e) => {
+                        if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setActivePicker({
+                            type: "dueDate",
+                            projectId: project.id,
+                          });
+                        }
                       }}
                     >
                       {project.due_date
@@ -466,11 +522,21 @@ const SortableProjectItem = memo(function SortableProjectItem({
           <div className="relative min-w-0">
             <ActionTooltip label="Change project lead" shortcut="P then A">
               <div
+                role={canManageProjects ? "button" : undefined}
+                tabIndex={canManageProjects ? 0 : undefined}
+                aria-label={canManageProjects ? "Change project lead" : undefined}
                 className={`flex items-center gap-2 text-[13px] text-zinc-600 dark:text-[#8a8f98] px-1 py-0.5 -ml-1 rounded transition-colors w-fit ${canManageProjects ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-zinc-900 dark:hover:text-[#e8e8e8]" : "cursor-default"}`}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   setActivePicker({ type: "lead", projectId: project.id });
+                }}
+                onKeyDown={(e) => {
+                  if (canManageProjects && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setActivePicker({ type: "lead", projectId: project.id });
+                  }
                 }}
               >
                 {project.lead ? (
@@ -985,19 +1051,20 @@ export default memo(function BoardViewRenderer({
                               id={droppableId}
                               items={colProjects.map((p) => p.id)}
                               footer={
-                                <div
+                                <button
+                                  type="button"
                                   onPointerDown={(e) => e.stopPropagation()}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setIsCreateModalOpen(true);
                                   }}
-                                  className="flex items-center gap-2 px-2 py-1.5 mt-1 bg-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.04] rounded-lg text-zinc-600 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] cursor-pointer transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0"
+                                  className="flex items-center gap-2 px-2 py-1.5 mt-1 bg-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.04] rounded-lg text-zinc-600 hover:text-zinc-900 dark:text-[#8a8f98] dark:hover:text-[#e8e8e8] cursor-pointer transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 flex-shrink-0 w-full text-left"
                                 >
                                   <Plus size={14} />
                                   <span className="text-[13px] font-medium">
                                     New project
                                   </span>
-                                </div>
+                                </button>
                               }
                             >
                               {colProjects.map((project) => (

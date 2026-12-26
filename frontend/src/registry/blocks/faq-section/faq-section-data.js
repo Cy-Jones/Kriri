@@ -4,7 +4,7 @@ export const kririFaqItems = [
     category: "General",
     question: "Why is Kriri completely free right now?",
     answer:
-      "Kriri is under active public development. We are focused on refining keyboard ergonomics, sub-50ms synchronization, and design system fidelity before introducing commercial tiers.",
+      "Kriri is under active public development. We are focused on refining keyboard ergonomics, real-time synchronization, and design system fidelity before introducing commercial tiers.",
   },
   {
     id: "data-persistence",
@@ -60,7 +60,7 @@ export const kririFaqItems = [
     category: "Security",
     question: "Where is workspace data stored and processed?",
     answer:
-      "Kriri infrastructure is backed by PostgreSQL relational databases hosted in the United States and global edge servers for sub-50ms API responses.",
+      "Kriri's backend API and primary PostgreSQL database (Neon) are hosted in Singapore, asset storage (Cloudflare R2) is in the Asia-Pacific region, and frontend delivery runs on Cloudflare's global edge network.",
   },
   {
     id: "auth-provider",

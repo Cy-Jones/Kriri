@@ -998,7 +998,16 @@ export default function TaskDetailsModal({
                         return (
                           <div
                             key={`blocked_by-${dep.dependency_id || depId}`}
+                            role="button"
+                            tabIndex={0}
                             onClick={() => handleNavigateToTask(depId)}
+                            onKeyDown={(e) => {
+                              if (e.target !== e.currentTarget) return;
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                handleNavigateToTask(depId);
+                              }
+                            }}
                             className="group flex items-center justify-between p-2 rounded-lg bg-surface border border-border-subtle text-[12px] hover:bg-black/[0.03] dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
                             data-testid={`dependency-item-${depId}`}
                           >
@@ -1055,7 +1064,16 @@ export default function TaskDetailsModal({
                         return (
                           <div
                             key={`blocking-${dep.dependency_id || depId}`}
+                            role="button"
+                            tabIndex={0}
                             onClick={() => handleNavigateToTask(depId)}
+                            onKeyDown={(e) => {
+                              if (e.target !== e.currentTarget) return;
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                handleNavigateToTask(depId);
+                              }
+                            }}
                             className="group flex items-center justify-between p-2 rounded-lg bg-surface border border-border-subtle text-[12px] hover:bg-black/[0.03] dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
                             data-testid={`dependency-blocking-item-${depId}`}
                           >

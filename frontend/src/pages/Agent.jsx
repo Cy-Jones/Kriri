@@ -1419,7 +1419,16 @@ export default function Agent() {
                         return (
                           <div
                             key={c.id}
+                            role="button"
+                            tabIndex={0}
                             onClick={() => selectConversation(c.id)}
+                            onKeyDown={(e) => {
+                              if (e.target !== e.currentTarget) return;
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                selectConversation(c.id);
+                              }
+                            }}
                             className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer group ${
                               isSelected
                                 ? "bg-black/[0.06] dark:bg-white/10 text-zinc-900 dark:text-white font-medium"
@@ -1444,6 +1453,7 @@ export default function Agent() {
                                   isPinned ? "text-amber-500" : "text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
                                 }`}
                                 title={isPinned ? "Unpin" : "Pin"}
+                                aria-label={isPinned ? `Unpin ${c.title || "conversation"}` : `Pin ${c.title || "conversation"}`}
                               >
                                 <Pin size={11} />
                               </button>

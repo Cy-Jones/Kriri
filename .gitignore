@@ -85,3 +85,7 @@ backend/scripts/seed-inbox.js
 backend/scripts/seed-ai-docs.js
 backend/scripts/cleanup-seeds.js
 backend/scripts/clear-db.js
+
+# Local brand archives (keep locally, do not commit)
+kriri-logo-pack.zip
+kriri-logo-pack/

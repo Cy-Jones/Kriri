@@ -487,6 +487,7 @@ export default function ProjectToolbar({
                   <div className="relative flex items-center">
                     <input
                       type="text"
+                      aria-label="Search filters"
                       placeholder="Add Filter..."
                       value={filterSearchTerm}
                       onChange={(e) => setFilterSearchTerm(e.target.value)}
@@ -962,6 +963,7 @@ export default function ProjectToolbar({
                                   <div className="px-1 py-1 pb-1.5 border-b border-black/[0.06] dark:border-white/5 mb-1">
                                     <input
                                       type="text"
+                                      aria-label="Search or add custom label"
                                       placeholder="Search or add custom label..."
                                       value={labelSearchTerm}
                                       onChange={(e) =>
@@ -1111,6 +1113,7 @@ export default function ProjectToolbar({
                                   <div className="px-1 py-1 pb-1.5 border-b border-black/[0.06] dark:border-white/5 mb-1 shrink-0">
                                     <input
                                       type="text"
+                                      aria-label="Search or add custom label"
                                       placeholder="Search or add custom label..."
                                       value={labelSearchTerm}
                                       onChange={(e) =>
@@ -1225,6 +1228,7 @@ export default function ProjectToolbar({
                                             <div className="px-2 py-1.5 border-b border-black/[0.06] dark:border-white/5 mb-0.5">
                                               <input
                                                 type="text"
+                                                aria-label="Filter options"
                                                 placeholder="Filter..."
                                                 className="w-full bg-transparent text-[13px] text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-[#8a8f98] outline-none"
                                                 onClick={(e) => e.stopPropagation()}
@@ -1350,6 +1354,7 @@ export default function ProjectToolbar({
                             </div>
                             <input
                               type="text"
+                              aria-label={item.placeholder || "Filter value"}
                               className="w-full bg-zinc-50 dark:bg-[#1c1c1e] border border-[#3b82f6] rounded-md px-3 py-1.5 text-[13px] text-zinc-900 dark:text-white outline-none focus:ring-1 focus:ring-[#3b82f6] shadow-sm transition-shadow"
                               autoFocus
                               defaultValue={
@@ -1488,6 +1493,7 @@ export default function ProjectToolbar({
                     </label>
                     <div className="relative">
                       <select
+                        aria-label="Grouping"
                         value={
                           currentViewConfig.grouping ||
                           currentViewConfig.columnsGrouping ||
@@ -1524,6 +1530,7 @@ export default function ProjectToolbar({
                       </label>
                       <div className="relative">
                         <select
+                          aria-label="Ordering"
                           value={currentViewConfig.ordering || "manual"}
                           onChange={(e) =>
                             updateViewSetting(
@@ -1553,6 +1560,7 @@ export default function ProjectToolbar({
                       </label>
                       <div className="relative">
                         <select
+                          aria-label="Row subgrouping"
                           value={currentViewConfig.rowsSubgrouping || "none"}
                           onChange={(e) =>
                             updateViewSetting(
@@ -1582,6 +1590,7 @@ export default function ProjectToolbar({
                       </label>
                       <div className="relative">
                         <select
+                          aria-label="Timeline zoom"
                           value={currentViewConfig.zoom || "Quarter"}
                           onChange={(e) =>
                             updateViewSetting(
@@ -1614,6 +1623,7 @@ export default function ProjectToolbar({
                       </label>
                       <div className="relative">
                         <select
+                          aria-label="Show closed projects"
                           value={currentViewConfig.showClosedProjects || "all"}
                           onChange={(e) =>
                             updateViewSetting(

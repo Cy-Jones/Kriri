@@ -126,9 +126,18 @@ export default function HelpMenuPopover({
               {recentReleases.map((rel) => (
                 <div
                   key={rel.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     onClose?.();
                     onOpenChangelog?.(rel.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onClose?.();
+                      onOpenChangelog?.(rel.id);
+                    }
                   }}
                   className="relative flex items-center text-[12px] text-[var(--foreground)] opacity-90 hover:opacity-100 transition-colors cursor-pointer group"
                 >
@@ -138,9 +147,18 @@ export default function HelpMenuPopover({
               ))}
 
               <div
+                role="button"
+                tabIndex={0}
                 onClick={() => {
                   onClose?.();
                   onOpenChangelog?.(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onClose?.();
+                    onOpenChangelog?.(null);
+                  }
                 }}
                 className="relative flex items-center text-[12px] text-[var(--foreground)] opacity-90 hover:opacity-100 transition-colors cursor-pointer group"
               >

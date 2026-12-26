@@ -28,8 +28,8 @@ const initialTasks = [
     status: "In Progress",
     priority: "High",
     assignee: "K",
-    assigneeName: "Kriri Inc.",
-    assigneeColor: "bg-[#3b82f6]",
+    assigneeName: "Kriri",
+    assigneeColor: "bg-[#2563eb]",
     due: "Today",
   },
   {
@@ -48,8 +48,8 @@ const initialTasks = [
     status: "Todo",
     priority: "High",
     assignee: "K",
-    assigneeName: "Kriri Inc.",
-    assigneeColor: "bg-[#3b82f6]",
+    assigneeName: "Kriri",
+    assigneeColor: "bg-[#2563eb]",
     due: "Oct 16",
   },
 ];
@@ -64,7 +64,7 @@ const boardColumns = [
         id: "KRI-103",
         title: "Design command palette",
         tag: "K",
-        tagColor: "bg-[#3b82f6]",
+        tagColor: "bg-[#2563eb]",
       },
     ],
   },
@@ -78,7 +78,7 @@ const boardColumns = [
         id: "KRI-101",
         title: "Implement new React components",
         tag: "K",
-        tagColor: "bg-[#3b82f6]",
+        tagColor: "bg-[#2563eb]",
         highlight: true,
       },
       {
@@ -148,7 +148,7 @@ const projectRoadmaps = [
 ];
 
 const teamMembers = [
-  { name: "Kriri Inc.", role: "Owner", email: "team@kriri.app", color: "bg-[#3b82f6]", status: "Online" },
+  { name: "Kriri", role: "Owner", email: "team@kriri.app", color: "bg-[#2563eb]", status: "Online" },
   { name: "Sarah Chen", role: "Admin", email: "sarah@kriri.app", color: "bg-[#30a46c]", status: "Active" },
   { name: "David Kim", role: "Member", email: "david@kriri.app", color: "bg-[#f5a623]", status: "Active" },
 ];
@@ -370,7 +370,7 @@ export function ProductPreview() {
                     </button>
                   </div>
 
-                  <div className="w-[20px] h-[20px] rounded-md bg-[#3b82f6] text-white flex items-center justify-center text-[10px] font-bold shadow-sm mb-2">
+                  <div className="w-[20px] h-[20px] rounded-md bg-[#2563eb] text-white flex items-center justify-center text-[10px] font-bold shadow-sm mb-2">
                     K
                   </div>
 
@@ -389,11 +389,11 @@ export function ProductPreview() {
                   {/* 1. Header: Profile / User Dropdown */}
                   <div className="h-[40px] flex items-center justify-between px-2 -mx-1">
                     <div className="flex items-center gap-2 text-[#e8e8e8] font-medium cursor-pointer px-2 py-1 rounded-md transition-colors hover:bg-white/[0.04]">
-                      <div className="w-[20px] h-[20px] rounded-md bg-[#3b82f6] text-white flex items-center justify-center text-[10px] font-bold shadow-sm">
+                      <div className="w-[20px] h-[20px] rounded-md bg-[#2563eb] text-white flex items-center justify-center text-[10px] font-bold shadow-sm">
                         K
                       </div>
                       <span className="text-[13px] font-medium truncate max-w-[120px]">
-                        Kriri Inc.
+                        Kriri
                       </span>
                       <ChevronDown size={12} className="text-[#8a8f98] opacity-70" />
                     </div>
@@ -440,10 +440,10 @@ export function ProductPreview() {
 
                     <div className="w-full flex justify-between items-center px-2 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-[#e8e8e8] text-[13px] font-medium rounded-md transition-colors mb-2 cursor-pointer">
                       <div className="flex items-center gap-2">
-                        <div className="w-4 h-4 rounded bg-[#3b82f6] text-white flex items-center justify-center text-[10px] font-bold">
+                        <div className="w-4 h-4 rounded bg-[#2563eb] text-white flex items-center justify-center text-[10px] font-bold">
                           K
                         </div>
-                        <span className="truncate">Kriri Inc.</span>
+                        <span className="truncate">Kriri</span>
                       </div>
                       <ChevronDown size={12} className="text-[#8a8f98]" />
                     </div>
@@ -552,7 +552,16 @@ export function ProductPreview() {
                             return (
                               <div
                                 key={task.id}
+                                role="button"
+                                tabIndex={0}
+                                aria-label={`Toggle status for ${task.id}: ${task.title}`}
                                 onClick={() => toggleTaskStatus(task.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    toggleTaskStatus(task.id);
+                                  }
+                                }}
                                 className="p-3 rounded-xl border border-white/[0.06] bg-white/[0.02] active:bg-white/[0.05] transition-colors cursor-pointer"
                               >
                                 <div className="flex items-start justify-between gap-2 mb-1.5">
@@ -638,7 +647,16 @@ export function ProductPreview() {
                               return (
                                 <div
                                   key={task.id}
+                                  role="button"
+                                  tabIndex={0}
+                                  aria-label={`Toggle status for ${task.id}: ${task.title}`}
                                   onClick={() => toggleTaskStatus(task.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      toggleTaskStatus(task.id);
+                                    }
+                                  }}
                                   className="grid grid-cols-[80px_minmax(260px,1fr)_130px_100px_130px_80px] gap-4 px-5 py-3.5 hover:bg-white/[0.04] transition-colors items-center text-[13px] group cursor-pointer"
                                 >
                                   <div className="font-mono text-[11px] text-[#8a8f98]">
@@ -813,7 +831,7 @@ export function ProductPreview() {
                           Wednesday, October 10
                         </span>
                         <h1 className="text-lg sm:text-2xl font-semibold text-white tracking-tight mt-0.5">
-                          Good afternoon, Kriri Inc.
+                          Good afternoon, Kriri
                         </h1>
                       </div>
                       <button
@@ -852,7 +870,15 @@ export function ProductPreview() {
                           Recent Projects
                         </h3>
                         <span
+                          role="button"
+                          tabIndex={0}
                           onClick={() => setActiveTab("projects")}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setActiveTab("projects");
+                            }
+                          }}
                           className="text-xs text-[#8a8f98] hover:text-white cursor-pointer transition-colors"
                         >
                           View all &rarr;
@@ -863,7 +889,15 @@ export function ProductPreview() {
                         {recentProjects.map((proj) => (
                           <div
                             key={proj.slug}
+                            role="button"
+                            tabIndex={0}
                             onClick={() => setActiveTab("projects")}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setActiveTab("projects");
+                              }
+                            }}
                             className="p-3 sm:p-4 rounded-xl border border-white/[0.06] bg-white/[0.01] hover:bg-white/[0.03] transition-colors flex flex-col justify-between min-h-[90px] sm:min-h-[110px] cursor-pointer group"
                           >
                             <span className="font-semibold text-white group-hover:text-accent transition-colors text-xs sm:text-sm line-clamp-1">
@@ -900,7 +934,7 @@ export function ProductPreview() {
                           Projects
                         </h1>
                         <p className="text-[11px] sm:text-xs text-[#8a8f98] mt-0.5">
-                          2 active roadmaps in Kriri Inc.
+                          2 active roadmaps in Kriri
                         </p>
                       </div>
                       <button
@@ -1008,14 +1042,23 @@ export function ProductPreview() {
                         {notifications.map((item) => (
                           <div
                             key={item.id}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`Toggle read status for notification from ${item.sender}`}
                             onClick={() => toggleNotificationRead(item.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                toggleNotificationRead(item.id);
+                              }
+                            }}
                             className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3.5 ${
                               item.unread
                                 ? "bg-white/[0.03] border-white/15"
                                 : "bg-white/[0.01] border-white/5 opacity-70"
                             }`}
                           >
-                            <div className="w-7 h-7 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0 shadow-sm bg-[#3b82f6]">
+                            <div className="w-7 h-7 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0 shadow-sm bg-[#2563eb]">
                               {item.senderInitials}
                             </div>
                             <div className="flex-1 min-w-0">
@@ -1097,7 +1140,7 @@ export function ProductPreview() {
                           Team Members
                         </h1>
                         <p className="text-[11px] sm:text-xs text-[#8a8f98] mt-0.5">
-                          3 active collaborators in Kriri Inc.
+                          3 active collaborators in Kriri
                         </p>
                       </div>
                       <button
@@ -1118,7 +1161,7 @@ export function ProductPreview() {
                             <div
                               className={`w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center ${member.color}`}
                             >
-                              {member.name === "Kriri Inc."
+                              {member.name === "Kriri"
                                 ? "K"
                                 : member.name.split(" ").map((n) => n[0]).join("")}
                             </div>
@@ -1161,7 +1204,7 @@ export function ProductPreview() {
                           Workspace Settings
                         </h1>
                         <p className="text-[11px] sm:text-xs text-[#8a8f98] mt-0.5">
-                          Kriri Inc. configuration
+                          Kriri configuration
                         </p>
                       </div>
                     </div>
@@ -1172,7 +1215,7 @@ export function ProductPreview() {
                           Workspace Name
                         </span>
                         <div className="flex items-center justify-between">
-                          <span className="text-xs text-[#8a8f98]">Kriri Inc.</span>
+                          <span className="text-xs text-[#8a8f98]">Kriri</span>
                           <span className="text-xs text-white hover:underline cursor-pointer">
                             Edit
                           </span>

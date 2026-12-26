@@ -35,7 +35,6 @@ import {
 } from "lucide-react";
 import SegmentedControl from "@/registry/components/segmented-control/segmented-control";
 import { motionTokens } from "@/registry/motion-tokens";
-import { photo } from "@/lib/media";
 import styles from "./site-header.module.css";
 
 /** One destination inside a mega menu panel. */
@@ -125,7 +124,6 @@ export function ArcMark(props) {
 }
 
 const ICON = { size: 18, strokeWidth: 1.75, "aria-hidden": true };
-const curvedFacade = photo("curved-facade");
 
 export const siteHeaderExampleItems = [
   {
@@ -157,7 +155,7 @@ export const siteHeaderExampleItems = [
     feature: {
       title: "What's new in 2.4",
       description: "Site headers, footers, and hero sections.",
-      image: { src: curvedFacade.src, alt: curvedFacade.alt },
+      image: null,
     },
   },
   {

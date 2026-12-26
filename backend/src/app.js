@@ -65,6 +65,7 @@ const milestoneRoutes = require("./routes/milestone.routes");
 const taskRoutes = require("./routes/task.routes");
 const commentRoutes = require("./routes/comment.routes");
 const aiRoutes = require("./routes/ai.routes");
+const contactRoutes = require("./routes/contact.routes");
 
 app.use("/api/auth", authRoutes);
 app.use("/api/workspaces", workspaceRoutes);
@@ -74,6 +75,7 @@ app.use("/api/issues", taskRoutes);
 app.use("/api/tasks", taskRoutes);
 app.use("/api/comments", commentRoutes);
 app.use("/api/ai", aiRoutes);
+app.use("/api/contact", contactRoutes);
 
 const PORT = process.env.PORT || 5000;
 

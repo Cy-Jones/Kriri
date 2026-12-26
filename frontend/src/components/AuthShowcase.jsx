@@ -406,12 +406,12 @@ export function AuthShowcase() {
                   Edge Telemetry
                 </h3>
                 <p className="text-[11px] xl:text-xs text-zinc-400 mt-0.5">
-                  Global clusters & SLA compliance
+                  Sample workspace telemetry preview
                 </p>
               </div>
             </div>
             <div className="flex items-center shrink-0">
-              <Badge tone="success" size="sm">99.98% Uptime</Badge>
+              <Badge tone="neutral" size="sm">Preview</Badge>
             </div>
           </div>
 
@@ -546,9 +546,19 @@ export function AuthShowcase() {
             {slides.map((slide, idx) => (
               <div
                 key={slide.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`Show slide ${idx + 1}: ${slide.title || slide.id}`}
                 onClick={() => {
                   setActiveSlide(idx);
                   setIsPlaying(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setActiveSlide(idx);
+                    setIsPlaying(false);
+                  }
                 }}
                 className="h-1 rounded-full bg-white/[0.08] overflow-hidden cursor-pointer relative"
               >

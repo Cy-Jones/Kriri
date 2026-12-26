@@ -117,7 +117,7 @@ export default function Terms() {
             <h1 className="text-3xl sm:text-5xl font-semibold tracking-tight text-white">
               Terms of Service
             </h1>
-            <p className="text-sm text-zinc-500 mt-2">
+            <p className="text-sm text-zinc-400 mt-2">
               Last revised: October 11, 2026
             </p>
             <div className="mt-6 space-y-4 text-[15px] leading-relaxed text-zinc-300">
@@ -142,7 +142,7 @@ export default function Terms() {
             {/* Sticky Table of Contents */}
             <aside className="hidden lg:block lg:col-span-4">
               <div className="sticky top-28 space-y-3 pl-1">
-                <span className="text-xs font-sans uppercase tracking-wider text-zinc-500 font-semibold block">
+                <span className="text-xs font-sans uppercase tracking-wider text-zinc-400 font-semibold block">
                   Table of Contents
                 </span>
                 <nav className="space-y-1.5 font-sans">
@@ -153,7 +153,7 @@ export default function Terms() {
                       className={`block w-full text-left py-1 text-[13px] font-sans transition-colors ${
                         activeSection === item.id
                           ? "text-white font-medium"
-                          : "text-zinc-500 hover:text-zinc-200"
+                          : "text-zinc-400 hover:text-zinc-200"
                       }`}
                     >
                       {item.title}
@@ -250,7 +250,7 @@ export default function Terms() {
                 </h2>
                 <div className="space-y-3 text-zinc-400">
                   <p>
-                    <strong className="text-zinc-200">5.1 Third-Party Services.</strong> The Service integrates with or relies upon third-party services and infrastructure, including authentication (Clerk), telemetry (PostHog), and cloud hosting/database infrastructure (collectively, "Third-Party Services"). We do not control, endorse, or take responsibility for any Third-Party Services. You use all Third-Party Services at your own risk, and you acknowledge that each provider's respective terms and privacy practices apply to such use.
+                    <strong className="text-zinc-200">5.1 Third-Party Services &amp; Optional AI.</strong> The Service integrates with or relies upon third-party services and infrastructure, including authentication (Clerk), cookieless product analytics (PostHog), transactional and support email (Resend, Zoho Mail), webhook verification (Svix), cloud hosting/storage (Cloudflare Pages, Cloudflare R2, Render, Neon PostgreSQL), and optional workspace-configured AI providers (OpenRouter, Bring Your Own Key) (collectively, "Third-Party Services"). We do not control, endorse, or take responsibility for any Third-Party Services. AI-generated outputs (including health summaries, reports, and planning suggestions) may be inaccurate or incomplete and must be independently reviewed before relying on them. Kriri is currently free during preview with no charges collected; before any paid plan launches, we will publish explicit pricing, billing, cancellation, and refund terms.
                   </p>
                   <p>
                     <strong className="text-zinc-200">5.2 Other Users.</strong> Your interactions with other users within workspaces are solely between you and those users. Kriri is not responsible for any loss or harm resulting from those interactions, and we reserve the right, but have no obligation, to intervene in disputes between workspace users.
@@ -405,7 +405,7 @@ export default function Terms() {
                 </div>
               </section>
 
-              <div className="pt-8 border-t border-white/5 text-xs text-zinc-500">
+              <div className="pt-8 border-t border-white/5 text-xs text-zinc-400">
                 This document was adapted from attorney-drafted templates made publicly available by General Legal, PC under CC0 1.0 Universal.
               </div>
             </div>

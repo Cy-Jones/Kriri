@@ -1,49 +1,40 @@
-import { avatar } from "@/lib/media";
-
 export const ctaCopy = {
   centered: {
     title: "Start building in minutes",
     description:
-      "Set up a workspace, invite your team, and ship the first project this week. Free for 14 days.",
-    primary: { label: "Start free trial", confirmedLabel: "Trial started" },
-    secondary: { label: "Talk to sales", confirmedLabel: "We'll email you" },
-    note: "No credit card required",
+      "Set up a workspace, invite your team, and organize your first project.",
+    primary: { label: "Get started", confirmedLabel: "Opened" },
+    secondary: { label: "Contact us", confirmedLabel: "We'll email you" },
+    note: "Free while in active development",
   },
   split: {
-    title: "Your team, set up before lunch",
+    title: "Your team, set up quickly",
     description:
-      "Import your projects, bring everyone in, and keep working the way you already do.",
+      "Create your projects, bring everyone in, and keep work organized in one place.",
     primary: {
       label: "Create a workspace",
       confirmedLabel: "Workspace created",
     },
-    secondary: { label: "Book a demo", confirmedLabel: "Demo requested" },
+    secondary: { label: "Contact us", confirmedLabel: "We'll email you" },
     points: [
-      "Import from any tracker in one step",
-      "Single sign-on and audit logs included",
-      "Cancel anytime from settings",
+      "Shared projects, issues, and milestones",
+      "Role-based workspace permissions",
+      "Real-time updates across your team",
     ],
   },
   banner: {
     title: "Workflows are here",
-    description: "Automate handoffs between teams with no code.",
+    description: "Coordinate handoffs between teammates in one view.",
     primary: { label: "See how it works", confirmedLabel: "Opened" },
   },
 };
 
 /** Faces for the social proof line in the centered variant. */
-export const ctaFaces = [
-  "sofia-ramirez",
-  "nathan-cole",
-  "chloe-nguyen",
-  "tyler-hayes",
-].map((id) => avatar(id));
+export const ctaFaces = [];
 
 /** Sample content for the split variant's setup card. */
 export const ctaSetup = {
   workspace: "Northwind",
   steps: ["Create workspace", "Import 214 issues", "Invite 4 teammates"],
-  faces: ["emma-collins", "marcus-johnson", "jasmine-brooks", "daniel-kim"].map(
-    (id) => avatar(id),
-  ),
+  faces: [],
 };

@@ -12,6 +12,8 @@ export const initPostHog = () => {
   if (typeof window !== "undefined" && import.meta.env?.VITE_POSTHOG_KEY) {
     posthog.init(import.meta.env.VITE_POSTHOG_KEY, {
       api_host: import.meta.env.VITE_POSTHOG_HOST || "https://us.i.posthog.com",
+      persistence: "memory",
+      person_profiles: "identified_only",
       autocapture: false,
       capture_pageview: false,
       disable_session_recording: true,

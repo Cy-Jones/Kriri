@@ -421,9 +421,19 @@ export default function KeyboardShortcutsHelp({ isOpen, onOpenChange }) {
           {label}
         </label>
         <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Rebind ${label}`}
           onClick={() => {
             setRecordingField(fieldKey);
             setLiveMods([]);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setRecordingField(fieldKey);
+              setLiveMods([]);
+            }
           }}
           className={`h-[42px] px-3 rounded-xl border flex items-center justify-between cursor-pointer transition-colors ${
             isRecording
@@ -531,7 +541,15 @@ export default function KeyboardShortcutsHelp({ isOpen, onOpenChange }) {
 
         {/* Bottom Test Link / Interactive Hint */}
         <div
+          role="button"
+          tabIndex={0}
           onClick={handleTestCommand}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              handleTestCommand();
+            }
+          }}
           className="pt-4 border-t border-separator-border group cursor-pointer"
         >
           <div className="flex items-center gap-1.5 text-body-2-regular text-text-secondary group-hover:text-text-primary transition-colors">

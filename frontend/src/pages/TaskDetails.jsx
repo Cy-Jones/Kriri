@@ -981,6 +981,7 @@ export default function TaskDetails() {
                     }
                   }}
                   placeholder="Issue title"
+                  aria-label="Issue title"
                   className={cx(
                     "w-full bg-transparent border-none text-[22px] sm:text-[25px] font-semibold text-text-primary focus:outline-none placeholder:text-text-placeholder tracking-[-0.02em] leading-snug resize-none overflow-hidden",
                     !canManageIssues && "cursor-default",
@@ -1006,6 +1007,7 @@ export default function TaskDetails() {
                     }}
                     onBlur={handleSaveDescription}
                     placeholder={canManageIssues ? "Add description..." : "No description provided."}
+                    aria-label="Issue description"
                     rows={3}
                     className="w-full bg-transparent border-none text-body-regular text-text-secondary focus:outline-none placeholder:text-text-placeholder leading-relaxed resize-none overflow-hidden"
                   />
@@ -1071,6 +1073,7 @@ export default function TaskDetails() {
                         type="text"
                         autoFocus
                         placeholder="Sub-issue title..."
+                        aria-label="Sub-issue title"
                         value={newSubtaskTitle}
                         onChange={(e) => setNewSubtaskTitle(e.target.value)}
                         onKeyDown={(e) => {
@@ -1401,6 +1404,7 @@ export default function TaskDetails() {
                   {canManageIssues && totalSubtasksCount === 0 && (
                     <input
                       type="range"
+                      aria-label="Task progress percentage"
                       min={0}
                       max={100}
                       step={5}
@@ -1431,6 +1435,7 @@ export default function TaskDetails() {
                     </span>
                     <input
                       type="number"
+                      aria-label="Estimated hours"
                       min="0"
                       step="0.5"
                       readOnly={!canManageIssues}
@@ -1453,6 +1458,7 @@ export default function TaskDetails() {
                     </span>
                     <input
                       type="number"
+                      aria-label="Actual hours"
                       min="0"
                       step="0.5"
                       readOnly={!canManageIssues}
@@ -1622,7 +1628,16 @@ export default function TaskDetails() {
                       return (
                         <div
                           key={`blocked_by-${dep.dependency_id || depId}`}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => handleNavigateToTask(depId)}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              handleNavigateToTask(depId);
+                            }
+                          }}
                           className="group flex items-center justify-between gap-2 rounded-lg border border-separator-border bg-background-secondary-default/50 px-2 py-1.5 text-caption-1-medium hover:bg-dropdown-item-hover-background transition-colors cursor-pointer"
                           data-testid={`dependency-item-${depId}`}
                         >
@@ -1671,7 +1686,16 @@ export default function TaskDetails() {
                       return (
                         <div
                           key={`blocking-${dep.dependency_id || depId}`}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => handleNavigateToTask(depId)}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              handleNavigateToTask(depId);
+                            }
+                          }}
                           className="group flex items-center justify-between gap-2 rounded-lg border border-separator-border bg-background-secondary-default/50 px-2 py-1.5 text-caption-1-medium hover:bg-dropdown-item-hover-background transition-colors cursor-pointer"
                           data-testid={`dependency-blocking-item-${depId}`}
                         >

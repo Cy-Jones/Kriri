@@ -17,7 +17,6 @@ import { LineChart } from "@/registry/components/line-chart/line-chart";
 import { Sparkline } from "@/registry/components/sparkline/sparkline";
 import SegmentedControl from "@/registry/components/segmented-control/segmented-control";
 import { Avatar } from "@/registry/components/avatar/avatar";
-import { avatar } from "@/lib/media";
 import { motionTokens } from "@/registry/motion-tokens";
 import { ActionLink } from "./hero-content";
 
@@ -154,7 +153,7 @@ export function HeroLumen({
             <ActionLink action={secondaryAction} kind="secondary" />
           </motion.div>
           <motion.p variants={item} className={styles.fine}>
-            Free for 14 days. Connects in about four minutes.
+            Sample preview layout.
           </motion.p>
         </motion.div>
 
@@ -266,7 +265,6 @@ function LumenDashboard({ narrow }) {
             <div className={styles.me}>
               <Avatar
                 name="Chloe Nguyen"
-                src={avatar("chloe-nguyen")}
                 size="sm"
               />
               <span>
