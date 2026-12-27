@@ -1,8 +1,8 @@
 # Kriri Privacy Policy
 
-**Last Revised:** October 11, 2026  
+**Last Revised:** December 28, 2026  
 **Effective Date:** October 11, 2026  
-**Version:** 1.0
+**Version:** 1.1
 
 Kriri ("**Kriri**," "**we**," "**us**," or "**our**") operates the collaborative workspace and real-time project management platform located at [kriri.app](https://kriri.app) (the "**Site**" or "**Platform**") and related services, software, and applications (collectively, the "**Service**").
 

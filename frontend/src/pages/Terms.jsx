@@ -78,7 +78,7 @@ export default function Terms() {
               Terms of Service
             </h1>
             <p className="text-sm text-[#5D544C] dark:text-[#A8A097] mt-2">
-              Last revised: October 11, 2026
+              Last revised: December 28, 2026
             </p>
             <div className="mt-6 space-y-4 text-[15px] leading-relaxed text-[#463F39] dark:text-[#CFC6BC]">
               <p>

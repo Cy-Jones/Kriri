@@ -1,8 +1,8 @@
 # Kriri Terms of Service
 
-**Last Revised:** October 11, 2026  
+**Last Revised:** December 28, 2026  
 **Effective Date:** October 11, 2026  
-**Version:** 1.0
+**Version:** 1.1
 
 The website and services located at [kriri.app](https://kriri.app) (the "**Site**" or "**Platform**") are operated by Kriri ("**Kriri**," "**us**," "**our**," or "**we**"). Certain features of the Platform (such as workspace integrations, real-time collaboration tools, team permissions, or workspace add-ons) may be subject to additional guidelines or rules posted on the Platform, which are incorporated by reference into these Terms.
 
