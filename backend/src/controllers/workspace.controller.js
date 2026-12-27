@@ -170,6 +170,9 @@ const {
   uploadBuffer,
   deleteObject,
   extractKeyFromPublicUrl,
+  estimateDataUrlBytes,
+  checkUserStorageQuota,
+  buildQuotaExceededPayload,
 } = require("../services/storage.service");
 
 exports.uploadWorkspaceLogo = async (req, res) => {
@@ -194,7 +197,8 @@ exports.uploadWorkspaceLogo = async (req, res) => {
   const ext = rawExt === "jpeg" ? "jpg" : rawExt;
   const contentType = `image/${rawExt}`;
   const base64Data = image.replace(/^data:image\/\w+;base64,/i, "");
-  const sizeInBytes = Math.ceil((base64Data.length * 3) / 4);
+  const buffer = Buffer.from(base64Data, "base64");
+  const sizeInBytes = buffer.length;
   const maxSize = 2 * 1024 * 1024; // 2MB
 
   if (sizeInBytes > maxSize) {
@@ -204,17 +208,24 @@ exports.uploadWorkspaceLogo = async (req, res) => {
   }
 
   try {
+    const prevRes = await db.query(
+      "SELECT logo_url FROM workspaces WHERE id = $1",
+      [req.workspace.id],
+    );
+    const oldLogoUrl = prevRes.rows[0]?.logo_url || null;
+    const replacedBytes = estimateDataUrlBytes(oldLogoUrl);
+
+    const quota = await checkUserStorageQuota(db, {
+      userId: req.workspace.owner_id ?? req.user?.id,
+      incomingBytes: sizeInBytes,
+      replacedBytes,
+    });
+    if (!quota.allowed) {
+      return res.status(413).json(buildQuotaExceededPayload(quota));
+    }
+
     let nextLogoUrl = image;
-    let oldLogoUrl = null;
-
     if (isStorageConfigured()) {
-      const prevRes = await db.query(
-        "SELECT logo_url FROM workspaces WHERE id = $1",
-        [req.workspace.id],
-      );
-      oldLogoUrl = prevRes.rows[0]?.logo_url || null;
-
-      const buffer = Buffer.from(base64Data, "base64");
       const key = `workspaces/${req.workspace.id}/logo-${Date.now()}.${ext}`;
       nextLogoUrl = await uploadBuffer({
         key,
@@ -244,6 +255,11 @@ exports.uploadWorkspaceLogo = async (req, res) => {
       success: true,
       logo_url: rows[0].logo_url,
       updated_at: rows[0].updated_at,
+      storage: {
+        used_bytes: quota.nextBytes,
+        quota_bytes: quota.quotaBytes,
+        remaining_bytes: Math.max(0, quota.quotaBytes - quota.nextBytes),
+      },
     });
   } catch (err) {
     console.error("uploadWorkspaceLogo error:", err);

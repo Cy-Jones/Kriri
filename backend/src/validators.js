@@ -57,6 +57,7 @@ exports.projectSchema = z.object({
         kind: z.enum(["link", "file"]).optional(),
         content_type: z.string().max(120).optional().nullable(),
         size_bytes: z.number().nonnegative().optional().nullable(),
+        uploaded_by: z.union([z.number(), z.string()]).optional().nullable(),
         added_at: z.string().optional(),
       }),
     )
