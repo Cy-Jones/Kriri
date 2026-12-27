@@ -120,59 +120,65 @@ function resolveEffectiveTheme(theme) {
   return "dark";
 }
 
+let safariRepaintTimer = null;
+
+export function nudgeSafariChromeRepaint() {
+  if (typeof window === "undefined" || window.innerWidth >= 768) return;
+  if (safariRepaintTimer) {
+    window.clearTimeout(safariRepaintTimer);
+    safariRepaintTimer = null;
+  }
+  // Wait for React to commit the new theme & keyed top-edge element before nudging
+  // Safari 26's Liquid Glass compositor to re-scan the top viewport edge.
+  safariRepaintTimer = window.setTimeout(() => {
+    safariRepaintTimer = null;
+    const y = window.scrollY;
+    window.scrollTo({ top: y > 0 ? y - 1 : y + 1, behavior: "instant" });
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: y, behavior: "instant" });
+    });
+  }, 80);
+}
+
 export function updateThemeColorMeta(color, isDark) {
-  if (typeof document === "undefined") return;
+  if (typeof document === "undefined" || !document.head) return;
 
   const scheme = isDark ? "dark" : "light";
+  const statusBarStyle = isDark ? "black-translucent" : "default";
 
-  // 1. Synchronize or create the color-scheme meta tag
-  let csMeta = document.querySelector('meta[name="color-scheme"]');
-  if (!csMeta) {
-    csMeta = document.createElement("meta");
-    csMeta.setAttribute("name", "color-scheme");
-    document.head.appendChild(csMeta);
-  }
-  csMeta.setAttribute("content", scheme);
+  // Helper: replace meta node instead of mutating content in place so iOS Safari
+  // (including iOS 26 Liquid Glass status bar) immediately repaints the chrome.
+  const replaceMeta = (selector, name, content) => {
+    const existing = document.querySelectorAll(selector);
+    if (
+      existing.length === 1 &&
+      !existing[0].hasAttribute("media") &&
+      existing[0].getAttribute("content") === content
+    ) {
+      return;
+    }
+    existing.forEach((node) => node.parentNode?.removeChild(node));
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", name);
+    meta.setAttribute("content", content);
+    document.head.appendChild(meta);
+  };
 
-  // 2. Set theme-color for default, light media query, and dark media query.
-  // When an iPhone is in System Dark Mode, Safari strictly looks for (prefers-color-scheme: dark).
-  // Setting all variants to the active color guarantees Safari tints the bars correctly in both light & dark modes.
-  let defaultMeta = document.querySelector('meta[name="theme-color"]:not([media])');
-  if (!defaultMeta) {
-    defaultMeta = document.createElement("meta");
-    defaultMeta.setAttribute("name", "theme-color");
-    document.head.appendChild(defaultMeta);
-  }
-  defaultMeta.setAttribute("content", color);
+  // 1. Replace color-scheme meta tag
+  replaceMeta('meta[name="color-scheme"]', "color-scheme", scheme);
 
-  let lightMeta = document.querySelector('meta[name="theme-color"][media*="light"]');
-  if (!lightMeta) {
-    lightMeta = document.createElement("meta");
-    lightMeta.setAttribute("name", "theme-color");
-    lightMeta.setAttribute("media", "(prefers-color-scheme: light)");
-    document.head.appendChild(lightMeta);
-  }
-  lightMeta.setAttribute("content", color);
+  // 2. Replace all theme-color tags (including competing media-scoped ones) with
+  // a single fresh unconditional tag so Safari switches status bar color immediately.
+  replaceMeta('meta[name="theme-color"]', "theme-color", color);
 
-  let darkMeta = document.querySelector('meta[name="theme-color"][media*="dark"]');
-  if (!darkMeta) {
-    darkMeta = document.createElement("meta");
-    darkMeta.setAttribute("name", "theme-color");
-    darkMeta.setAttribute("media", "(prefers-color-scheme: dark)");
-    document.head.appendChild(darkMeta);
-  }
-  darkMeta.setAttribute("content", color);
+  // 3. Replace apple status bar style for standalone/home-screen web apps
+  replaceMeta(
+    'meta[name="apple-mobile-web-app-status-bar-style"]',
+    "apple-mobile-web-app-status-bar-style",
+    statusBarStyle
+  );
 
-  // 3. Update apple status bar style
-  let statusBarMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-  if (!statusBarMeta) {
-    statusBarMeta = document.createElement("meta");
-    statusBarMeta.setAttribute("name", "apple-mobile-web-app-status-bar-style");
-    document.head.appendChild(statusBarMeta);
-  }
-  statusBarMeta.setAttribute("content", "black-translucent");
-
-  // 4. Update root and body color scheme & backgrounds
+  // 4. Update root and body color scheme & backgrounds synchronously
   const root = document.documentElement;
   root.style.colorScheme = scheme;
   root.style.backgroundColor = color;
@@ -247,22 +253,44 @@ export function clearCustomThemeProperties(root) {
   clearAccentRampFromElement(root);
 }
 
-export function syncLandingTheme() {
+export const PUBLIC_THEME_KEY = "kriri-public-theme";
+
+function getInitialPublicTheme() {
+  if (typeof window === "undefined") return "light";
+  try {
+    return localStorage.getItem(PUBLIC_THEME_KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+}
+
+export function syncLandingTheme(modeOverride) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  const resolvedMode =
+    modeOverride === "dark" || modeOverride === "light"
+      ? modeOverride
+      : getInitialPublicTheme();
+  const isDark = resolvedMode === "dark";
+  const bg = isDark ? "#0c0b0a" : "#ffffff";
 
   clearCustomThemeProperties(root);
   root.setAttribute("data-dark-flavor", "default");
-  root.removeAttribute("data-light-flavor");
+  root.setAttribute("data-light-flavor", "pure-white");
 
   const palette = generateThemePalette({
-    themeMode: "dark",
+    themeMode: resolvedMode,
     darkFlavor: "default",
-    accent: "#5e6ad2",
+    lightFlavor: "pure-white",
+    accent: "#D4450E",
   });
-  applyThemeToElement(palette, root);
+  applyThemeToElement(palette, root, { skipMeta: true });
 
-  updateThemeColorMeta("#08090a", true);
+  root.style.setProperty("--background", bg);
+  root.style.backgroundColor = bg;
+  if (document.body) document.body.style.backgroundColor = bg;
+
+  updateThemeColorMeta(bg, isDark);
 }
 
 export function syncDomTheme(theme, darkFlavor, lightFlavor, force = false) {
@@ -368,10 +396,16 @@ export function runEclipseThemeTransition(nextTheme, trigger, onApplied) {
 
 export function ThemeProvider({ children, defaultTheme }) {
   const [theme, setThemeState] = useState(() => defaultTheme || getInitialTheme());
+  const [publicTheme, setPublicThemeState] = useState(getInitialPublicTheme);
   const [darkFlavor, setDarkFlavorState] = useState(getInitialDarkFlavor);
   const [lightFlavor, setLightFlavorState] = useState(getInitialLightFlavor);
   const activeUserIdRef = useRef(null);
   const themeRef = useRef(theme);
+  const publicThemeRef = useRef(publicTheme);
+
+  useEffect(() => {
+    publicThemeRef.current = publicTheme;
+  }, [publicTheme]);
 
   useEffect(() => {
     themeRef.current = theme;
@@ -586,6 +620,7 @@ export function ThemeProvider({ children, defaultTheme }) {
       } else {
         applyTheme(sanitizedTheme);
       }
+      nudgeSafariChromeRepaint();
     },
     [applyTheme, darkFlavor, lightFlavor]
   );
@@ -593,6 +628,31 @@ export function ThemeProvider({ children, defaultTheme }) {
   const toggleTheme = useCallback(
     (variant = "eclipse", trigger) => {
       playUiSound("toggle");
+
+      // Public marketing pages toggle kriri-public-theme separately from authenticated arc-theme
+      if (isPublicThemeRoute()) {
+        const currentPublic = publicThemeRef.current;
+        const nextPublic = currentPublic === "dark" ? "light" : "dark";
+        const nextIsDark = nextPublic === "dark";
+        const nextBg = nextIsDark ? "#0c0b0a" : "#ffffff";
+        const applyPublic = () => {
+          try {
+            localStorage.setItem(PUBLIC_THEME_KEY, nextPublic);
+          } catch {}
+          publicThemeRef.current = nextPublic;
+          setPublicThemeState(nextPublic);
+          syncLandingTheme(nextPublic);
+        };
+        updateThemeColorMeta(nextBg, nextIsDark);
+        if (variant === "eclipse") {
+          runEclipseThemeTransition(nextPublic, trigger, applyPublic);
+        } else {
+          applyPublic();
+        }
+        nudgeSafariChromeRepaint();
+        return;
+      }
+
       const effectiveTheme = resolveEffectiveTheme(theme);
 
       let nextTheme;
@@ -624,7 +684,7 @@ export function ThemeProvider({ children, defaultTheme }) {
     [theme, onThemeChange]
   );
 
-  const effectiveTheme = resolveEffectiveTheme(theme);
+  const effectiveTheme = isPublicThemeRoute() ? publicTheme : resolveEffectiveTheme(theme);
 
   return (
     <ThemeContext.Provider
