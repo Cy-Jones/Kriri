@@ -1,3 +1,7 @@
+<p align="center">
+    <img src="assets/kriri-logo-curved.png" alt="Kriri logo" width="120" height="120">
+</p>
+
 # Kriri
 
 <div align="center">
