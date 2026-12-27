@@ -320,7 +320,7 @@ export default function Pricing() {
                   delay: reduce ? 0 : i * 0.06,
                   ease: V2_EASE,
                 }}
-                className={cx("rounded-[16px] border p-[18px] lg:p-6 flex flex-col gap-3", elev)}
+                className={cx("rounded-[16px] border p-5 lg:p-6 flex flex-col gap-3", elev)}
               >
                 <div className="flex items-center justify-between gap-3">
                   <span className={cx("rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums", coralBg, coralText)}>
@@ -434,8 +434,10 @@ export default function Pricing() {
                   aria-controls={`pricing-faq-${i}`}
                   onClick={() => setOpenFaq(isOpen ? null : i)}
                   className={cx(
-                    "w-full !h-auto !justify-between !whitespace-normal !rounded-sm !p-0 !py-[15px] lg:!py-[18px] !bg-transparent hover:!bg-transparent active:!bg-transparent !shadow-none text-left text-[13.5px] lg:text-[15px] font-semibold focus-visible:ring-[#FF6B35] [&>span]:w-full [&>span]:shrink [&>span]:justify-between [&>span]:gap-4 [&>span]:px-0 [&>span]:whitespace-normal [&>span]:text-left",
-                    isDark ? "!text-[#FAF8F5]" : "!text-[#12100E]"
+                    "w-full !h-auto !justify-between !whitespace-normal !rounded-sm !px-0 !py-5 lg:!py-6 !bg-transparent hover:!bg-transparent active:!bg-transparent !shadow-none text-left text-[14px] lg:text-[15.5px] font-semibold focus-visible:ring-[#FF6B35] [&>span]:w-full [&>span]:shrink [&>span]:justify-between [&>span]:gap-4 [&>span]:px-0 [&>span]:whitespace-normal [&>span]:text-left",
+                    isDark
+                      ? "!text-[#FAF8F5] hover:!text-[#FAF8F5] active:!text-[#FAF8F5]"
+                      : "!text-[#12100E] hover:!text-[#12100E] active:!text-[#12100E]"
                   )}
                 >
                   <span>{item.q}</span>
@@ -459,7 +461,7 @@ export default function Pricing() {
                       transition={{ duration: reduce ? 0 : 0.24, ease: V2_EASE }}
                       className="overflow-hidden"
                     >
-                      <p className={cx("pb-4 lg:pb-5 pr-8 text-[12.5px] lg:text-[13.5px] leading-[1.6]", muted)}>
+                      <p className={cx("pb-5 pr-8 text-[13px] lg:text-[14px] leading-[1.6]", muted)}>
                         {item.a}
                       </p>
                     </motion.div>

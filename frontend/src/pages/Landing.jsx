@@ -1018,8 +1018,10 @@ export default function Landing() {
                       aria-controls={`home-faq-panel-${i}`}
                       onClick={() => setOpenFaq(isOpen ? null : i)}
                       className={cx(
-                        "w-full !h-auto !justify-between !whitespace-normal !rounded-sm !p-0 !py-4 md:!py-5 !bg-transparent hover:!bg-transparent active:!bg-transparent !shadow-none text-left text-[14px] md:text-[15.5px] font-semibold focus-visible:ring-[#FF6B35] [&>span]:w-full [&>span]:shrink [&>span]:justify-between [&>span]:gap-4 [&>span]:px-0 [&>span]:whitespace-normal [&>span]:text-left",
-                        isDark ? "!text-[#FAF8F5]" : "!text-[#12100E]"
+                        "w-full !h-auto !justify-between !whitespace-normal !rounded-sm !px-0 !py-5 md:!py-6 !bg-transparent hover:!bg-transparent active:!bg-transparent !shadow-none text-left text-[14px] md:text-[15.5px] font-semibold focus-visible:ring-[#FF6B35] [&>span]:w-full [&>span]:shrink [&>span]:justify-between [&>span]:gap-4 [&>span]:px-0 [&>span]:whitespace-normal [&>span]:text-left",
+                        isDark
+                          ? "!text-[#FAF8F5] hover:!text-[#FAF8F5] active:!text-[#FAF8F5]"
+                          : "!text-[#12100E] hover:!text-[#12100E] active:!text-[#12100E]"
                       )}
                     >
                       <span>{item.q}</span>
