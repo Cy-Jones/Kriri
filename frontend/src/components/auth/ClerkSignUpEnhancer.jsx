@@ -101,14 +101,14 @@ export default function ClerkSignUpEnhancer({ containerRef, onResetClerk }) {
                 ${suggestions
                   .map(
                     (s) =>
-                      `<button type="button" data-sug="${s}" class="kriri-sug-btn px-2.5 py-1 text-xs rounded-md bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 border border-white/10 font-mono transition-colors cursor-pointer select-none">@${s}</button>`
+                      `<button type="button" data-sug="${s}" class="kriri-sug-btn px-2.5 py-1 text-xs rounded-md bg-black/[0.04] hover:bg-black/[0.08] text-zinc-800 border border-black/10 font-mono transition-colors cursor-pointer select-none">@${s}</button>`
                   )
                   .join("")}
               </div>`
             : "";
 
           feedbackEl.innerHTML = `
-            <p class="cl-formFieldErrorText text-[12px] text-rose-400 font-medium flex items-center gap-1.5 mt-1">
+            <p class="cl-formFieldErrorText text-[12px] text-rose-600 font-medium flex items-center gap-1.5 mt-1">
               <span>⚠ ${message || "That username is already taken. Try one of these:"}</span>
             </p>
             ${suggestionsHtml}
@@ -140,7 +140,7 @@ export default function ClerkSignUpEnhancer({ containerRef, onResetClerk }) {
           usernameInput.classList.add("!border-emerald-500");
 
           feedbackEl.innerHTML = `
-            <p class="text-[12px] text-emerald-400 font-medium flex items-center gap-1 mt-1">
+            <p class="text-[12px] text-emerald-600 font-medium flex items-center gap-1 mt-1">
               <span>✓ @${message} is available</span>
             </p>
           `;

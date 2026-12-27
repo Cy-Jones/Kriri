@@ -13,6 +13,8 @@ const {
 const {
   isStorageConfigured,
   uploadBuffer,
+  checkUserStorageQuota,
+  buildQuotaExceededPayload,
 } = require("../services/storage.service");
 
 const ALLOWED_RESOURCE_TYPES = Object.freeze({
@@ -667,6 +669,14 @@ exports.uploadProjectResource = async (req, res) => {
       return res.status(404).json({ error: "Project not found" });
     }
 
+    const quota = await checkUserStorageQuota(db, {
+      userId: req.user?.id ?? req.workspace.owner_id,
+      incomingBytes: buffer.length,
+    });
+    if (!quota.allowed) {
+      return res.status(413).json(buildQuotaExceededPayload(quota));
+    }
+
     const safeName = rawName
       .replace(/[^a-zA-Z0-9._-]+/g, "-")
       .replace(/-+/g, "-")
@@ -698,6 +708,7 @@ exports.uploadProjectResource = async (req, res) => {
       kind: "file",
       content_type: mime,
       size_bytes: buffer.length,
+      uploaded_by: req.user?.id ?? null,
       added_at: new Date().toISOString(),
     };
 
@@ -715,6 +726,11 @@ exports.uploadProjectResource = async (req, res) => {
       success: true,
       resource: newResource,
       resources: nextResources,
+      storage: {
+        used_bytes: quota.nextBytes,
+        quota_bytes: quota.quotaBytes,
+        remaining_bytes: Math.max(0, quota.quotaBytes - quota.nextBytes),
+      },
     });
   } catch (err) {
     console.error("uploadProjectResource error:", err);

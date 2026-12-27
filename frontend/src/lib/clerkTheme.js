@@ -253,52 +253,79 @@ export function getClerkAppearance({ theme, effectiveTheme, darkFlavor, lightFla
 
 /**
  * Dedicated appearance for Clerk's pre-built SignIn and SignUp components.
- * Enforces high-contrast, dark mode styling matching Kriri's aesthetic.
+ * Light mode matching Kriri's public pages: white card, dark text, coral primary.
  */
-export function getAuthPageAppearance() {
+export function getAuthPageAppearance({ effectiveTheme = "light" } = {}) {
+  const isDark = effectiveTheme === "dark";
+  const bg = isDark ? "#151311" : "#ffffff";
+  const fg = isDark ? "#FAF8F5" : "#12100E";
+  const muted = isDark ? "#A8A097" : "#6C635B";
+  const border = isDark ? "#2A2521" : "rgba(0, 0, 0, 0.09)";
+  const inputBg = isDark ? "#1C1916" : "#ffffff";
+  const hoverBg = isDark ? "#221E1B" : "#FAF7F3";
+  const coralLink = isDark ? "#FF8A5C" : "#B8390B";
+
   return {
-    baseTheme: dark,
+    baseTheme: isDark ? dark : undefined,
     variables: {
-      colorPrimary: "#ffffff",
-      colorBackground: "#0d0e11",
-      colorInputBackground: "#16171b",
-      colorInputText: "#ffffff",
-      colorText: "#ffffff",
-      colorTextSecondary: "#a1a1aa",
-      colorTextOnPrimaryBackground: "#000000",
+      colorPrimary: "#D4450E",
+      colorBackground: bg,
+      colorInputBackground: inputBg,
+      colorInputText: fg,
+      colorText: fg,
+      colorTextSecondary: muted,
+      colorTextOnPrimaryBackground: "#ffffff",
       fontFamily: '"Plus Jakarta Sans", "Plus Jakarta Sans Variable", -apple-system, BlinkMacSystemFont, sans-serif',
       borderRadius: "0.875rem",
     },
     elements: {
       rootBox: {
         width: "100%",
-        maxWidth: "420px",
+        maxWidth: "400px",
+        margin: "0 auto",
+        display: "flex",
+        justifyContent: "center",
+      },
+      cardBox: {
+        width: "100%",
+        maxWidth: "100%",
+        margin: "0 auto",
       },
       card: {
-        backgroundColor: "#0d0e11",
-        color: "#ffffff",
-        border: "1px solid rgba(255, 255, 255, 0.08)",
+        backgroundColor: bg,
+        color: fg,
+        border: `1px solid ${border}`,
         borderRadius: "1.25rem",
         overflow: "hidden",
-        boxShadow: "0 24px 60px -12px rgba(0, 0, 0, 0.8), 0 2px 4px -1px rgba(0, 0, 0, 0.5)",
+        boxShadow: isDark
+          ? "0 25px 50px -12px rgba(0, 0, 0, 0.65)"
+          : "0 25px 50px -12px rgba(18, 16, 14, 0.10), 0 8px 10px -6px rgba(18, 16, 14, 0.04)",
+      },
+      footer: {
+        backgroundColor: bg,
+      },
+      logoBox: {
+        display: "none",
       },
       formButtonPrimary: {
-        backgroundColor: "#ffffff",
-        color: "#000000",
-        fontWeight: "500",
+        backgroundColor: "#D4450E",
+        backgroundImage: "none",
+        color: "#ffffff",
+        fontWeight: "600",
         borderRadius: "9999px",
         "&:hover": {
-          backgroundColor: "#f4f4f5",
+          backgroundColor: "#B8390B",
+          backgroundImage: "none",
         },
       },
       socialButtonsBlockButton: {
-        backgroundColor: "rgba(255, 255, 255, 0.03)",
-        border: "1px solid rgba(255, 255, 255, 0.08)",
+        backgroundColor: inputBg,
+        border: `1px solid ${border}`,
         borderRadius: "9999px",
-        color: "#f4f4f5",
+        color: fg,
         "&:hover": {
-          backgroundColor: "rgba(255, 255, 255, 0.07)",
-          borderColor: "rgba(255, 255, 255, 0.18)",
+          backgroundColor: hoverBg,
+          borderColor: isDark ? "#3B342E" : "rgba(0, 0, 0, 0.2)",
         },
       },
       formField: {
@@ -309,22 +336,22 @@ export function getAuthPageAppearance() {
         width: "100%",
       },
       formFieldLabel: {
-        color: "#d4d4d8",
+        color: isDark ? "#CEC5BC" : "#3f3f46",
         fontSize: "0.8125rem",
         fontWeight: "500",
         marginBottom: "0.25rem",
       },
       formFieldInput: {
-        backgroundColor: "#16171b",
-        border: "1px solid rgba(255, 255, 255, 0.12)",
-        color: "#ffffff",
+        backgroundColor: inputBg,
+        border: `1px solid ${border}`,
+        color: fg,
         borderRadius: "0.75rem",
         "&:focus": {
-          borderColor: "rgba(255, 255, 255, 0.4)",
+          borderColor: "#FF6B35",
         },
       },
       formFieldErrorText: {
-        color: "#f87171",
+        color: isDark ? "#FCA5A5" : "#B91C1C",
         fontSize: "0.8125rem",
         marginTop: "0.375rem",
       },
@@ -334,44 +361,44 @@ export function getAuthPageAppearance() {
         marginTop: "0.375rem",
       },
       alert: {
-        backgroundColor: "rgba(239, 68, 68, 0.12)",
+        backgroundColor: "rgba(239, 68, 68, 0.08)",
         border: "1px solid rgba(239, 68, 68, 0.25)",
         borderRadius: "0.75rem",
-        color: "#fca5a5",
+        color: isDark ? "#FCA5A5" : "#b91c1c",
         marginBottom: "1rem",
       },
       alertText: {
-        color: "#fca5a5",
+        color: isDark ? "#FCA5A5" : "#b91c1c",
         fontSize: "0.8125rem",
       },
       identityPreviewText: {
-        color: "#ffffff",
+        color: fg,
       },
       identityPreviewEditButton: {
-        color: "#a1a1aa",
+        color: muted,
         "&:hover": {
-          color: "#ffffff",
+          color: fg,
         },
       },
       footerActionLink: {
-        color: "#ffffff",
-        fontWeight: "500",
+        color: coralLink,
+        fontWeight: "600",
         "&:hover": {
           textDecoration: "underline",
         },
       },
       headerTitle: {
-        color: "#ffffff",
+        color: fg,
         fontFamily: '"Plus Jakarta Sans", sans-serif',
       },
       headerSubtitle: {
-        color: "#a1a1aa",
+        color: muted,
       },
       dividerLine: {
-        backgroundColor: "rgba(255, 255, 255, 0.08)",
+        backgroundColor: border,
       },
       dividerText: {
-        color: "#71717a",
+        color: muted,
       },
     },
   };

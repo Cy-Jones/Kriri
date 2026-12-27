@@ -21,6 +21,7 @@ import {
   isColorDark as engineIsColorDark,
   normalizeHex,
 } from "./themeEngine";
+import { isPublicThemeRoute } from "./userTheme";
 
 export const ACCENT_PRESETS = [
   { id: "indigo", name: "Linear Indigo", hex: "#5e6ad2", hover: "#4f5ac0", rgb: "94, 106, 210" },
@@ -237,34 +238,38 @@ export function applyPreferencesToDom(themeModeOverride) {
 
   const activeTheme =
     themeModeOverride || localStorage.getItem("arc-theme") || "dark";
-  if (activeTheme !== "custom") {
-    // 1. Accent color (single unified path for presets & custom hex)
-    const isCustom = prefs.accentColor === "custom";
-    const preset = ACCENT_PRESETS.find((c) => c.id === prefs.accentColor) || ACCENT_PRESETS[0];
-    const activeHex = normalizeHex(isCustom ? (prefs.customAccentHex || "#5e6ad2") : preset.hex);
-    const isDark = engineIsColorDark(activeHex);
-    const hoverHex = isCustom ? adjustBrightness(activeHex, isDark ? 14 : -14) : preset.hover;
-    const rgb = isCustom ? hexToRgb(activeHex) : preset.rgb;
-    const fg = getOnAccentColor(activeHex);
+  // Keep public/marketing/auth routes strictly locked to Kriri Warm Coral (#D4450E);
+  // workspace accent preferences only apply inside authenticated app routes.
+  if (!isPublicThemeRoute()) {
+    if (activeTheme !== "custom") {
+      // 1. Accent color (single unified path for presets & custom hex)
+      const isCustom = prefs.accentColor === "custom";
+      const preset = ACCENT_PRESETS.find((c) => c.id === prefs.accentColor) || ACCENT_PRESETS[0];
+      const activeHex = normalizeHex(isCustom ? (prefs.customAccentHex || "#5e6ad2") : preset.hex);
+      const isDark = engineIsColorDark(activeHex);
+      const hoverHex = isCustom ? adjustBrightness(activeHex, isDark ? 14 : -14) : preset.hover;
+      const rgb = isCustom ? hexToRgb(activeHex) : preset.rgb;
+      const fg = getOnAccentColor(activeHex);
 
-    root.setAttribute("data-accent", isCustom ? "custom" : preset.id);
-    root.style.setProperty("--kriri-accent", activeHex);
-    root.style.setProperty("--kriri-accent-hover", hoverHex);
-    root.style.setProperty("--kriri-accent-rgb", rgb);
-    root.style.setProperty("--ring", activeHex);
-    root.style.setProperty("--accent", activeHex);
-    root.style.setProperty("--accent-hover", hoverHex);
-    root.style.setProperty("--accent-foreground", fg);
-    root.style.setProperty("--primary", activeHex);
-    root.style.setProperty("--primary-foreground", fg);
-    root.style.setProperty("--primary-border", isDark ? "rgba(255, 255, 255, 0.18)" : "rgba(0, 0, 0, 0.14)");
-    applyAccentRampToElement(activeHex, root);
-  } else {
-    const customHex =
-      localStorage.getItem("kriri-custom-theme-accent") ||
-      resolveAccentHex(prefs.accentColor, prefs.customAccentHex);
-    const resolved = resolveAccentSelection(customHex);
-    root.setAttribute("data-accent", resolved.accentColor);
+      root.setAttribute("data-accent", isCustom ? "custom" : preset.id);
+      root.style.setProperty("--kriri-accent", activeHex);
+      root.style.setProperty("--kriri-accent-hover", hoverHex);
+      root.style.setProperty("--kriri-accent-rgb", rgb);
+      root.style.setProperty("--ring", activeHex);
+      root.style.setProperty("--accent", activeHex);
+      root.style.setProperty("--accent-hover", hoverHex);
+      root.style.setProperty("--accent-foreground", fg);
+      root.style.setProperty("--primary", activeHex);
+      root.style.setProperty("--primary-foreground", fg);
+      root.style.setProperty("--primary-border", isDark ? "rgba(255, 255, 255, 0.18)" : "rgba(0, 0, 0, 0.14)");
+      applyAccentRampToElement(activeHex, root);
+    } else {
+      const customHex =
+        localStorage.getItem("kriri-custom-theme-accent") ||
+        resolveAccentHex(prefs.accentColor, prefs.customAccentHex);
+      const resolved = resolveAccentSelection(customHex);
+      root.setAttribute("data-accent", resolved.accentColor);
+    }
   }
 
   // 2. Density

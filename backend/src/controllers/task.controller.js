@@ -281,6 +281,7 @@ exports.updateTask = async (req, res) => {
   try {
     const validatedData = (taskUpdateSchema || taskSchema.partial()).parse(req.body);
     const {
+      project_id,
       status,
       title,
       priority,
@@ -294,6 +295,16 @@ exports.updateTask = async (req, res) => {
 
     if (parent_task_id !== undefined && parent_task_id !== null && parseInt(parent_task_id, 10) === parseInt(id, 10)) {
       return res.status(400).json({ error: "Task cannot be its own parent" });
+    }
+
+    if (project_id !== undefined && project_id !== null) {
+      const targetProj = await db.query(
+        "SELECT id FROM projects WHERE id = $1 AND workspace_id = $2",
+        [project_id, req.workspace.id],
+      );
+      if (targetProj.rows.length === 0) {
+        return res.status(404).json({ error: "Target project not found in active workspace" });
+      }
     }
 
     // Check existing task for assignee changes
@@ -323,9 +334,10 @@ exports.updateTask = async (req, res) => {
            progress = CASE WHEN $13::boolean THEN $14 ELSE t.progress END,
            due_date = CASE WHEN $15::boolean THEN $16 ELSE t.due_date END,
            parent_task_id = CASE WHEN $17::boolean THEN $18 ELSE t.parent_task_id END,
+           project_id = CASE WHEN $19::boolean THEN $20 ELSE t.project_id END,
            completed_at = CASE WHEN $1::boolean AND $2 = 'Done' AND t.status != 'Done' THEN CURRENT_TIMESTAMP WHEN $1::boolean AND $2 != 'Done' THEN NULL ELSE t.completed_at END
        FROM projects p
-       WHERE t.id = $19 AND t.project_id = p.id AND p.workspace_id = $20 
+       WHERE t.id = $21 AND t.project_id = p.id AND p.workspace_id = $22 
        RETURNING t.*`,
       [
         status !== undefined,
@@ -346,6 +358,8 @@ exports.updateTask = async (req, res) => {
         due_date !== undefined ? due_date : null,
         parent_task_id !== undefined,
         parent_task_id !== undefined ? parent_task_id : null,
+        project_id !== undefined && project_id !== null,
+        project_id !== undefined && project_id !== null ? project_id : null,
         id,
         req.workspace.id,
       ],

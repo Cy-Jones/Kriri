@@ -165,10 +165,11 @@ export default memo(function Projects({ isActive = true }) {
 
   // Bulk update handler
   const handleBulkUpdate = async (field, value) => {
+    const apiField = field === "target_date" ? "due_date" : field;
     try {
       await Promise.all(
         selectedProjects.map((id) =>
-          handleUpdateProject(id, { [field]: value }),
+          handleUpdateProject(id, { [apiField]: value }),
         ),
       );
       setIsBulkActionMenuOpen(false);
@@ -449,6 +450,8 @@ export default memo(function Projects({ isActive = true }) {
                   toggleGroupCollapse={toggleGroupCollapse}
                   onUpdateProject={handleUpdateProject}
                   onDeleteProject={handleDeleteProject}
+                  selectedProjects={selectedProjects}
+                  setSelectedProjects={setSelectedProjects}
                   navigate={navigate}
                   activePicker={activePicker}
                   setActivePicker={canManageProjects ? setActivePicker : NOOP}

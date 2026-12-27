@@ -899,7 +899,7 @@ export function generateThemePalette(options = {}) {
 /**
  * Applies the generated theme palette to a DOM element (defaults to document.documentElement)
  */
-export function applyThemeToElement(palette, element) {
+export function applyThemeToElement(palette, element, { skipMeta = false } = {}) {
   const root = element || (typeof document !== "undefined" ? document.documentElement : null);
   if (!root) return;
 
@@ -938,13 +938,31 @@ export function applyThemeToElement(palette, element) {
     document.body.style.backgroundColor = tokens["--background"];
   }
 
-  // Synchronize mobile meta theme-color
-  if (typeof document !== "undefined") {
-    const metaTags = document.querySelectorAll('meta[name="theme-color"]');
-    metaTags.forEach((meta) => meta.setAttribute("content", tokens["--background"]));
-    const csMeta = document.querySelector('meta[name="color-scheme"]');
-    if (csMeta) csMeta.setAttribute("content", colorScheme);
-    const sbMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-    if (sbMeta) sbMeta.setAttribute("content", "black-translucent");
+  // Synchronize mobile meta theme-color by replacing nodes so iOS Safari repaints immediately
+  if (!skipMeta && typeof document !== "undefined" && document.head) {
+    const bg = tokens["--background"];
+    const statusBarStyle = colorScheme === "dark" ? "black-translucent" : "default";
+    const replaceMeta = (selector, name, content) => {
+      const existing = document.querySelectorAll(selector);
+      if (
+        existing.length === 1 &&
+        !existing[0].hasAttribute("media") &&
+        existing[0].getAttribute("content") === content
+      ) {
+        return;
+      }
+      existing.forEach((node) => node.parentNode?.removeChild(node));
+      const meta = document.createElement("meta");
+      meta.setAttribute("name", name);
+      meta.setAttribute("content", content);
+      document.head.appendChild(meta);
+    };
+    replaceMeta('meta[name="theme-color"]', "theme-color", bg);
+    replaceMeta('meta[name="color-scheme"]', "color-scheme", colorScheme);
+    replaceMeta(
+      'meta[name="apple-mobile-web-app-status-bar-style"]',
+      "apple-mobile-web-app-status-bar-style",
+      statusBarStyle
+    );
   }
 }

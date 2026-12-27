@@ -115,14 +115,17 @@
             path.startsWith('/agent') ||
             path.startsWith('/settings');
 
-          // ONLY logged-in app routes follow the stored interface theme; all other routes are dark
-          var stored = isAppRoute ? (localStorage.getItem('arc-theme') || 'system') : 'dark';
-          var scheme = 'dark';
-          var bg = '#08090a';
+          // Public routes follow kriri-public-theme (default light); logged-in app routes follow arc-theme
+          var stored = isAppRoute ? (localStorage.getItem('arc-theme') || 'system') : (localStorage.getItem('kriri-public-theme') || 'light');
+          var scheme = stored === 'dark' ? 'dark' : 'light';
+          var bg = scheme === 'dark' ? '#0c0b0a' : '#ffffff';
           if (isAppRoute) {
             if (stored === 'light' || stored === 'pure-light') {
               scheme = 'light';
               bg = '#ffffff';
+            } else if (stored === 'dark') {
+              scheme = 'dark';
+              bg = '#08090a';
             } else if (stored === 'system') {
               var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
               scheme = prefersDark ? 'dark' : 'light';
@@ -152,11 +155,23 @@
           document.documentElement.style.colorScheme = scheme;
           document.documentElement.style.backgroundColor = bg;
           var metas = document.querySelectorAll('meta[name="theme-color"]');
-          metas.forEach(function(m) { m.setAttribute('content', bg); });
+          metas.forEach(function(m) { m.parentNode && m.parentNode.removeChild(m); });
+          var newThemeMeta = document.createElement('meta');
+          newThemeMeta.setAttribute('name', 'theme-color');
+          newThemeMeta.setAttribute('content', bg);
+          document.head.appendChild(newThemeMeta);
           var csMeta = document.querySelector('meta[name="color-scheme"]');
-          if (csMeta) csMeta.setAttribute('content', scheme);
+          if (csMeta) csMeta.parentNode && csMeta.parentNode.removeChild(csMeta);
+          var newCsMeta = document.createElement('meta');
+          newCsMeta.setAttribute('name', 'color-scheme');
+          newCsMeta.setAttribute('content', scheme);
+          document.head.appendChild(newCsMeta);
           var sbMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-          if (sbMeta) sbMeta.setAttribute('content', 'black-translucent');
+          if (sbMeta) sbMeta.parentNode && sbMeta.parentNode.removeChild(sbMeta);
+          var newSbMeta = document.createElement('meta');
+          newSbMeta.setAttribute('name', 'apple-mobile-web-app-status-bar-style');
+          newSbMeta.setAttribute('content', isDark ? 'black-translucent' : 'default');
+          document.head.appendChild(newSbMeta);
         } catch (e) {}
       })();
     </script>

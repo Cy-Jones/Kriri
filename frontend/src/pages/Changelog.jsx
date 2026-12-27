@@ -1,87 +1,100 @@
-import { useState, useMemo } from "react";
-import { motion } from "motion/react";
-import { Search } from "lucide-react";
+import { useMemo, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import { Chip } from "@/components/base/badges/chip";
+import { Button } from "@/components/base/buttons/button";
+import { SearchField } from "@/components/base/search-field/search-field";
+import { cx } from "@/utils/cx";
+import { useTheme } from "@/contexts/ThemeContext";
+import { V2_EASE, v2HeroGlow } from "@/components/landing/v2Ui";
 import { releases } from "../data/changelogData";
 
+const TABS = [
+  { id: "all", label: "All" },
+  { id: "features", label: "Features" },
+  { id: "polish", label: "Polish" },
+  { id: "fixes", label: "Fixes" },
+];
+
 export default function Changelog() {
+  const { effectiveTheme } = useTheme();
+  const isDark = effectiveTheme === "dark";
+  const reduce = useReducedMotion();
   const [activeTab, setActiveTab] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
 
-  const tabs = [
-    { id: "all", label: "All" },
-    { id: "features", label: "Features" },
-    { id: "polish", label: "Polish" },
-    { id: "fixes", label: "Fixes" },
-  ];
+  const muted = isDark ? "text-[#A8A097]" : "text-[#5D544C]";
+  const faint = isDark ? "text-[#8F857B]" : "text-[#7A7066]";
+  const hairline = isDark ? "border-[#2A2521]" : "border-[#EAE4DC]";
+  const coralText = isDark ? "text-[#FF8A5C]" : "text-[#B8390B]";
 
-
-  // Filtering
   const filteredReleases = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
     return releases.filter((release) => {
-      // Tab matching
       let matchesTab = true;
       if (activeTab === "features") {
-        matchesTab = Boolean(release.sections && release.sections.length > 0);
+        matchesTab = Boolean(release.sections?.length);
       } else if (activeTab === "polish") {
-        matchesTab = Boolean(release.polish && release.polish.length > 0);
+        matchesTab = Boolean(release.polish?.length);
       } else if (activeTab === "fixes") {
-        matchesTab = Boolean(release.fixes && release.fixes.length > 0);
+        matchesTab = Boolean(release.fixes?.length);
       }
-
-      // Search matching
-      const query = searchQuery.trim().toLowerCase();
       if (!query) return matchesTab;
 
-      const inTitle = release.title.toLowerCase().includes(query);
-      const inSummary = release.summary.toLowerCase().includes(query);
-      const inSections = release.sections?.some(
-        (s) =>
-          s.title.toLowerCase().includes(query) ||
-          s.content.toLowerCase().includes(query)
-      );
-      const inPolish = release.polish?.some((p) => p.toLowerCase().includes(query));
-      const inFixes = release.fixes?.some((f) => f.toLowerCase().includes(query));
-
-      const matchesSearch = inTitle || inSummary || inSections || inPolish || inFixes;
+      const matchesSearch =
+        release.title.toLowerCase().includes(query) ||
+        release.summary.toLowerCase().includes(query) ||
+        release.sections?.some(
+          (s) =>
+            s.title.toLowerCase().includes(query) ||
+            s.content.toLowerCase().includes(query)
+        ) ||
+        release.polish?.some((p) => p.toLowerCase().includes(query)) ||
+        release.fixes?.some((f) => f.toLowerCase().includes(query));
       return matchesTab && matchesSearch;
     });
-  }, [releases, activeTab, searchQuery]);
+  }, [activeTab, searchQuery]);
 
   return (
-    <div className="py-10 sm:py-16 relative">
-      <div className="mx-auto max-w-[1040px] px-4 sm:px-6 lg:px-8">
-        {/* Top Header matching Kriri */}
-        <header className="mb-14 pb-4 border-b border-border">
-          <div className="flex items-center justify-between gap-4 mb-6">
-            <h1 className="text-3xl sm:text-4xl font-normal tracking-tight text-foreground font-display">
-              Changelog
-            </h1>
-          </div>
+    <div className="w-full pb-20">
+      {/* Soft-faded Header Band */}
+      <header
+        className={cx("w-full pt-8 md:pt-12 lg:pt-[72px] pb-5 md:pb-6 border-b", hairline)}
+        style={v2HeroGlow(isDark, isDark ? 0.14 : 0.1)}
+      >
+        <div className="mx-auto w-full max-w-[1080px] px-4 md:px-6 lg:px-8">
+          <h1 className="text-[26px] md:text-[32px] lg:text-[46px] font-extrabold tracking-[-0.03em] leading-[1.1]">
+            Changelog
+          </h1>
+          <p className={cx("mt-2 text-[13px] md:text-[14px] lg:text-[15px]", muted)}>
+            Every release shipped in Kriri — features, polish, and fixes.
+          </p>
 
-          {/* Subline Tabs & Search Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <nav className="flex items-center gap-6 text-sm" aria-label="Changelog filters">
-              {tabs.map((tab) => {
+          {/* Aligned tabs (14px gap above mobile SearchField!) */}
+          <div className="mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-5">
+            <nav
+              className="flex items-start gap-6 text-[13px] md:text-[13.5px]"
+              aria-label="Changelog filters"
+            >
+              {TABS.map((tab) => {
                 const isActive = activeTab === tab.id;
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative py-1 font-medium transition-colors cursor-pointer ${
-                      isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-                    }`}
+                    className={cx(
+                      "relative pb-2 font-medium transition-colors bg-transparent border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B35] rounded-sm",
+                      isActive
+                        ? isDark ? "text-[#FAF8F5] font-bold" : "text-[#12100E] font-bold"
+                        : cx(muted, isDark ? "hover:text-[#FAF8F5]" : "hover:text-[#12100E]")
+                    )}
                   >
                     {tab.label}
                     {isActive && (
                       <motion.span
                         layoutId="changelogTabUnderline"
-                        className="absolute bottom-[-17px] left-0 right-0 h-[2px] bg-foreground rounded-full pointer-events-none"
-                        transition={{
-                          type: "spring",
-                          stiffness: 450,
-                          damping: 35,
-                        }}
+                        transition={reduce ? { duration: 0 } : { duration: 0.28, ease: V2_EASE }}
+                        className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[#FF6B35] pointer-events-none"
                       />
                     )}
                   </button>
@@ -89,101 +102,129 @@ export default function Changelog() {
               })}
             </nav>
 
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Search..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-surface border border-border rounded-full pl-10 pr-4 py-2 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-foreground/30 transition-colors shadow-inner"
-              />
-            </div>
+            {/* Real BoardUI SearchField pill */}
+            <SearchField
+              aria-label="Search changelog releases"
+              placeholder="Search..."
+              shape="pill"
+              size="medium"
+              value={searchQuery}
+              onChange={setSearchQuery}
+              className="w-full sm:w-[256px]"
+              fieldClassName={cx(
+                "!rounded-full !border !ring-0",
+                isDark
+                  ? "!bg-[#151311] !border-[#2A2521] !text-[#FAF8F5]"
+                  : "!bg-white !border-[#EAE4DC] !text-[#12100E]"
+              )}
+            />
           </div>
-        </header>
+        </div>
+      </header>
 
-        {/* Releases Container */}
-        <div className="relative">
-          {filteredReleases.length === 0 ? (
-            <div className="py-20 text-center">
-              <p className="text-muted-foreground text-sm mb-3">
-                No releases found matching your criteria.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("all");
-                  setSearchQuery("");
-                }}
-                className="text-xs text-foreground underline hover:text-muted-foreground transition-colors"
-              >
-                Reset filters
-              </button>
-            </div>
-          ) : (
-            filteredReleases.map((release, index) => {
+      {/* Timeline */}
+      <section className="mx-auto w-full max-w-[1080px] px-4 md:px-6 lg:px-8 pt-10 md:pt-14">
+        {filteredReleases.length === 0 ? (
+          <div className="py-16 text-center flex flex-col items-center gap-4">
+            <p className={cx("text-[14px]", muted)}>
+              No releases found matching your criteria.
+            </p>
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => {
+                setActiveTab("all");
+                setSearchQuery("");
+              }}
+              className={cx(
+                "rounded-full px-4 !shadow-none",
+                isDark ? "!bg-transparent !border-[#3B342E] !text-[#FAF8F5]" : "!bg-white !border-[#D8CFC4] !text-[#12100E]"
+              )}
+            >
+              Reset filters
+            </Button>
+          </div>
+        ) : (
+          <div className="relative">
+            {filteredReleases.map((release, index) => {
+              const isLast = index === filteredReleases.length - 1;
               const showSections =
                 (activeTab === "all" || activeTab === "features") &&
-                release.sections &&
-                release.sections.length > 0;
+                release.sections?.length > 0;
               const showPolish =
                 (activeTab === "all" || activeTab === "polish") &&
-                release.polish &&
-                release.polish.length > 0;
+                release.polish?.length > 0;
               const showFixes =
                 (activeTab === "all" || activeTab === "fixes") &&
-                release.fixes &&
-                release.fixes.length > 0;
+                release.fixes?.length > 0;
 
               return (
                 <article
                   key={release.date}
-                  className="relative grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-14 pb-16 sm:pb-24 border-b border-border last:border-b-0"
+                  className={cx(
+                    "relative grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-12",
+                    !isLast && "pb-14 md:pb-20 mb-14 md:mb-16 border-b",
+                    hairline
+                  )}
                 >
-                  {/* Continuous Vertical Timeline Line on the Left */}
-                  {index !== filteredReleases.length - 1 && (
+                  {/* Continuous hairline rail trimmed precisely to the last dot */}
+                  {!isLast && (
                     <div
                       aria-hidden="true"
-                      className="hidden sm:block absolute left-[9px] top-[9px] bottom-[-24px] w-[1px] bg-border opacity-80 pointer-events-none"
+                      className={cx(
+                        "hidden sm:block absolute left-[5px] top-[10px] bottom-[-64px] w-px pointer-events-none",
+                        isDark ? "bg-[#2A2521]" : "bg-[#EAE4DC]"
+                      )}
                     />
                   )}
 
-                  {/* Left Column: Sticky Date Container */}
+                  {/* Date + Version Chip */}
                   <div className="lg:col-span-3">
-                    <div className="sticky top-[88px] h-fit mb-4 pl-0 sm:pl-6 flex items-center gap-2.5">
+                    <div className="sm:sticky sm:top-[92px] flex items-center gap-2.5 pl-0 sm:pl-6">
                       <span
-                        className={`hidden sm:inline-block w-[7px] h-[7px] rounded-full absolute left-[9.5px] -translate-x-1/2 shrink-0 ${
+                        aria-hidden="true"
+                        className={cx(
+                          "hidden sm:inline-block absolute left-[5.5px] -translate-x-1/2 h-[9px] w-[9px] rounded-full shrink-0",
                           index === 0
-                            ? "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.8)]"
-                            : "bg-muted-foreground"
-                        }`}
+                            ? "bg-[#FF6B35] ring-4 ring-[#FF6B35]/20"
+                            : isDark ? "bg-[#4A423A]" : "bg-[#C8BEB3]"
+                        )}
                       />
-                      <time className="text-sm font-normal text-muted-foreground font-sans">
-                        {release.date}
-                      </time>
+                      <div className="flex items-center lg:flex-col lg:items-start gap-2">
+                        <Chip
+                          color="orange"
+                          variant="caption"
+                          className={cx(
+                            "rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+                            isDark ? "!bg-[#261710] !text-[#FF8A5C]" : "!bg-[#FFF1EA] !text-[#B8390B]"
+                          )}
+                        >
+                          {release.version}
+                        </Chip>
+                        <time className={cx("text-[12.5px]", faint)}>{release.date}</time>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Right Column: Title & Content */}
+                  {/* Release content */}
                   <div className="lg:col-span-9 space-y-6 min-w-0">
-                    <h2 className="text-2xl sm:text-[26px] font-medium tracking-tight text-foreground font-display leading-snug">
-                      {release.title}
-                    </h2>
+                    <div>
+                      <h2 className="text-[20px] md:text-[23px] lg:text-[26px] font-bold tracking-[-0.02em] leading-snug">
+                        {release.title}
+                      </h2>
+                      <p className={cx("mt-2.5 text-[13.5px] md:text-[14.5px] leading-[1.65]", muted)}>
+                        {release.summary}
+                      </p>
+                    </div>
 
-                    {/* Summary Prose */}
-                    <p className="text-[15px] text-muted-foreground leading-relaxed font-sans">
-                      {release.summary}
-                    </p>
-
-                    {/* Subsections (Features) */}
                     {showSections && (
-                      <div className="pt-2 space-y-6">
-                        {release.sections.map((sec, idx) => (
-                          <div key={idx} className="space-y-2">
-                            <h3 className="text-lg font-medium text-foreground font-display">
+                      <div className="space-y-5">
+                        {release.sections.map((sec) => (
+                          <div key={sec.title} className="space-y-1.5">
+                            <h3 className="text-[15.5px] md:text-[17px] font-bold tracking-[-0.015em]">
                               {sec.title}
                             </h3>
-                            <p className="text-[15px] text-muted-foreground leading-relaxed font-sans">
+                            <p className={cx("text-[13.5px] md:text-[14.5px] leading-[1.65]", muted)}>
                               {sec.content}
                             </p>
                           </div>
@@ -191,34 +232,41 @@ export default function Changelog() {
                       </div>
                     )}
 
-                    {/* Polish */}
                     {showPolish && (
-                      <div className="pt-6 border-t border-border">
-                        <h4 className="text-sm font-medium text-foreground mb-3 font-display">
+                      <div className={cx("pt-5 border-t", hairline)}>
+                        <h4 className={cx("text-[12.5px] font-bold uppercase tracking-[0.06em] mb-3", coralText)}>
                           Improvements &amp; polish
                         </h4>
-                        <ul className="space-y-2 text-sm text-muted-foreground">
-                          {release.polish.map((item, idx) => (
-                            <li key={idx} className="flex items-start gap-2.5">
-                              <span className="w-1 h-1 rounded-full bg-muted-foreground mt-2 shrink-0" />
-                              <span className="text-foreground/90">{item}</span>
+                        <ul className="space-y-2 text-[13.5px] md:text-[14px]">
+                          {release.polish.map((item) => (
+                            <li key={item} className="flex items-start gap-2.5">
+                              <span
+                                aria-hidden="true"
+                                className="h-1.5 w-1.5 rounded-full bg-[#FF6B35] mt-2 shrink-0"
+                              />
+                              <span className={muted}>{item}</span>
                             </li>
                           ))}
                         </ul>
                       </div>
                     )}
 
-                    {/* Fixes */}
                     {showFixes && (
-                      <div className="pt-6 border-t border-border">
-                        <h4 className="text-sm font-medium text-foreground mb-3 font-display">
+                      <div className={cx("pt-5 border-t", hairline)}>
+                        <h4 className="text-[12.5px] font-bold uppercase tracking-[0.06em] mb-3">
                           Fixes &amp; stability
                         </h4>
-                        <ul className="space-y-2 text-sm text-muted-foreground">
-                          {release.fixes.map((fix, idx) => (
-                            <li key={idx} className="flex items-start gap-2.5">
-                              <span className="w-1 h-1 rounded-full bg-muted-foreground mt-2 shrink-0" />
-                              <span className="text-foreground/90">{fix}</span>
+                        <ul className="space-y-2 text-[13.5px] md:text-[14px]">
+                          {release.fixes.map((fix) => (
+                            <li key={fix} className="flex items-start gap-2.5">
+                              <span
+                                aria-hidden="true"
+                                className={cx(
+                                  "h-1.5 w-1.5 rounded-full mt-2 shrink-0",
+                                  isDark ? "bg-[#5D544C]" : "bg-[#B8ADA2]"
+                                )}
+                              />
+                              <span className={muted}>{fix}</span>
                             </li>
                           ))}
                         </ul>
@@ -227,10 +275,10 @@ export default function Changelog() {
                   </div>
                 </article>
               );
-            })
-          )}
-        </div>
-      </div>
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

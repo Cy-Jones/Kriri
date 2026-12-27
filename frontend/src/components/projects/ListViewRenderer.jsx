@@ -119,6 +119,8 @@ const areProjectListRowPropsEqual = (prevProps, nextProps) => {
         : null;
     if (prevPickerActive !== nextPickerActive) return false;
   }
+  if (prevProps.isSelected !== nextProps.isSelected) return false;
+  if (prevProps.onToggleSelect !== nextProps.onToggleSelect) return false;
   if (prevProps.availableMembers !== nextProps.availableMembers) return false;
   if (prevProps.gridCols !== nextProps.gridCols) return false;
   if (prevProps.properties !== nextProps.properties) return false;
@@ -140,6 +142,8 @@ const ProjectListRow = memo(function ProjectListRow({
   gridCols,
   activePicker,
   canManageProjects,
+  isSelected,
+  onToggleSelect,
   onUpdateProject,
   onDeleteProject,
   setActivePicker,
@@ -165,7 +169,11 @@ const ProjectListRow = memo(function ProjectListRow({
           onProjectClick(project);
         }
       }}
-      className={`grid gap-8 items-center px-6 py-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.02] rounded-xl transition-colors cursor-pointer text-[13px] group mx-2 text-foreground select-none ${
+      className={`grid gap-8 items-center px-6 py-2 rounded-xl transition-colors cursor-pointer text-[13px] group mx-2 text-foreground select-none ${
+        isSelected
+          ? "bg-black/[0.04] dark:bg-white/[0.06]"
+          : "hover:bg-black/[0.03] dark:hover:bg-white/[0.02]"
+      } ${
         hasActivePicker ? "relative z-30" : ""
       }`}
       style={{
@@ -176,6 +184,32 @@ const ProjectListRow = memo(function ProjectListRow({
       }}
     >
       <div className="flex items-center gap-2.5 min-w-0 pr-2">
+        {canManageProjects && onToggleSelect && (
+          <div
+            role="checkbox"
+            aria-checked={Boolean(isSelected)}
+            aria-label={isSelected ? `Deselect ${project.name}` : `Select ${project.name}`}
+            tabIndex={0}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSelect(project.id);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                onToggleSelect(project.id);
+              }
+            }}
+            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-all cursor-pointer focus-visible:opacity-100 ${
+              isSelected
+                ? "bg-accent border-accent text-white opacity-100"
+                : "border-zinc-400/60 dark:border-zinc-600 opacity-0 group-hover:opacity-100 hover:border-zinc-300"
+            }`}
+          >
+            {isSelected && <Check size={10} strokeWidth={3} />}
+          </div>
+        )}
         <div
           className="w-5 h-5 flex items-center justify-center flex-shrink-0"
           onClick={(e) => e.stopPropagation()}
@@ -1017,6 +1051,8 @@ export default memo(function ListViewRenderer({
   toggleGroupCollapse,
   onUpdateProject,
   onDeleteProject,
+  selectedProjects = [],
+  setSelectedProjects,
   navigate,
   activePicker,
   setActivePicker,
@@ -1087,6 +1123,31 @@ export default memo(function ListViewRenderer({
     [navigate],
   );
 
+  const handleToggleSelect = useCallback(
+    (projectId) => {
+      if (!setSelectedProjects) return;
+      setSelectedProjects((prev) =>
+        prev.includes(projectId)
+          ? prev.filter((id) => id !== projectId)
+          : [...prev, projectId],
+      );
+    },
+    [setSelectedProjects],
+  );
+
+  const allSelected =
+    projects.length > 0 &&
+    projects.every((p) => selectedProjects.includes(p.id));
+
+  const handleToggleSelectAll = useCallback(() => {
+    if (!setSelectedProjects) return;
+    if (allSelected) {
+      setSelectedProjects([]);
+    } else {
+      setSelectedProjects(projects.map((p) => p.id));
+    }
+  }, [setSelectedProjects, allSelected, projects]);
+
   const gridCols = [
     "minmax(200px, 1fr)",
     properties.health && "100px",
@@ -1116,7 +1177,31 @@ export default memo(function ListViewRenderer({
           className="grid gap-8 items-center px-6 py-2 text-[12px] font-medium text-zinc-500 dark:text-[#8a8f98] sticky top-0 z-20 bg-[var(--card-bg,var(--background))] select-none mx-2 mt-1"
           style={{ gridTemplateColumns: gridCols }}
         >
-          <div>Name</div>
+          <div className="flex items-center gap-2.5">
+            {canManageProjects && setSelectedProjects && (
+              <div
+                role="checkbox"
+                aria-checked={allSelected}
+                aria-label={allSelected ? "Deselect all projects" : "Select all projects"}
+                tabIndex={0}
+                onClick={handleToggleSelectAll}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleToggleSelectAll();
+                  }
+                }}
+                className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                  allSelected
+                    ? "bg-accent border-accent text-white"
+                    : "border-zinc-400/60 dark:border-zinc-600 hover:border-zinc-300"
+                }`}
+              >
+                {allSelected && <Check size={10} strokeWidth={3} />}
+              </div>
+            )}
+            <span>Name</span>
+          </div>
           {properties.health && <div>Health</div>}
           {properties.priority && <div>Priority</div>}
           {properties.lead && <div>Lead</div>}
@@ -1187,6 +1272,8 @@ export default memo(function ListViewRenderer({
                         gridCols={gridCols}
                         activePicker={activePicker}
                         canManageProjects={canManageProjects}
+                        isSelected={selectedProjects.includes(project.id)}
+                        onToggleSelect={setSelectedProjects ? handleToggleSelect : undefined}
                         onUpdateProject={onUpdateProject}
                         onDeleteProject={onDeleteProject}
                         setActivePicker={setActivePicker}
