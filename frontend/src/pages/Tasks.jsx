@@ -999,6 +999,8 @@ export default memo(function Tasks({ isActive = true }) {
   const [selectedTaskIds, setSelectedTaskIds] = useState(() => {
     return viewStateStore.getTasksView().selectedTaskIds || new Set();
   });
+  const [bulkMenu, setBulkMenu] = useState(null); // null | "status" | "assign" | "move"
+  const [isBulkUpdating, setIsBulkUpdating] = useState(false);
 
   const toggleTaskSelection = useCallback((id) => {
     setSelectedTaskIds((prev) => {
@@ -1008,6 +1010,15 @@ export default memo(function Tasks({ isActive = true }) {
       } else {
         next.add(id);
       }
+      viewStateStore.setTasksView({ selectedTaskIds: next });
+      return next;
+    });
+  }, []);
+
+  const clearTaskSelection = useCallback(() => {
+    setBulkMenu(null);
+    setSelectedTaskIds(() => {
+      const next = new Set();
       viewStateStore.setTasksView({ selectedTaskIds: next });
       return next;
     });
@@ -1551,6 +1562,38 @@ export default memo(function Tasks({ isActive = true }) {
       toast.error(err?.message || "Failed to update assignee");
     }
   }, [canManageIssues, tasks, setTasks]);
+
+  const handleBulkUpdateTasks = useCallback(async (apiPatch, optimisticPatch, successLabel) => {
+    const ids = Array.from(selectedTaskIds);
+    if (!canManageIssues || ids.length === 0 || isBulkUpdating) return;
+    setBulkMenu(null);
+    setIsBulkUpdating(true);
+    const idSet = new Set(ids);
+    const prevTasks = tasks;
+    playUiSound(apiPatch.status === "Done" ? "success" : "toggle");
+
+    // Optimistic update
+    setTasks((prev) =>
+      prev.map((t) => (idSet.has(t.id) ? { ...t, ...optimisticPatch } : t))
+    );
+
+    try {
+      const results = await Promise.all(
+        ids.map((id) => api.put(`/tasks/${id}`, apiPatch))
+      );
+      const updatedById = new Map(results.map((r) => [r.id, r]));
+      setTasks((prev) =>
+        prev.map((t) => (updatedById.has(t.id) ? { ...t, ...updatedById.get(t.id) } : t))
+      );
+      toast.success(`${successLabel} for ${ids.length} issue${ids.length === 1 ? "" : "s"}`);
+      clearTaskSelection();
+    } catch (err) {
+      setTasks(prevTasks);
+      toast.error(err?.message || "Bulk update failed");
+    } finally {
+      setIsBulkUpdating(false);
+    }
+  }, [selectedTaskIds, canManageIssues, isBulkUpdating, tasks, setTasks, clearTaskSelection]);
 
   const handleSelectKanbanTask = useCallback((id) => {
     navigate(`/tasks/${id}`);
@@ -3363,6 +3406,155 @@ export default memo(function Tasks({ isActive = true }) {
           setSelectedTaskId(null);
         }}
       />
+
+      {/* Floating Bulk Action Bar */}
+      {canManageIssues && selectedTaskIds.size > 0 && (
+        <div
+          role="toolbar"
+          aria-label="Bulk issue actions"
+          className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-2 rounded-full border border-black/10 dark:border-white/10 bg-[#1a1614] dark:bg-[var(--surface-elevated,#18191b)] text-white px-3 py-2 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.45)]"
+        >
+          <span className="text-[13px] font-semibold px-2 whitespace-nowrap">
+            {selectedTaskIds.size} selected
+          </span>
+
+          <div className="relative">
+            <button
+              type="button"
+              disabled={isBulkUpdating}
+              onClick={() => setBulkMenu((m) => (m === "status" ? null : "status"))}
+              className="px-3 py-1.5 rounded-full text-[12px] font-medium bg-white/10 hover:bg-white/20 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Set status
+            </button>
+            {bulkMenu === "status" && (
+              <div className={cx("absolute bottom-[calc(100%+10px)] left-0 w-48 py-1.5 z-50", MENU_POPOVER_SURFACE)}>
+                {TASK_STATUS_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() =>
+                      handleBulkUpdateTasks(
+                        { status: opt.value },
+                        { status: opt.value },
+                        `Status set to ${opt.value}`
+                      )
+                    }
+                    className={cx("w-full text-left flex items-center gap-2", MENU_ITEM, MENU_ITEM_INTERACTIVE)}
+                  >
+                    {getStatusIcon(opt.value)}
+                    <span className="truncate">{opt.value}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              disabled={isBulkUpdating}
+              onClick={() => setBulkMenu((m) => (m === "assign" ? null : "assign"))}
+              className="px-3 py-1.5 rounded-full text-[12px] font-medium bg-white/10 hover:bg-white/20 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Assign
+            </button>
+            {bulkMenu === "assign" && (
+              <div className={cx("absolute bottom-[calc(100%+10px)] left-0 w-64 max-h-64 overflow-y-auto py-1.5 z-50", MENU_POPOVER_SURFACE)}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleBulkUpdateTasks(
+                      { assignee_id: null },
+                      { assignee_id: null, assignee_name: null, assignee_email: null, assignee_avatar_url: null },
+                      "Unassigned"
+                    )
+                  }
+                  className={cx("w-full text-left flex items-center gap-2", MENU_ITEM, MENU_ITEM_INTERACTIVE)}
+                >
+                  <User size={14} className="text-text-muted shrink-0" />
+                  <span>Unassigned</span>
+                </button>
+                {availableMembers.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      handleBulkUpdateTasks(
+                        { assignee_id: m.id },
+                        {
+                          assignee_id: m.id,
+                          assignee_name: m.name,
+                          assignee_email: m.email,
+                          assignee_avatar_url: m.avatar_url,
+                        },
+                        `Assigned to ${m.name || m.email}`
+                      )
+                    }
+                    className={cx("w-full text-left flex items-center gap-2.5", MENU_ITEM, MENU_ITEM_INTERACTIVE)}
+                  >
+                    {m.avatar_url ? (
+                      <img src={m.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" />
+                    ) : (
+                      <span
+                        className="w-5 h-5 rounded-full text-[10px] font-bold text-white flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: getAvatarColor(m.name || m.email || "U") }}
+                      >
+                        {getInitial(m.name || m.email || "U")}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12.5px] font-medium truncate">{m.name || m.username || "Teammate"}</div>
+                      {m.email && <div className="text-[11px] text-text-muted truncate">{m.email}</div>}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              disabled={isBulkUpdating}
+              onClick={() => setBulkMenu((m) => (m === "move" ? null : "move"))}
+              className="px-3 py-1.5 rounded-full text-[12px] font-medium bg-white/10 hover:bg-white/20 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Move
+            </button>
+            {bulkMenu === "move" && (
+              <div className={cx("absolute bottom-[calc(100%+10px)] right-0 w-60 max-h-64 overflow-y-auto py-1.5 z-50", MENU_POPOVER_SURFACE)}>
+                {availableProjects.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() =>
+                      handleBulkUpdateTasks(
+                        { project_id: p.id },
+                        { project_id: p.id, project_name: p.name, project_identifier: p.identifier, project_slug: p.slug },
+                        `Moved to ${p.name}`
+                      )
+                    }
+                    className={cx("w-full text-left flex items-center justify-between gap-2", MENU_ITEM, MENU_ITEM_INTERACTIVE)}
+                  >
+                    <span className="truncate">{p.name}</span>
+                    {p.identifier && <span className="text-[11px] text-text-muted font-mono shrink-0">{p.identifier}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            aria-label="Clear selection"
+            onClick={clearTaskSelection}
+            className="p-1.5 rounded-full hover:bg-white/15 transition-colors cursor-pointer ml-0.5"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Create Task Modal */}
       {canManageIssues && (

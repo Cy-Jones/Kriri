@@ -299,9 +299,9 @@
 
 .markStage {
   margin: var(--space-10) calc(var(--footer-pad) * -1) 0;
-  -webkit-mask-image: linear-gradient(to bottom, #000 18%, transparent 96%);
-  mask-image: linear-gradient(to bottom, #000 18%, transparent 96%);
+  overflow: hidden;
   pointer-events: none;
+  user-select: none;
 }
 
 .bigMark {
