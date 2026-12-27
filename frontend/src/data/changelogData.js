@@ -126,12 +126,17 @@ export const releases = [
     title: "Navigation Speed, Dependencies & Team UX Overhaul",
     shortTitle: "Speed & Dependencies",
     summary:
-      "Overhauled navigation speed and state management for instant route switching, refined task and project dependencies, and improved team member clarity across views.",
+      "Overhauled navigation speed and state management for instant route switching, launched the AI Project Assistant and dedicated Task Details page, expanded subtasks and dependencies, and improved team member clarity.",
     sections: [
       {
         title: "Balanced State & Cache-First Navigation",
         content:
           "Replaced heavy mounted view trees with reactive store caching so moving between Projects, Tasks, and Analytics feels instant without stale UI state.",
+      },
+      {
+        title: "AI Project Assistant & Dedicated Task Details",
+        content:
+          "Added the workspace Agent view and backend assistant workflows alongside a dedicated Task Details route for deeper task context, subtasks, and checklists.",
       },
       {
         title: "Dependencies & Member Disambiguation",
@@ -190,12 +195,17 @@ export const releases = [
     title: "Standardized Project IDs & Faster Route Loading",
     shortTitle: "Project IDs & Speed",
     summary:
-      "Introduced standardized KRI project identifiers, fixed personal workspace switching, removed artificial route delays, and expanded backend test coverage and bundle splitting.",
+      "Introduced standardized KRI project identifiers, launched the initial public Features, Pricing, and About pages, fixed personal workspace switching, removed artificial route delays, and expanded backend test coverage and bundle splitting.",
     sections: [
       {
         title: "Standardized Project Identifiers",
         content:
           "Projects now receive readable sequential identifiers formatted as KRI-INITIALS-N for quick reference in discussions, commits, and search.",
+      },
+      {
+        title: "Public Marketing Pages",
+        content:
+          "Added dedicated initial Features, Pricing, and About pages alongside the public landing site and changelog.",
       },
       {
         title: "Faster Startup & Bundle Splitting",
@@ -220,7 +230,7 @@ export const releases = [
     title: "Empty-State Hairline Figures & Inbox Fixes",
     shortTitle: "Hairline Figures & Inbox",
     summary:
-      "Added custom hairline illustrations for empty views, shipped the refreshed notifications inbox UI, refactored the Projects page, and resolved a project creation crash.",
+      "Added custom hairline illustrations for empty views, launched the Analytics view and refreshed notifications inbox UI, refactored the Projects page, and resolved a project creation crash.",
     sections: [
       {
         title: "Custom Hairline Illustrations",
@@ -228,9 +238,9 @@ export const releases = [
           "Introduced subtle isometric hairline artwork across empty states so blank lists and views stay calm and intentional.",
       },
       {
-        title: "Inbox UI & Projects Refactor",
+        title: "Analytics, Inbox UI & Projects Refactor",
         content:
-          "Shipped updated notifications and inbox controls while splitting the Projects page into cleaner, easier-to-maintain modules.",
+          "Shipped the initial Analytics workspace view and updated notifications/inbox controls while splitting the Projects page into cleaner, easier-to-maintain modules.",
       },
     ],
     polish: [
@@ -381,6 +391,116 @@ export const releases = [
       "Constructed PostgreSQL relational database schema with cascade deletes and foreign key constraints.",
       "Fixed command palette autofocus issue when opened rapidly in WebKit/Safari.",
       "Resolved task list sorting reset on browser history navigation.",
+    ],
+  },
+  {
+    id: "dashboard-comments-shell",
+    date: "Pre-v1.0 · Beta",
+    version: "v0.4.0",
+    categories: ["features", "polish"],
+    title: "Dashboard, Task Comments & Public Shell",
+    shortTitle: "Dashboard & Comments",
+    summary:
+      "Connected everyday team collaboration with task comment threads, a full Task Details dialog, the Workspace Dashboard overview, settings foundations, and the first public landing page.",
+    sections: [
+      {
+        title: "Dashboard & Settings Foundations",
+        content:
+          "Added the Workspace Dashboard overview to surface active project status and recent activity alongside the initial Settings view for workspace preferences.",
+      },
+      {
+        title: "Task Details Modal & Comments API",
+        content:
+          "Built the Task Details dialog with full editing controls backed by dedicated comment routes and controller logic for contextual discussions on tasks.",
+      },
+      {
+        title: "Initial Public Landing Page",
+        content:
+          "Shipped the first public-facing landing page with product preview framing, feature highlights, and shared footer navigation.",
+      },
+    ],
+    polish: [
+      "Added reusable empty-state icons across blank views to keep lists legible before data is populated.",
+      "Expanded API client helpers and motion timing tokens across interactive modals and pickers.",
+    ],
+  },
+  {
+    id: "projects-milestones-timeline",
+    date: "Pre-v1.0 · Alpha",
+    version: "v0.3.0",
+    categories: ["features", "polish"],
+    title: "Projects, Milestones, Timeline & Inline Pickers",
+    shortTitle: "Projects & Timeline",
+    summary:
+      "Built the core project lifecycle with dedicated project and milestone APIs, project detail pages, the first horizontal Timeline view, creation modals, and reusable inline metadata pickers.",
+    sections: [
+      {
+        title: "Projects & Milestones Lifecycle",
+        content:
+          "Implemented Projects listing, Project Details, and backend project and milestone endpoints covering creation, status tracking, health, progress, and target dates.",
+      },
+      {
+        title: "List, Board & Timeline Renderers",
+        content:
+          "Created the modular List, Board, and horizontal Timeline renderers plus creation modals for projects and tasks so teams can inspect work from multiple angles.",
+      },
+      {
+        title: "Reusable Inline Metadata Pickers",
+        content:
+          "Built dedicated pickers for status, priority, health, progress, lead, assignee, label, and dates to keep triage fast across tables and detail views.",
+      },
+    ],
+    polish: [
+      "Added avatar stacks and action tooltips across project list rows and cards.",
+      "Unified picker positioning with a shared wrapper for cleaner keyboard and click handling.",
+    ],
+  },
+  {
+    id: "auth-onboarding-teams",
+    date: "Pre-v1.0 · Auth & Teams",
+    version: "v0.2.0",
+    categories: ["features", "polish"],
+    title: "Authentication, Onboarding & Team Directory",
+    shortTitle: "Auth & Onboarding",
+    summary:
+      "Delivered the first end-to-end user entry flow with sign-in, sign-up, onboarding, authentication and webhook endpoints, protected workspace routing, and a team directory.",
+    sections: [
+      {
+        title: "Login, Register & Onboarding Flows",
+        content:
+          "Built the Login, Register, and Onboarding screens paired with an Auth Showcase panel and backend authentication and webhook controllers.",
+      },
+      {
+        title: "Workspace Members & Team View",
+        content:
+          "Created workspace API routes, the Team directory page, member pickers, and user hover cards to support multi-member workspaces from the start.",
+      },
+    ],
+    polish: [
+      "Added avatar helper utilities and consistent fallback initials across workspace views.",
+      "Wired route guards and workspace checks so private pages require an active session.",
+    ],
+  },
+  {
+    id: "core-foundation",
+    date: "Pre-v1.0 · Foundation",
+    version: "v0.1.0",
+    categories: ["features"],
+    title: "Core App Shell, REST API & Database Schema",
+    shortTitle: "Core Foundation",
+    summary:
+      "Laid the initial full-stack foundation for Kriri: React and Vite frontend shell, Node and Express API server, relational schema for core workspace entities, and application error boundaries.",
+    sections: [
+      {
+        title: "Frontend Shell & Design Tokens",
+        content:
+          "Set up the React, Vite, and Tailwind CSS workspace with application layout navigation, client-side routing, base UI buttons and menus, and an ErrorBoundary wrapper.",
+      },
+      {
+        title: "Express API & Relational Schema",
+        content:
+          "Initialized the Express backend, environment configuration, database connection layer, and core relational tables for users, workspaces, workspace_members, projects, milestones, tasks, and comments.",
+      },
     ],
   },
 ];
