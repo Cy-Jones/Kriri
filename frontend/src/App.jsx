@@ -27,6 +27,7 @@ import "sileo/styles.css";
 import { trackPageView } from "./lib/posthog";
 import { ActionTooltipViewport } from "./components/ActionTooltip";
 import { KririSoundProvider } from "./lib/sound";
+import { CookieConsentBanner } from "./components/landing/CookieConsentBanner";
 
 const Landing = lazy(() => import("./pages/Landing"));
 const Login = lazy(() => import("./pages/Login"));
@@ -159,6 +160,9 @@ function App() {
           }}
         />
         <ActionTooltipViewport />
+        <SignedOut>
+          <CookieConsentBanner />
+        </SignedOut>
         <Suspense fallback={<RootSuspenseFallback />}>
         <Routes>
         <Route

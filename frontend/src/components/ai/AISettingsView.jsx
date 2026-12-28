@@ -331,7 +331,7 @@ export default function AISettingsView() {
               </div>
             </div>
             <p className="text-[11px] text-text-muted">
-              Keys are encrypted at rest and validated directly with OpenRouter.
+              Keys are encrypted at rest and validated directly with OpenRouter. Prompts and relevant workspace context are sent to the model provider you choose via OpenRouter.
             </p>
           </form>
         )}

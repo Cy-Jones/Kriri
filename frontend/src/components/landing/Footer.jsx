@@ -1,7 +1,9 @@
 import { Link } from "react-router-dom";
+import { Show } from "@clerk/react";
 import { RiMoonLine, RiSunLine } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
 import { useTheme } from "@/contexts/ThemeContext";
+import { openCookieConsentBanner } from "@/lib/posthog";
 
 const FOOTER_COLUMNS = [
   {
@@ -76,6 +78,23 @@ export function Footer({ className = "" }) {
                     </Link>
                   </li>
                 ))}
+                {col.title === "Legal" && (
+                  <Show when="signed-out">
+                    <li>
+                      <button
+                        type="button"
+                        onClick={openCookieConsentBanner}
+                        className={`text-[13px] transition-colors text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B35] rounded-sm ${
+                          isDark
+                            ? "text-[#A8A097] hover:text-[#FAF8F5]"
+                            : "text-[#6C635B] hover:text-[#12100E]"
+                        }`}
+                      >
+                        Cookie preferences
+                      </button>
+                    </li>
+                  </Show>
+                )}
               </ul>
             </div>
           ))}
