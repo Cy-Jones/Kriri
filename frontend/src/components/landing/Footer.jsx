@@ -113,7 +113,7 @@ export function Footer({ className = "" }) {
             />
 
             <a
-              href="https://github.com"
+              href="https://github.com/kririapp"
               target="_blank"
               rel="noopener noreferrer"
               className={`text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B35] rounded-sm ${
