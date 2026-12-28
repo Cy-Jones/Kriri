@@ -143,8 +143,6 @@ Kriri deploys with a subdomain split:
 
 ## Documentation
 
-- [Academic Project Progress Report & Weekly Logbook](PROJECT_PROGRESS_REPORT.md)
-- [PostHog AI Observability Setup Report](docs/reports/POSTHOG_AI_OBSERVABILITY.md)
 - [Docs Index](docs/README.md)
 
 ---
