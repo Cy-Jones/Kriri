@@ -1,11 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
 import { SearchField } from "@/components/base/search-field/search-field";
 import { cx } from "@/utils/cx";
 import { useTheme } from "@/contexts/ThemeContext";
-import { V2_EASE, v2HeroGlow } from "@/components/landing/v2Ui";
+import { V2_EASE, v2SilkyTopCoralBand } from "@/components/landing/v2Ui";
 import { releases } from "../data/changelogData";
 
 const TABS = [
@@ -21,6 +21,24 @@ export default function Changelog() {
   const reduce = useReducedMotion();
   const [activeTab, setActiveTab] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [isToolbarPinned, setIsToolbarPinned] = useState(false);
+  const toolbarRef = useRef(null);
+
+  useEffect(() => {
+    const checkPinned = () => {
+      const el = toolbarRef.current;
+      if (!el) return;
+      const topOffset = window.innerWidth >= 1024 ? 72 : window.innerWidth >= 768 ? 64 : 54;
+      setIsToolbarPinned(el.getBoundingClientRect().top <= topOffset + 2);
+    };
+    checkPinned();
+    window.addEventListener("scroll", checkPinned, { passive: true });
+    window.addEventListener("resize", checkPinned);
+    return () => {
+      window.removeEventListener("scroll", checkPinned);
+      window.removeEventListener("resize", checkPinned);
+    };
+  }, []);
 
   const muted = isDark ? "text-[#A8A097]" : "text-[#5D544C]";
   const faint = isDark ? "text-[#8F857B]" : "text-[#7A7066]";
@@ -56,71 +74,97 @@ export default function Changelog() {
 
   return (
     <div className="w-full pb-20">
-      {/* Soft-faded Header Band */}
-      <header
-        className={cx("w-full pt-8 md:pt-12 lg:pt-[72px] pb-5 md:pb-6 border-b", hairline)}
-        style={v2HeroGlow(isDark, isDark ? 0.14 : 0.1)}
-      >
-        <div className="mx-auto w-full max-w-[1080px] px-4 md:px-6 lg:px-8">
-          <h1 className="text-[26px] md:text-[32px] lg:text-[46px] font-extrabold tracking-[-0.03em] leading-[1.1]">
-            Changelog
-          </h1>
-          <p className={cx("mt-2 text-[13px] md:text-[14px] lg:text-[15px]", muted)}>
-            Every release shipped in Kriri — features, polish, and fixes.
-          </p>
-
-          {/* Aligned tabs (14px gap above mobile SearchField!) */}
-          <div className="mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-5">
-            <nav
-              className="flex items-start gap-6 text-[13px] md:text-[13.5px]"
-              aria-label="Changelog filters"
-            >
-              {TABS.map((tab) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={cx(
-                      "relative pb-2 font-medium transition-colors bg-transparent border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B35] rounded-sm",
-                      isActive
-                        ? isDark ? "text-[#FAF8F5] font-bold" : "text-[#12100E] font-bold"
-                        : cx(muted, isDark ? "hover:text-[#FAF8F5]" : "hover:text-[#12100E]")
-                    )}
-                  >
-                    {tab.label}
-                    {isActive && (
-                      <motion.span
-                        layoutId="changelogTabUnderline"
-                        transition={reduce ? { duration: 0 } : { duration: 0.28, ease: V2_EASE }}
-                        className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[#FF6B35] pointer-events-none"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            {/* Real BoardUI SearchField pill */}
-            <SearchField
-              aria-label="Search changelog releases"
-              placeholder="Search..."
-              shape="pill"
-              size="medium"
-              value={searchQuery}
-              onChange={setSearchQuery}
-              className="w-full sm:w-[256px]"
-              fieldClassName={cx(
-                "!rounded-full !border !ring-0",
-                isDark
-                  ? "!bg-[#151311] !border-[#2A2521] !text-[#FAF8F5]"
-                  : "!bg-white !border-[#EAE4DC] !text-[#12100E]"
-              )}
-            />
+      {/* Scrollable Contact-style silky coral hero band offset slightly below nav */}
+      <div className="w-full pt-4 md:pt-6">
+        <header
+          className="w-full rounded-t-[18px] pt-10 md:pt-14 lg:pt-16 pb-20 md:pb-24 lg:pb-28 text-white"
+          style={v2SilkyTopCoralBand(isDark, 0.38, "cta")}
+        >
+          <div className="mx-auto w-full max-w-[1080px] px-4 md:px-6 lg:px-8 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div>
+              <h1 className="text-[30px] md:text-[38px] lg:text-[48px] font-extrabold tracking-[-0.03em] leading-[1.08] text-white">
+                Changelog
+              </h1>
+              <p className="mt-2.5 text-[14px] md:text-[15px] text-white/95 leading-[1.6] max-w-[440px]">
+                Every release shipped in Kriri — features, polish, and fixes.
+              </p>
+            </div>
+            {releases[0] ? (
+              <div className="inline-flex items-center gap-2 rounded-full bg-black/20 px-3.5 py-1.5 text-[12px] font-semibold text-white w-fit sm:mt-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
+                <span>Latest: {releases[0].version}</span>
+                <span className="text-white/75">·</span>
+                <span className="text-white/95 font-medium">{releases[0].date}</span>
+              </div>
+            ) : null}
           </div>
+        </header>
+      </div>
+
+      {/* Sticky filter bar: floats seamlessly over the coral fade at top, pins cleanly below nav on scroll */}
+      <div
+        ref={toolbarRef}
+        className={cx(
+          "sticky top-[calc(54px+env(safe-area-inset-top))] md:top-[64px] lg:top-[72px] z-40 w-full -mt-12 md:-mt-14 py-3 border-b transition-colors duration-200",
+          isToolbarPinned
+            ? isDark
+              ? "bg-[#0C0B0A] md:bg-[#0C0B0A]/95 md:backdrop-blur-md border-[#2A2521]"
+              : "bg-white md:bg-white/95 md:backdrop-blur-md border-[#EAE4DC]"
+            : "bg-transparent border-transparent"
+        )}
+      >
+        <div className="mx-auto w-full max-w-[1080px] px-4 md:px-6 lg:px-8 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-5">
+          {/* Contact-style white pill tab switcher */}
+          <nav
+            className={cx(
+              "inline-flex items-center gap-1 rounded-full bg-white p-1 w-fit",
+              isToolbarPinned && !isDark ? "border border-[#EAE4DC] shadow-xs" : "shadow-sm"
+            )}
+            aria-label="Changelog filters"
+          >
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cx(
+                    "relative rounded-full px-3.5 md:px-4 py-1.5 text-[12.5px] font-semibold transition-colors border-0 bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B35]",
+                    isActive ? "text-white" : "text-[#5D544C] hover:text-[#12100E]"
+                  )}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="changelogTabPill"
+                      transition={reduce ? { duration: 0 } : { duration: 0.28, ease: V2_EASE }}
+                      className="absolute inset-0 rounded-full bg-[#12100E] pointer-events-none"
+                    />
+                  )}
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Real BoardUI SearchField pill */}
+          <SearchField
+            aria-label="Search changelog releases"
+            placeholder="Search..."
+            shape="pill"
+            size="medium"
+            value={searchQuery}
+            onChange={setSearchQuery}
+            className="w-full sm:w-[260px]"
+            fieldClassName={cx(
+              "!rounded-full !border !ring-0 shadow-xs",
+              isDark
+                ? "!bg-[#151311] !border-[#2A2521] !text-[#FAF8F5]"
+                : "!bg-white !border-[#EAE4DC] !text-[#12100E]"
+            )}
+          />
         </div>
-      </header>
+      </div>
 
       {/* Timeline */}
       <section className="mx-auto w-full max-w-[1080px] px-4 md:px-6 lg:px-8 pt-10 md:pt-14">
@@ -180,7 +224,7 @@ export default function Changelog() {
 
                   {/* Date + Version Chip */}
                   <div className="lg:col-span-3">
-                    <div className="sm:sticky sm:top-[92px] flex items-center gap-2.5 pl-0 sm:pl-6">
+                    <div className="sm:sticky sm:top-[152px] lg:top-[164px] flex items-center gap-2.5 pl-0 sm:pl-6">
                       <span
                         aria-hidden="true"
                         className={cx(

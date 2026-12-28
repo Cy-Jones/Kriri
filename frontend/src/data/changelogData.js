@@ -1,5 +1,6 @@
 // Kriri Product Releases & Changelog
-// Only features and capabilities that are actually implemented in Kriri
+// Releases from v0.5.0 through v2.0.0 are aligned to GitHub commit dates in Cy-Jones/Kriri.
+// Pre-v1.0 entries (v0.1.0–v0.4.0) document foundational work present in the initial push.
 
 export const releases = [
   {
@@ -10,12 +11,12 @@ export const releases = [
     title: "Kriri v2 Public Site, Storage Quotas & Bulk Triage",
     shortTitle: "Kriri v2 & Storage Quotas",
     summary:
-      "A complete refresh of Kriri's public site and Pricing experience, crisp vector motion graphics across Light and Dark modes, enforced 250 MB per-user storage quotas, and bulk selection in Tasks and Projects.",
+      "Launched the redesigned Kriri v2 public site and transparent Pricing page, crisp SVG vector motion across Light and Dark modes, enforced 250 MB per-user storage quotas, bulk selection in Tasks and Projects, updated legal revision dates, and the full commit-aligned changelog.",
     sections: [
       {
         title: "Redesigned Public Site & Transparent Pricing",
         content:
-          "Rebuilt Home, Features, Pricing, About, Changelog, Contact, Careers, Privacy, Terms, Login, Register, and 404 in Plus Jakarta Sans with BoardUI components, interactive hero tabs, and an honest $0 preview Pricing page grounded in published file limits instead of vague unlimited claims.",
+          "Rebuilt Home, Features, Pricing, About, Changelog, Contact, Careers, Privacy, Terms, Login, Register, and 404 in Plus Jakarta Sans with BoardUI components, interactive hero tabs, and an honest $0 preview Pricing page grounded in published file limits.",
       },
       {
         title: "250 MB Per-User Storage Quota",
@@ -39,91 +40,110 @@ export const releases = [
       "Added iPhone safe-area padding and removed full-screen fixed overlays on Login, Register, and 404 for smoother mobile Safari scrolling.",
       "Enabled animated sprint connector arrows on mobile Features view and justified editorial text alignment on About.",
       "Added generous vertical padding to Pricing allowance cards and FAQ accordion rows across mobile and desktop.",
+      "Updated the Privacy Policy and Terms of Service last-revised date to December 28, 2026 (v1.1) and added curved-corner brand logo assets to the README.",
     ],
     fixes: [
       "Locked public marketing CTA buttons to Warm Coral (#D4450E) so saved workspace accent preferences never bleed onto public pages.",
       "Fixed FAQ accordion question text inheriting coral tint on Pricing and locked hover/active states to primary foreground color.",
       "Centered SignIn and SignUp cards symmetrically across desktop, tablet, and mobile viewports.",
-      "Hid the duplicate dark-mode logo box inside the auth card and hardened instant mobile header/status-bar color updates on theme toggles.",
+      "Hid the duplicate dark-mode logo box inside the auth card and hardened instant mobile header and status-bar color updates on theme toggles.",
     ],
   },
   {
-    id: "emails-brand-prelaunch",
+    id: "prelaunch-compliance-audit",
     date: "December 26, 2026",
-    version: "v1.9.0",
+    version: "v1.8.0",
     categories: ["features", "polish", "fixes"],
-    title: "Transactional Emails, Brand Refresh & Pre-Launch Polish",
-    shortTitle: "Emails & Brand Refresh",
+    title: "Pre-Launch Compliance, Accessibility & Security Audit",
+    shortTitle: "Compliance & Audit Fixes",
     summary:
-      "Introduced the final Kriri ring lockup across web and email, added automated email notifications for key team events, wired the live contact form, and resolved pre-launch audit items.",
+      "Wired the live public contact form to email delivery, completed a pre-launch accessibility and compliance pass with third-party notices, cleaned up dead assets, and resolved 12 security and performance audit findings.",
+    sections: [
+      {
+        title: "Live Contact Form & Compliance Pass",
+        content:
+          "Connected the public contact form directly to transactional email delivery alongside accessibility checks, legal compliance updates, and published MIT third-party notices.",
+      },
+      {
+        title: "Security & Performance Audit Resolution",
+        content:
+          "Reviewed and resolved 12 targeted security and performance findings across backend controllers, route handling, and settings components.",
+      },
+    ],
+    polish: [
+      "Removed dead image assets and retired unused settings components across the frontend.",
+    ],
+    fixes: [
+      "Hardened settings flows and addressed all 12 audit findings before public launch.",
+    ],
+  },
+  {
+    id: "transactional-emails-lockups",
+    date: "December 23, 2026",
+    version: "v1.7.0",
+    categories: ["features", "polish", "fixes"],
+    title: "Automated Workspace Emails & Dark Brand Lockups",
+    shortTitle: "Emails & Dark Lockups",
+    summary:
+      "Added automated outbound emails for welcome onboarding, task assignments, @mentions, and account deletion confirmations, paired with matching monochrome and dark email brand lockups.",
     sections: [
       {
         title: "Automated Workspace Emails",
         content:
-          "Added transactional emails for welcome onboarding, task assignments, @mentions, and account deletion confirmations with matching dark and light lockup assets.",
+          "Sent clean branded email notifications for new account welcome messages, task assignments, @mentions, and account deletion confirmations.",
       },
       {
-        title: "Unified Kriri Brand Lockup",
+        title: "Email Brand Lockups",
         content:
-          "Rolled out the 20px Kriri ring lockup and updated favicons consistently across headers, footers, authentication screens, and outbound email footers.",
+          "Published matching monochrome and dark lockup PNG assets so outbound email headers and footers render sharply across mail clients.",
       },
-      {
-        title: "Live Contact & Accessibility Pass",
-        content:
-          "Connected the public contact form directly to email delivery alongside pre-launch accessibility, compliance, and third-party license updates.",
-      },
-    ],
-    polish: [
-      "Removed duplicate brand wordmarks from headers and footers for cleaner spacing.",
-      "Cleaned up dead assets and unused settings components across the frontend.",
     ],
     fixes: [
-      "Addressed 12 security and performance audit findings across backend and settings flows.",
       "Hid the duplicate danger section label inside account settings.",
     ],
   },
   {
-    id: "resources-updates-milestones",
+    id: "boardui-resources-brand",
     date: "December 21, 2026",
-    version: "v1.8.0",
+    version: "v1.6.0",
     categories: ["features", "polish", "fixes"],
-    title: "Project Resources, Status Updates & Inline Milestones",
-    shortTitle: "Resources & Updates",
+    title: "BoardUI, Project Resources, Status Updates & Brand Refresh",
+    shortTitle: "Resources & Brand Refresh",
     summary:
-      "Expanded every project into a living hub with attached document resources, structured status updates, inline milestone editing, custom project icons and colors, and upgraded workspace controls.",
+      "Adopted BoardUI across workspaces, project details, and task details; added attached project resources, status updates, inline milestones, and custom project icons and colors; upgraded authentication guards; and rolled out the final 20px Kriri ring lockup.",
     sections: [
       {
-        title: "Project Resources & Attachments",
+        title: "Project Resources & Status Updates",
         content:
-          "Attach PDFs, Markdown specs, documents, spreadsheets, and images directly inside each project, complete with server-side file type validation and size limits.",
+          "Attach PDFs, Markdown specs, documents, spreadsheets, and images directly inside projects with server-side validation, and post structured status updates surfaced on a dedicated Latest Update card.",
       },
       {
-        title: "Project Status Updates",
+        title: "Inline Milestones & Project Customization",
         content:
-          "Publish structured status updates right inside project details, highlighted by a dedicated Latest Update summary card alongside project health.",
+          "Edit project titles, summaries, and milestones inline, pick custom project icons and colors, and manage teams cleanly with updated permission utilities and BoardUI controls.",
       },
       {
-        title: "Inline Milestones & Customization",
+        title: "Final Kriri Ring Lockup",
         content:
-          "Edit project titles, summaries, and milestones inline, choose custom project icons and colors, and organize teams faster with upgraded workspace controls.",
+          "Rolled out the final 20px Kriri ring mark, full lockup, and updated favicons consistently across headers, footers, authentication screens, and email templates.",
       },
     ],
     polish: [
-      "Upgraded agent composer menus and added a clear setup card when workspace configuration is incomplete.",
-      "Improved mobile layouts across project and issue detail screens.",
-      "Added SPA fallback routing for clean direct navigation on every route.",
+      "Upgraded the agent composer menus to ActionMenu and replaced missing setup text with a clear setup card.",
+      "Improved mobile layouts across project and issue detail screens and added SPA fallback redirects for direct route loading.",
+      "Removed duplicate brand wordmarks from headers and footers and removed the local Figma plugin from version control.",
     ],
     fixes: [
       "Aligned sign-up username validation to a 4-character minimum against the live API endpoint.",
-      "Upgraded authentication libraries and added verification guards around destructive organization actions.",
+      "Wrapped destructive organization deletion flows in fresh identity verification checks.",
     ],
   },
   {
     id: "navigation-speed-dependencies",
     date: "November 25, 2026",
-    version: "v1.7.0",
+    version: "v1.5.0",
     categories: ["features", "polish", "fixes"],
-    title: "Navigation Speed, Dependencies & Team UX Overhaul",
+    title: "Navigation Speed, AI Assistant & Dependencies Overhaul",
     shortTitle: "Speed & Dependencies",
     summary:
       "Overhauled navigation speed and state management for instant route switching, launched the AI Project Assistant and dedicated Task Details page, expanded subtasks and dependencies, and improved team member clarity.",
@@ -151,22 +171,22 @@ export const releases = [
     ],
     polish: [
       "Synchronized project status schemas consistently across views and API responses.",
-      "Upgraded analytics telemetry dependency to keep diagnostics current.",
+      "Kept analytics telemetry dependencies current.",
     ],
     fixes: [
       "Resolved UI rendering bottlenecks on large task lists and board columns.",
-      "Fixed subtle touch interaction issues with tooltips on tablet and mobile devices.",
+      "Fixed touch interaction glitches on tooltips across tablet and mobile devices.",
     ],
   },
   {
     id: "mobile-overhaul-hardening",
     date: "October 27, 2026",
-    version: "v1.6.0",
+    version: "v1.4.0",
     categories: ["features", "polish", "fixes"],
     title: "Mobile Responsive Overhaul & Security Hardening",
     shortTitle: "Mobile & Hardening",
     summary:
-      "Delivered a broad mobile responsiveness sweep across core workspace views alongside real-time security improvements and production codebase cleanup.",
+      "Delivered a broad mobile responsiveness sweep across core workspace views alongside audit review fixes, real-time security improvements, and repository hygiene cleanup.",
     sections: [
       {
         title: "Mobile Responsive Workspace",
@@ -181,21 +201,21 @@ export const releases = [
     ],
     polish: [
       "Removed dead code, unused blocks, and unreferenced imports across the application.",
-      "Tightened production directory structure and documentation hygiene.",
+      "Restructured production directories and removed internal planning docs from the remote repository.",
     ],
     fixes: [
-      "Addressed security hardening findings on real-time socket updates and route handlers.",
+      "Addressed security hardening findings across live updates and route handlers.",
     ],
   },
   {
     id: "project-identifiers-routing",
     date: "October 16, 2026",
-    version: "v1.5.0",
+    version: "v1.3.0",
     categories: ["features", "polish", "fixes"],
-    title: "Standardized Project IDs & Faster Route Loading",
+    title: "Standardized Project IDs, Public Pages & Faster Loading",
     shortTitle: "Project IDs & Speed",
     summary:
-      "Introduced standardized KRI project identifiers, launched the initial public Features, Pricing, and About pages, fixed personal workspace switching, removed artificial route delays, and expanded backend test coverage and bundle splitting.",
+      "Introduced standardized KRI project identifiers, launched the initial public Features, Pricing, About, and Changelog pages, fixed personal workspace switching, removed artificial route delays, and expanded backend test coverage and bundle splitting.",
     sections: [
       {
         title: "Standardized Project Identifiers",
@@ -205,7 +225,7 @@ export const releases = [
       {
         title: "Public Marketing Pages",
         content:
-          "Added dedicated initial Features, Pricing, and About pages alongside the public landing site and changelog.",
+          "Added dedicated initial Features, Pricing, About, and Changelog pages alongside the public landing site.",
       },
       {
         title: "Faster Startup & Bundle Splitting",
@@ -214,7 +234,7 @@ export const releases = [
       },
     ],
     polish: [
-      "Expanded automated backend test coverage and analytics seed datasets.",
+      "Expanded automated backend test coverage and local analytics seed datasets.",
       "Switched route loading screens to a seamless dark presentation.",
     ],
     fixes: [
@@ -223,174 +243,80 @@ export const releases = [
     ],
   },
   {
-    id: "hairline-empty-states",
+    id: "analytics-inbox-hairline",
     date: "October 9, 2026",
-    version: "v1.4.0",
+    version: "v1.2.0",
     categories: ["features", "polish", "fixes"],
-    title: "Empty-State Hairline Figures & Inbox Fixes",
-    shortTitle: "Hairline Figures & Inbox",
+    title: "Analytics, Notifications Inbox & Hairline Empty States",
+    shortTitle: "Analytics & Inbox UI",
     summary:
-      "Added custom hairline illustrations for empty views, launched the Analytics view and refreshed notifications inbox UI, refactored the Projects page, and resolved a project creation crash.",
+      "Launched the Analytics workspace view and refreshed notifications inbox UI, added custom hairline empty-state figures, refactored the Projects page into modular components, and fixed a project creation crash.",
     sections: [
       {
-        title: "Custom Hairline Illustrations",
+        title: "Analytics & Notifications Inbox UI",
+        content:
+          "Shipped the initial Analytics workspace view alongside updated notifications and inbox controls for reviewing task activity and workspace updates in one place.",
+      },
+      {
+        title: "Custom Hairline Empty-State Figures",
         content:
           "Introduced subtle isometric hairline artwork across empty states so blank lists and views stay calm and intentional.",
       },
-      {
-        title: "Analytics, Inbox UI & Projects Refactor",
-        content:
-          "Shipped the initial Analytics workspace view and updated notifications/inbox controls while splitting the Projects page into cleaner, easier-to-maintain modules.",
-      },
     ],
     polish: [
-      "Cleaned up temporary root artifacts and test previews across the repository.",
+      "Split the Projects page into cleaner, easier-to-maintain modules and applied formatting fixes.",
+      "Cleaned up temporary root artifacts, test previews, and ignore rules across the repository.",
     ],
     fixes: [
       "Fixed a crash triggered during project creation.",
     ],
   },
   {
-    id: "kanban-boards",
-    date: "October 8, 2026",
-    version: "v1.3.0",
-    categories: ["features", "polish", "fixes"],
-    title: "Interactive Kanban Boards & Visual Workflows",
-    shortTitle: "Interactive Kanban Boards",
-    summary:
-      "Introducing Kriri's visual workflow engine. Teams can now manage project lifecycles across interactive Kanban columns with drag-and-drop task transitions, granular priority triage, and instant optimistic updates.",
-    sections: [
-      {
-        title: "Drag-and-Drop Pipeline",
-        content:
-          "Reorder tasks and transition work smoothly between stages: Todo, In Progress, In Review, and Done. Powered by responsive drag interactions with automatic state persistence.",
-      },
-      {
-        title: "Inline Priority & Metadata Triage",
-        content:
-          "Assign priority levels (Urgent, High, Medium, Low), set target delivery dates, and allocate team members directly from task cards without opening nested dialogs.",
-      },
-      {
-        title: "Keyboard-Driven Board Navigation",
-        content:
-          "Navigate, select, and move cards across columns entirely from the keyboard using Space to pick up and Arrow keys to place.",
-      },
-    ],
-    polish: [
-      "Added optimistic local state updates for instantaneous card movement between columns.",
-      "Enhanced column hover contrast and visual drop indicator transitions.",
-      "Introduced column card count badges that dynamically reflect active search filters.",
-    ],
-    fixes: [
-      "Resolved task reordering glitch when quickly dragging multiple cards sequentially.",
-      "Fixed status synchronization discrepancy between List view and Kanban swimlanes.",
-      "Prevented unnecessary layout shifts and horizontal viewport snapping during card drag.",
-    ],
-  },
-  {
-    id: "activity-center",
-    date: "September 24, 2026",
-    version: "v1.2.0",
-    categories: ["features", "polish", "fixes"],
-    title: "Unified Activity Center & Notifications",
-    shortTitle: "Unified Activity Center",
-    summary:
-      "Stay aligned on project momentum without leaving your workspace. The new Inbox view aggregates task assignments, status updates, and priority changes into a single chronological feed.",
-    sections: [
-      {
-        title: "Unread Filtering & One-Click Triage",
-        content:
-          "Review changes that occurred while away from your desk. Filter to view only unread notifications, or clear the entire activity queue with a single click.",
-      },
-      {
-        title: "Contextual Deep Linking",
-        content:
-          "Clicking any notification item deep-links directly to the relevant project and scrolls smoothly to the target task.",
-      },
-    ],
-    polish: [
-      "Added unread count badge in the workspace top navigation bar with real-time counter updates.",
-      "Enhanced mobile slide-out drawer for quick notification review on smaller viewport widths.",
-      "Configured keyboard shortcut (I) to immediately focus and open the Activity Center.",
-    ],
-    fixes: [
-      "Fixed unread badge counter failing to decrement immediately after dismissing an item.",
-      "Resolved duplicate WebSocket event listeners on rapid navigation transitions.",
-      "Fixed relative timestamp calculations for notifications across timezone offsets.",
-    ],
-  },
-  {
-    id: "multi-tenant-workspaces",
-    date: "September 5, 2026",
-    version: "v1.1.0",
-    categories: ["features", "polish", "fixes"],
-    title: "Multi-Tenant Workspaces & Role-Based Access",
-    shortTitle: "Multi-Tenant Workspaces",
-    summary:
-      "Engineered for growing organizations. Isolate workflows into distinct workspaces with dedicated project portfolios, team directories, and granular role permissions.",
-    sections: [
-      {
-        title: "Organization Workspaces",
-        content:
-          "Switch seamlessly between distinct workspaces for engineering, design, and operations without logging out or losing context.",
-      },
-      {
-        title: "Role-Based Access Control",
-        content:
-          "Enforce governance across Owners, Admins, and Members to protect project configurations and workspace-level settings.",
-      },
-      {
-        title: "Authentication with Clerk",
-        content:
-          "Frictionless onboarding supporting Google OAuth, GitHub OAuth, and email credentials with just-in-time PostgreSQL user provisioning.",
-      },
-    ],
-    polish: [
-      "Built dedicated team management view with member search and role modification.",
-      "Refined workspace switcher in the sidebar with instant keyboard search filtering.",
-      "Polished onboarding invitation acceptance flow and redirect handling.",
-    ],
-    fixes: [
-      "Automated database user and organization membership synchronization via Clerk webhooks to eliminate orphaned records.",
-      "Hardened workspace invitation flows with automatic authorization checks.",
-      "Fixed member role cache invalidation bug when permissions were updated in multi-tab sessions.",
-    ],
-  },
-  {
-    id: "task-management",
-    date: "August 15, 2026",
+    id: "initial-fullstack-release",
+    date: "October 6, 2026",
     version: "v1.0.0",
     categories: ["features", "polish", "fixes"],
-    title: "Multi-View Task Management & Universal Navigation",
-    shortTitle: "Multi-View Task Management",
+    title: "Initial Full-Stack Release on GitHub",
+    shortTitle: "Initial Full-Stack Release",
     summary:
-      "The first official public release of Kriri: an ultra-fast, high-density project workspace engineered for speed, typographic clarity, and keyboard-first workflows.",
+      "Published the complete Kriri full-stack workspace to GitHub with multi-tenant workspaces, dual Kanban and List task views, Timeline rendering, keyboard navigation, comprehensive documentation, and full JavaScript standardization.",
     sections: [
       {
-        title: "Dual Task Views (List & Kanban)",
+        title: "Multi-View Task & Project Workspace",
         content:
-          "Switch instantaneously between spatial Kanban boards for sprint execution and high-density tabular Lists for backlog grooming and bulk inspection.",
+          "Included Kanban boards, tabular List views, horizontal Timeline rendering, Dashboard overview, Projects, Tasks, Milestones, Comments, Team directory, Settings, and a global command palette.",
       },
       {
-        title: "Global Command Palette (⌘K)",
+        title: "Multi-Tenant Workspaces & Authentication",
         content:
-          "Universal search across all tasks, projects, and navigation routes. Execute actions and jump across pages from anywhere with a single keystroke.",
+          "Shipped organization workspaces with role-based access, sign-in/sign-up/onboarding flows, webhook-driven provisioning, and relational data modeling across users, workspaces, projects, milestones, tasks, and comments.",
       },
       {
-        title: "Pitch-Black Swiss Design System",
+        title: "JavaScript Standardization & README",
         content:
-          "Built around absolute black (#000000), 1px hairline borders, and calibrated typographic proportions to eliminate visual clutter and maximize focus.",
+          "Standardized the codebase strictly from TypeScript to JavaScript to match the project stack requirements and published a complete architecture README.",
       },
     ],
     polish: [
-      "Integrated global keyboard shortcut cheat sheet accessible anytime with '?'.",
-      "Engineered responsive layout foundation for desktop, tablet, and mobile screens.",
-      "Fine-tuned high-density typography and 1px hairline border consistency across all screens.",
+      "Untracked internal agent skills and blueprint docs from version control for a cleaner public repository.",
+      "Established dark-mode-first hairline styling across core workspace screens.",
     ],
-    fixes: [
-      "Constructed PostgreSQL relational database schema with cascade deletes and foreign key constraints.",
-      "Fixed command palette autofocus issue when opened rapidly in WebKit/Safari.",
-      "Resolved task list sorting reset on browser history navigation.",
+  },
+  {
+    id: "repo-initialized",
+    date: "September 29, 2026",
+    version: "v0.5.0",
+    categories: ["features"],
+    title: "Repository Initialized",
+    shortTitle: "Repository Created",
+    summary:
+      "Created the Cy-Jones/Kriri GitHub repository and published the initial README scaffold ahead of the full codebase push.",
+    sections: [
+      {
+        title: "GitHub Repository Setup",
+        content:
+          "Initialized the remote repository with the first README commits to track all subsequent Kriri development.",
+      },
     ],
   },
   {
