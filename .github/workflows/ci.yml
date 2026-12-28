@@ -32,6 +32,7 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
+      - run: psql "$DATABASE_URL" -f database/schema.sql && for f in migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
       - run: npm test
   frontend:
     runs-on: ubuntu-latest
