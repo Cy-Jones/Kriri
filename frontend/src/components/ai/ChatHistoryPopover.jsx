@@ -69,7 +69,7 @@ export default function ChatHistoryPopover({
   const loadHistory = async () => {
     try {
       setLoading(true);
-      const res = await api.get("/ai/conversations");
+      const res = await api.get("/ai/conversations", { noCache: true });
       setConversations(Array.isArray(res) ? res : res.data || []);
     } catch (err) {
       console.error("Failed to load chat history:", err);

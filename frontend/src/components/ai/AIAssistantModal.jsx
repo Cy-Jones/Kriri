@@ -97,7 +97,7 @@ export default function AIAssistantModal({
     setConversationId(null);
     setInput("");
     setActivePlan(null);
-  }, [organization?.id]);
+  }, [organization?.id, user?.id]);
 
   useEffect(() => {
     if (selectedConversationId) {
@@ -121,7 +121,7 @@ export default function AIAssistantModal({
   const loadConversationMessages = async (id) => {
     try {
       setLoading(true);
-      const res = await api.get(`/ai/conversations/${id}/messages`);
+      const res = await api.get(`/ai/conversations/${id}/messages`, { noCache: true });
       const list = Array.isArray(res) ? res : res.data || [];
       const formatted = list.map((m) => {
         let meta = m.metadata;

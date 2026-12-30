@@ -115,7 +115,7 @@ class OpenRouterClient {
       .map((m) => `${m.role || "user"}:${(m.content || "").trim().slice(0, 100)}`)
       .join("||");
     const lastUserMsg = messages[messages.length - 1]?.content?.trim() || "";
-    const cacheKey = `${feature}:${workspaceId || 0}:${conversationId || "conv"}:${historySig.toLowerCase()}`;
+    const cacheKey = `${feature}:${workspaceId || 0}:${userId || 0}:${conversationId || "conv"}:${historySig.toLowerCase()}`;
 
     // Safeguard 1: Cache repeated queries to prevent redundant API calls
     if (!tools && lastUserMsg && RESPONSE_CACHE.has(cacheKey)) {

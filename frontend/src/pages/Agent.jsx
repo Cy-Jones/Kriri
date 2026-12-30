@@ -81,27 +81,30 @@ export default function Agent() {
   const openMobileNav = outletContext?.openMobileNav;
 
   const activeWorkspaceKey = organization?.id || "personal";
-  const userScopeKey = user?.id ? `${activeWorkspaceKey}_${user.id}` : activeWorkspaceKey;
-  const msgStorageKey = `kriri_agent_active_messages_${userScopeKey}`;
-  const convStorageKey = `kriri_agent_active_conv_id_${userScopeKey}`;
+  const userScopeKey = user?.id ? `${activeWorkspaceKey}_${user.id}` : null;
+  const msgStorageKey = userScopeKey ? `kriri_agent_active_messages_${userScopeKey}` : null;
+  const convStorageKey = userScopeKey ? `kriri_agent_active_conv_id_${userScopeKey}` : null;
+  const pinnedStorageKey = userScopeKey ? `kriri_pinned_chats_${userScopeKey}` : null;
   const getDraftKey = (cid, wsKey = userScopeKey) =>
-    `kriri_agent_draft_${wsKey}_${cid && cid !== "null" && cid !== "undefined" ? cid : "new"}`;
+    wsKey
+      ? `kriri_agent_draft_${wsKey}_${cid && cid !== "null" && cid !== "undefined" ? cid : "new"}`
+      : null;
 
   const [conversations, setConversations] = useState([]);
   const [teamMembers, setTeamMembers] = useState([]);
   const [currentConvId, setCurrentConvId] = useState(() => {
+    if (!convStorageKey) return null;
     try {
-      const activeKey = organization?.id ? `${organization.id}_${user?.id || "guest"}` : (user?.id || "personal");
-      const saved = localStorage.getItem(`kriri_agent_active_conv_id_${activeKey}`);
-      return (saved && saved !== "null" && saved !== "undefined") ? saved : null;
+      const saved = localStorage.getItem(convStorageKey);
+      return saved && saved !== "null" && saved !== "undefined" ? saved : null;
     } catch {
       return null;
     }
   });
   const [messages, setMessages] = useState(() => {
+    if (!msgStorageKey) return [];
     try {
-      const activeKey = organization?.id ? `${organization.id}_${user?.id || "guest"}` : (user?.id || "personal");
-      const saved = localStorage.getItem(`kriri_agent_active_messages_${activeKey}`);
+      const saved = localStorage.getItem(msgStorageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
@@ -112,13 +115,13 @@ export default function Agent() {
     }
   });
   const [input, setInput] = useState(() => {
+    if (!convStorageKey || !userScopeKey) return "";
     try {
-      const activeKey = organization?.id ? `${organization.id}_${user?.id || "guest"}` : (user?.id || "personal");
-      const savedConv = localStorage.getItem(`kriri_agent_active_conv_id_${activeKey}`);
-      const draftKey = `kriri_agent_draft_${activeKey}_${savedConv && savedConv !== "null" && savedConv !== "undefined" ? savedConv : "new"}`;
-      const savedDraft = localStorage.getItem(draftKey);
+      const savedConv = localStorage.getItem(convStorageKey);
+      const draftKey = getDraftKey(savedConv, userScopeKey);
+      const savedDraft = draftKey ? localStorage.getItem(draftKey) : null;
       if (savedDraft !== null && savedDraft !== undefined) return savedDraft;
-      return localStorage.getItem(`kriri_agent_active_input_${activeKey}`) || "";
+      return localStorage.getItem(`kriri_agent_active_input_${userScopeKey}`) || "";
     } catch {
       return "";
     }
@@ -129,8 +132,9 @@ export default function Agent() {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [pinnedIds, setPinnedIds] = useState(() => {
+    if (!pinnedStorageKey) return [];
     try {
-      const saved = localStorage.getItem("kriri_pinned_chats");
+      const saved = localStorage.getItem(pinnedStorageKey);
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
@@ -169,6 +173,8 @@ export default function Agent() {
   const fileInputRef = useRef(null);
   const stepperRef = useRef(null);
   const prevWorkspaceKeyRef = useRef(userScopeKey);
+  const userScopeKeyRef = useRef(userScopeKey);
+  userScopeKeyRef.current = userScopeKey;
   const currentConvIdRef = useRef(currentConvId);
   const isStartingNewChatRef = useRef(false);
   const skipUrlSyncForRef = useRef(null);
@@ -219,8 +225,9 @@ export default function Agent() {
               setSearchParams({ conversationId: String(res.conversation_id) }, { replace: true });
             }
             try {
-              localStorage.setItem(convStorageKey, String(res.conversation_id));
-              localStorage.removeItem(getDraftKey(null, userScopeKey));
+              if (convStorageKey) localStorage.setItem(convStorageKey, String(res.conversation_id));
+              const newDraftKey = getDraftKey(null, userScopeKey);
+              if (newDraftKey) localStorage.removeItem(newDraftKey);
             } catch {}
           }
           if (res.conversation_title) {
@@ -387,13 +394,13 @@ export default function Agent() {
 
   const togglePin = (convId) => {
     const targetId = convId || currentConvId;
-    if (!targetId) return;
+    if (!targetId || !pinnedStorageKey) return;
     setPinnedIds((prev) => {
       const next = prev.includes(targetId)
         ? prev.filter((id) => id !== targetId)
         : [...prev, targetId];
       try {
-        localStorage.setItem("kriri_pinned_chats", JSON.stringify(next));
+        localStorage.setItem(pinnedStorageKey, JSON.stringify(next));
       } catch {}
       window.dispatchEvent(new CustomEvent("kriri-agent-conversations-changed"));
       return next;
@@ -402,12 +409,25 @@ export default function Agent() {
 
   // 1. Initial mount & searchParams effect: load conversation list and background-refresh active messages
   useEffect(() => {
-    // Purge legacy unscoped localStorage keys
+    // Purge legacy unscoped localStorage keys so prior accounts can never leak
     try {
+      localStorage.removeItem("kriri_pinned_chats");
       localStorage.removeItem("kriri_agent_active_messages");
       localStorage.removeItem("kriri_agent_active_conv_id");
       localStorage.removeItem("kriri_agent_active_input");
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        if (
+          k.startsWith("kriri_agent_") &&
+          (k.includes("_guest") || /^kriri_agent_(active_messages|active_conv_id|active_input)_personal$/.test(k))
+        ) {
+          localStorage.removeItem(k);
+        }
+      }
     } catch {}
+
+    if (!userScopeKey || !convStorageKey) return;
 
     const wantsNew = searchParams.get("new") === "1";
     if (wantsNew) {
@@ -470,16 +490,33 @@ export default function Agent() {
     return () => window.removeEventListener("kriri-agent-new-chat", handleNewChatShortcut);
   });
 
-  // 2. Handle workspace or user switching without losing chats or drafts
+  // 2. Handle workspace or user switching strictly isolated per userScopeKey
   useEffect(() => {
     const prevKey = prevWorkspaceKeyRef.current;
-    if (prevKey && prevKey !== userScopeKey) {
+    if (prevKey !== userScopeKey) {
       prevWorkspaceKeyRef.current = userScopeKey;
+      setConversations([]);
+      setActivePlan(null);
+      setLoading(false);
+      setLoadingStartedAt(null);
+
+      if (!userScopeKey || !convStorageKey || !msgStorageKey) {
+        setMessages([]);
+        currentConvIdRef.current = null;
+        setCurrentConvId(null);
+        setPinnedIds([]);
+        setInput("");
+        return;
+      }
+
       try {
+        const savedPins = pinnedStorageKey ? localStorage.getItem(pinnedStorageKey) : null;
+        setPinnedIds(savedPins ? JSON.parse(savedPins) : []);
+
         const savedConvId = localStorage.getItem(convStorageKey);
         const savedMessages = localStorage.getItem(msgStorageKey);
         const targetDraftKey = getDraftKey(savedConvId, userScopeKey);
-        const savedDraft = localStorage.getItem(targetDraftKey) || "";
+        const savedDraft = targetDraftKey ? localStorage.getItem(targetDraftKey) || "" : "";
 
         setInput(savedDraft);
 
@@ -487,7 +524,10 @@ export default function Agent() {
           const parsed = JSON.parse(savedMessages);
           if (Array.isArray(parsed) && parsed.length > 0) {
             setMessages(parsed);
-            setCurrentConvId(savedConvId && savedConvId !== "null" && savedConvId !== "undefined" ? savedConvId : null);
+            const resolvedCid =
+              savedConvId && savedConvId !== "null" && savedConvId !== "undefined" ? savedConvId : null;
+            currentConvIdRef.current = resolvedCid;
+            setCurrentConvId(resolvedCid);
             return;
           }
         }
@@ -497,21 +537,21 @@ export default function Agent() {
         } else {
           setMessages([]);
           currentConvIdRef.current = null;
-    setCurrentConvId(null);
-          setActivePlan(null);
+          setCurrentConvId(null);
         }
-      } catch (e) {
+      } catch {
         setMessages([]);
         currentConvIdRef.current = null;
-    setCurrentConvId(null);
-        setActivePlan(null);
+        setCurrentConvId(null);
+        setPinnedIds([]);
         setInput("");
       }
     }
-  }, [userScopeKey, convStorageKey, msgStorageKey]);
+  }, [userScopeKey, convStorageKey, msgStorageKey, pinnedStorageKey]);
 
-  // 3. Persist active messages when present
+  // 3. Persist active messages when present (strictly user-scoped)
   useEffect(() => {
+    if (!msgStorageKey) return;
     try {
       if (messages && messages.length > 0) {
         localStorage.setItem(msgStorageKey, JSON.stringify(messages));
@@ -519,8 +559,9 @@ export default function Agent() {
     } catch {}
   }, [messages, msgStorageKey]);
 
-  // 4. Persist active conversation ID when present
+  // 4. Persist active conversation ID when present (strictly user-scoped)
   useEffect(() => {
+    if (!convStorageKey) return;
     try {
       if (currentConvId && currentConvId !== "null" && currentConvId !== "undefined") {
         localStorage.setItem(convStorageKey, String(currentConvId));
@@ -528,10 +569,11 @@ export default function Agent() {
     } catch {}
   }, [currentConvId, convStorageKey]);
 
-  // 5. Persist per-chat draft input in real time
+  // 5. Persist per-chat draft input in real time (strictly user-scoped)
   useEffect(() => {
+    const draftKey = getDraftKey(currentConvId, userScopeKey);
+    if (!draftKey) return;
     try {
-      const draftKey = getDraftKey(currentConvId, userScopeKey);
       if (input) {
         localStorage.setItem(draftKey, input);
       } else {
@@ -560,8 +602,11 @@ export default function Agent() {
   }, []);
 
   const loadConversations = async () => {
+    if (!userScopeKey) return [];
+    const reqScope = userScopeKey;
     try {
-      const data = await api.get("/ai/conversations");
+      const data = await api.get("/ai/conversations", { noCache: true });
+      if (userScopeKeyRef.current !== reqScope) return [];
       const list = Array.isArray(data) ? data : data.data || [];
       setConversations(list);
       window.dispatchEvent(new CustomEvent("kriri-agent-conversations-changed"));
@@ -573,19 +618,23 @@ export default function Agent() {
   };
 
   const selectConversation = async (convId) => {
+    if (!userScopeKey || !convStorageKey || !msgStorageKey) return;
+    const reqScope = userScopeKey;
     // 1. Save current input draft before switching chats
     try {
       const oldDraftKey = getDraftKey(currentConvId, userScopeKey);
-      if (input) {
-        localStorage.setItem(oldDraftKey, input);
-      } else {
-        localStorage.removeItem(oldDraftKey);
+      if (oldDraftKey) {
+        if (input) {
+          localStorage.setItem(oldDraftKey, input);
+        } else {
+          localStorage.removeItem(oldDraftKey);
+        }
       }
     } catch {}
 
     // 2. Load draft for the selected conversation
     const newDraftKey = getDraftKey(convId, userScopeKey);
-    const savedDraft = localStorage.getItem(newDraftKey) || "";
+    const savedDraft = newDraftKey ? localStorage.getItem(newDraftKey) || "" : "";
     setInput(savedDraft);
 
     currentConvIdRef.current = convId;
@@ -604,7 +653,8 @@ export default function Agent() {
     }
 
     try {
-      const data = await api.get(`/ai/conversations/${convId}/messages`);
+      const data = await api.get(`/ai/conversations/${convId}/messages`, { noCache: true });
+      if (userScopeKeyRef.current !== reqScope) return;
       const list = Array.isArray(data) ? data : data.data || [];
       const unpacked = list.map((m) => {
         let meta = m.metadata;
@@ -644,14 +694,19 @@ export default function Agent() {
       }
     } catch (err) {
       console.error("Failed to load messages:", err);
-      // Only clear if conversation was permanently not found (404)
-      if (err.status === 404 || err.response?.status === 404) {
+      // If conversation belongs to someone else or was deleted (403/404), clear immediately
+      if (
+        err.status === 404 ||
+        err.status === 403 ||
+        err.response?.status === 404 ||
+        err.response?.status === 403
+      ) {
         currentConvIdRef.current = null;
-    setCurrentConvId(null);
+        setCurrentConvId(null);
         setMessages([]);
         try {
-          localStorage.removeItem(msgStorageKey);
-          localStorage.removeItem(convStorageKey);
+          if (msgStorageKey) localStorage.removeItem(msgStorageKey);
+          if (convStorageKey) localStorage.removeItem(convStorageKey);
         } catch {}
         if (searchParams.get("conversationId")) {
           setSearchParams({}, { replace: true });
@@ -688,8 +743,8 @@ export default function Agent() {
     setLoadingStartedAt(newChatRun?.status === "pending" ? newChatRun.startedAt : null);
     setIsDropdownOpen(false);
     try {
-      localStorage.removeItem(msgStorageKey);
-      localStorage.removeItem(convStorageKey);
+      if (msgStorageKey) localStorage.removeItem(msgStorageKey);
+      if (convStorageKey) localStorage.removeItem(convStorageKey);
     } catch {}
     setSearchParams({}, { replace: true });
   };
@@ -710,7 +765,8 @@ export default function Agent() {
     try {
       await api.delete(`/ai/conversations/${convId}`);
       try {
-        localStorage.removeItem(getDraftKey(convId, userScopeKey));
+        const dk = getDraftKey(convId, userScopeKey);
+        if (dk) localStorage.removeItem(dk);
       } catch {}
       setConversations((prev) => prev.filter((c) => String(c.id) !== String(convId)));
       window.dispatchEvent(new CustomEvent("kriri-agent-conversations-changed"));
@@ -748,7 +804,8 @@ export default function Agent() {
     const userMsg = { id: `user-${Date.now()}`, role: "user", content: rawMessage };
     setMessages((prev) => [...prev, userMsg]);
     try {
-      localStorage.removeItem(getDraftKey(currentConvId, userScopeKey));
+      const dk = getDraftKey(currentConvId, userScopeKey);
+      if (dk) localStorage.removeItem(dk);
     } catch {}
     setInput("");
 

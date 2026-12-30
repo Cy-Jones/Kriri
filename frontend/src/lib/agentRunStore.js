@@ -159,3 +159,9 @@ export function clearAgentRun(scopeKey, convId = null, runId = null) {
   activeRuns.delete(runKey);
   notify();
 }
+
+export function clearAllAgentRuns() {
+  if (activeRuns.size === 0) return;
+  activeRuns.clear();
+  notify();
+}

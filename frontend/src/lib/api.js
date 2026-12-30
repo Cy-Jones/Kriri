@@ -1,3 +1,5 @@
+import { clearAllAgentRuns } from "./agentRunStore.js";
+
 let cachedToken = null;
 let tokenExpiry = 0;
 let clerkTokenGetter = null;
@@ -10,6 +12,7 @@ export const clearUserSessionData = () => {
   activeAuthScope = "";
   currentActiveWorkspaceId = null;
   clearApiCache();
+  clearAllAgentRuns();
 
   if (typeof window !== "undefined") {
     delete window.__KRIRI_ACTIVE_WORKSPACE_ID__;
@@ -21,6 +24,10 @@ export const clearUserSessionData = () => {
       if (
         k.startsWith("kriri:cache:") ||
         k.startsWith("kriri-user-") ||
+        k.startsWith("kriri-agent-") ||
+        k.startsWith("kriri_agent_") ||
+        k.startsWith("kriri_pinned_chats") ||
+        k.startsWith("kriri_ai_") ||
         k.startsWith("kriri_onboarded_") ||
         k === "kriri:active_workspace_id" ||
         k === "kriri_has_onboarded" ||
@@ -35,6 +42,10 @@ export const clearUserSessionData = () => {
       }
     }
     toRemove.forEach((k) => localStorage.removeItem(k));
+    try {
+      sessionStorage.removeItem("kriri-last-workspace-path");
+      sessionStorage.removeItem("kriri-session-active");
+    } catch {}
   }
 };
 
@@ -283,14 +294,12 @@ const invalidateMutationCache = (endpoint) => {
 export const api = {
   download: downloadFile,
   getCached: (endpoint) => {
+    if (activeAuthScope.startsWith("anon:") && endpoint.startsWith("/ai/")) {
+      return null;
+    }
     const cacheKey = `${activeAuthScope}:${endpoint}`;
     const cached = apiCache.get(cacheKey);
     if (cached) return cached.data;
-    for (const [key, value] of apiCache.entries()) {
-      if (key.endsWith(`:${endpoint}`)) {
-        return value.data;
-      }
-    }
     if (typeof window !== "undefined") {
       try {
         const stored = localStorage.getItem(`kriri:cache:${cacheKey}`);
@@ -304,6 +313,9 @@ export const api = {
     return null;
   },
   setCached: (endpoint, data) => {
+    if (activeAuthScope.startsWith("anon:") && endpoint.startsWith("/ai/")) {
+      return;
+    }
     const now = Date.now();
     const cacheKey = `${activeAuthScope}:${endpoint}`;
     apiCache.set(cacheKey, { timestamp: now, data });
@@ -311,11 +323,6 @@ export const api = {
       try {
         localStorage.setItem(`kriri:cache:${cacheKey}`, JSON.stringify(data));
       } catch {}
-    }
-    for (const key of apiCache.keys()) {
-      if (key.endsWith(`:${endpoint}`)) {
-        apiCache.set(key, { timestamp: now, data });
-      }
     }
   },
   get: async (endpoint, options = {}) => {

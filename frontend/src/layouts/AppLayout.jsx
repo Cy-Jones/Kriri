@@ -308,14 +308,8 @@ export default function AppLayout() {
   const [selectedRelease, setSelectedRelease] = useState(null);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [agentConversations, setAgentConversations] = useState([]);
-  const [pinnedChatIds, setPinnedChatIds] = useState(() => {
-    try {
-      const saved = localStorage.getItem("kriri_pinned_chats");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [pinnedChatIds, setPinnedChatIds] = useState([]);
+  const agentScopeRef = useRef(null);
   const currentOrgRef = useRef(null);
 
   // Auto-collapse sidebar on tablet viewports (768px <= width < 1024px)
@@ -410,21 +404,44 @@ export default function AppLayout() {
     lastFetchedScopeRef.current = dataScopeKey;
   }, [dataScopeKey, fetchProjects, fetchTasks, projectsLoaded, tasksLoaded]);
 
-  const refreshAgentConversations = useCallback(async () => {
-    if (!canUseAIReadOnly || !user?.id) {
+  const agentScopeKey = user?.id ? `${organization?.id || "personal"}_${user.id}` : null;
+
+  useEffect(() => {
+    if (agentScopeRef.current !== agentScopeKey) {
+      agentScopeRef.current = agentScopeKey;
       setAgentConversations([]);
+      if (agentScopeKey) {
+        try {
+          const saved = localStorage.getItem(`kriri_pinned_chats_${agentScopeKey}`);
+          setPinnedChatIds(saved ? JSON.parse(saved) : []);
+        } catch {
+          setPinnedChatIds([]);
+        }
+      } else {
+        setPinnedChatIds([]);
+      }
+    }
+  }, [agentScopeKey]);
+
+  const refreshAgentConversations = useCallback(async () => {
+    if (!canUseAIReadOnly || !user?.id || !agentScopeKey) {
+      setAgentConversations([]);
+      setPinnedChatIds([]);
       return;
     }
+    const reqScope = agentScopeKey;
     try {
-      const data = await api.get("/ai/conversations");
+      const data = await api.get("/ai/conversations", { noCache: true });
+      if (agentScopeRef.current !== reqScope) return;
       const list = Array.isArray(data) ? data : data?.data || [];
       setAgentConversations(list);
-      const saved = localStorage.getItem("kriri_pinned_chats");
-      if (saved) setPinnedChatIds(JSON.parse(saved));
+      const saved = localStorage.getItem(`kriri_pinned_chats_${reqScope}`);
+      setPinnedChatIds(saved ? JSON.parse(saved) : []);
     } catch {
-      // Keep previous sidebar thread list on transient network errors
+      if (agentScopeRef.current !== reqScope) return;
+      setAgentConversations([]);
     }
-  }, [canUseAIReadOnly, user?.id]);
+  }, [canUseAIReadOnly, user?.id, agentScopeKey]);
 
   useEffect(() => {
     refreshAgentConversations();
