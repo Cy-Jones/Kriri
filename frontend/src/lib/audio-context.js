@@ -4,10 +4,44 @@
 // audio playback uniformly without extra network assets.
 
 const SOUND_STORAGE_KEY = "kriri-sound-effects";
+const SOUND_VOLUME_KEY = "kriri-sound-volume";
 
 let context = null;
 let master = null;
 let users = 0;
+
+/** Read persisted KRIRI sound volume (0–1) safely outside React. */
+export function readStoredSoundVolume() {
+  if (typeof window === "undefined") return 1;
+  try {
+    const raw = window.localStorage.getItem(SOUND_VOLUME_KEY);
+    if (raw === null) return 1;
+    const num = Number(raw);
+    if (!Number.isFinite(num)) return 1;
+    return Math.min(1, Math.max(0, num));
+  } catch {
+    return 1;
+  }
+}
+
+/** Persist and immediately apply UI sound volume (0–1). */
+export function persistSoundVolume(nextVolume) {
+  const clamped = Math.min(1, Math.max(0, Number(nextVolume) || 0));
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(SOUND_VOLUME_KEY, String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(
+      new CustomEvent("kriri-sound-settings-changed", {
+        detail: { volume: clamped },
+      }),
+    );
+  }
+  volume = clamped;
+  if (master) master.gain.value = allowed ? volume : 0;
+}
 
 /** Read persisted KRIRI sound effects preference safely outside React. */
 export function readStoredSoundEnabled() {
@@ -41,7 +75,7 @@ export function persistSoundEnabled(enabled) {
 
 const providers = new Set();
 let allowed = readStoredSoundEnabled();
-let volume = 1;
+let volume = readStoredSoundVolume();
 
 function applySettings() {
   let chosen;
@@ -49,7 +83,10 @@ function applySettings() {
     if (!chosen || entry.depth >= chosen.depth) chosen = entry;
   }
   allowed = chosen ? chosen.enabled : readStoredSoundEnabled();
-  volume = Math.min(1, Math.max(0, chosen?.volume ?? 1));
+  const storedVol = readStoredSoundVolume();
+  volume = chosen && typeof chosen.volume === "number" && chosen.volume !== 1
+    ? Math.min(1, Math.max(0, chosen.volume))
+    : storedVol;
   if (master) master.gain.value = allowed ? volume : 0;
 }
 

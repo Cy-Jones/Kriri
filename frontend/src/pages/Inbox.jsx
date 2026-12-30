@@ -2904,19 +2904,32 @@ export default function Inbox() {
             <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-[#6f7480]">
               Snooze until
             </div>
-            {SNOOZE_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => applySnooze(snoozePicker.notif.id, preset.id)}
-                className="w-full px-2.5 py-1.5 rounded-lg text-left text-zinc-700 dark:text-[#e2e4e9] hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center justify-between transition-colors cursor-pointer"
-              >
-                <span>{preset.label}</span>
-                <span className="text-[11px] text-zinc-400 dark:text-[#6f7480]">
-                  {preset.hint}
-                </span>
-              </button>
-            ))}
+            {SNOOZE_PRESETS.map((preset) => {
+              const isDefaultSnooze =
+                (typeof window !== "undefined"
+                  ? localStorage.getItem("kriri-default-snooze") || "later_today"
+                  : "later_today") === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applySnooze(snoozePicker.notif.id, preset.id)}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-zinc-700 dark:text-[#e2e4e9] hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center justify-between transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span>{preset.label}</span>
+                    {isDefaultSnooze && (
+                      <span className="text-[10px] font-medium text-accent-600 dark:text-accent-400">
+                        Default
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-[11px] text-zinc-400 dark:text-[#6f7480]">
+                    {preset.hint}
+                  </span>
+                </button>
+              );
+            })}
             {isNotificationSnoozed(snoozePicker.notif) && (
               <>
                 <div className="h-px bg-black/[0.06] dark:bg-white/[0.08] my-1" />

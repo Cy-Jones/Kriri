@@ -11,12 +11,40 @@ export function normalizeAIContent(text) {
   // 1. Convert standalone "Project: XYZ" or "Task: XYZ" into a clear markdown heading
   let processed = text.replace(/^(?:Project|Task|Issue):\s*([^\n]+)$/gm, "### $1");
 
-  // 2. Expand single-line double-pipe table chains: e.g. || Field | Details || ... ||
+  // 2. Repair corrupted bullet-wrapped headings, stray bold colons, and squished "**- **" chains
+  processed = processed
+    .replace(/(?:^|\n)\s*-\s+\*\*\s*(#{1,4}\s+)/g, "\n\n$1")
+    .replace(/\*\*\s*-\s+\*\*/g, "\n- **")
+    .replace(/-\s+\*\*\s*-\s+\*\*/g, "\n- **")
+    .replace(/(\*\*[^*\n]+:\*\*\s*[^\s*|]+):\*\*\s+/g, "$1\n")
+    .replace(/\*\*\*([A-Z])/g, "**$1");
+
+  // 3. Re-insert newlines around squished inline markdown headings and inline heading+list/table transitions
+  processed = processed
+    .replace(/([^\n#])\s+(#{1,4}\s+(?!#))/g, "$1\n\n$2")
+    .replace(/(^|\n)(#{1,4}\s+[^\n]+?)\s+(\*\*(?:Current Date|Total|At Risk|Off Track))/g, "$1$2\n\n$3")
+    .replace(/(^|\n)(#{1,4}\s+[^\n]+?)\s+(-\s+\*\*)/g, "$1$2\n\n$3")
+    .replace(/(^|\n)(#{1,4}\s+[^\n]+?)\s+(\|\s*(?:ID|#|Title|Project|Task|Issue|Field)\s*\|)/gi, "$1$2\n\n$3")
+    .replace(/\s+\|\s*(?=\*\*(?:Total|Current Date|At Risk|Off Track))/g, "\n")
+    .replace(/\s+-\s*$/gm, "");
+
+  // 4. Expand squished pipe-table row boundaries ("||" or "| | **#123** |" or "| |---|")
   if (processed.includes("||")) {
     processed = processed.replace(/\|\|\s*/g, "\n");
   }
+  if (processed.includes("|")) {
+    processed = processed
+      .replace(/\|\s+\|\s*(?=[-:#*\w])/g, "|\n| ")
+      .replace(/\|\s*(?=\|?-{3,})/g, "|\n")
+      .replace(/(-{3,}\|)\s*(?=\|?\s*(?:\*\*|#?\d))/g, "$1\n");
+  }
 
-  // 3. Clean up unorganized inline pipe lists:
+  // 5. Split squished inline bullet lists (e.g. "...completed - **Health:** At Risk - **Priority:** High")
+  processed = processed
+    .replace(/([^\n])\s+(-\s+\*\*[^*\n]{1,40}:\*\*)/g, "$1\n$2")
+    .replace(/(\*\*[^*\n]+:\*\*\s+[^*\n#]+?)\s+(\*\*(?:Current Date|Total Projects|Total Overdue(?: Tasks)?|At Risk|Off Track|Status|Health|Priority|Lead|Tasks|Scope):\*\*)/g, "$1\n$2");
+
+  // 6. Clean up unorganized inline pipe lists:
   // e.g. "4. Project Name - ID: #83 | Identifier: KRI-CJ-13 | Status: In Progress | Priority: High | Lead: Cyrus Jones"
   processed = processed.replace(
     /^\s*(\d+\.)\s+([^\n-]+?)\s+-\s+ID:\s*#?(\d+)\s*\|\s*Identifier:\s*([^\s|]+)\s*\|\s*Status:\s*([^|\n]+)\s*\|\s*Priority:\s*([^|\n]+)\s*\|\s*Lead:\s*([^\n]+)$/gm,
@@ -29,19 +57,21 @@ export function normalizeAIContent(text) {
     }
   );
 
-  // 4. Process pipe tables if any exist
+  // 7. Process pipe tables (2, 3, and 4+ columns) cleanly into readable bullet items
   if (processed.includes("|")) {
     const rawLines = processed.split("\n");
     const newLines = [];
 
-    const isHeaderOrSeparator = (line, nextLine) => {
+    const isSeparatorLine = (line) => {
       const trimmed = line.trim();
-      // Separator rows: |---|---| or --------|---------
-      if (/^\|?[-:\s|]+\|?$/.test(trimmed) && trimmed.includes("-")) return true;
-      // Preceding header row before a separator
-      if (nextLine && /^\|?[-:\s|]+\|?$/.test(nextLine.trim()) && nextLine.includes("-")) return true;
-      // Generic table headers
-      if (/^\|?\s*(field|property|attribute|item|key|#|id|no\.?|task|project|issue)\s*\|\s*(details|value|description|info|name|title|assignee|status|priority)\s*(\|[^\n|]+)?\|?$/i.test(trimmed)) {
+      return /^\|?[-:\s|]+\|?$/.test(trimmed) && trimmed.includes("-");
+    };
+
+    const isHeaderRow = (line, nextLine) => {
+      const trimmed = line.trim();
+      if (isSeparatorLine(trimmed)) return true;
+      if (nextLine && isSeparatorLine(nextLine)) return true;
+      if (/^\|?\s*(field|property|attribute|item|key|#|id|no\.?|task|project|issue)\s*\|\s*(details|value|description|info|name|title|assignee|status|priority)\s*(\|[^\n]+)?$/i.test(trimmed)) {
         return true;
       }
       return false;
@@ -52,34 +82,54 @@ export function normalizeAIContent(text) {
       const nextLine = rawLines[i + 1];
       const trimmed = line.trim();
 
-      if (isHeaderOrSeparator(line, nextLine)) {
+      if (isHeaderRow(line, nextLine)) {
         continue;
       }
 
-      // Check for row with 2 columns: | Key | Value |
-      const row2Match = trimmed.match(/^\|?\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|?$/);
-      if (row2Match) {
-        const key = row2Match[1].trim().replace(/^\*\*|\*\*$/g, "");
-        let val = row2Match[2].trim().replace(/^\||\|$/g, "");
-        if (key && val) {
-          // Wrap identifiers like KRI-CJ-6 in inline code badge
-          if (/^[A-Z]{2,}-[A-Z0-9-]+$/.test(val)) {
-            val = `\`${val}\``;
-          }
-          newLines.push(`- **${key}:** ${val}`);
-          continue;
-        }
-      }
+      if (trimmed.includes("|") && !trimmed.includes("##")) {
+        const rawCells = trimmed
+          .split("|")
+          .map((c) => c.trim())
+          .filter(Boolean);
 
-      // Check for row with 3 columns: | Col1 | Col2 | Col3 |
-      const row3Match = trimmed.match(/^\|?\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|?$/);
-      if (row3Match) {
-        const c1 = row3Match[1].trim().replace(/^\*\*|\*\*$/g, "");
-        const c2 = row3Match[2].trim();
-        const c3 = row3Match[3].trim();
-        if (c1 && c2 && c3) {
-          newLines.push(`- **${c1}:** ${c2} — *${c3}*`);
-          continue;
+        // 4+ column markdown table row -> crisp executive bullet item
+        if (rawCells.length >= 4 && (trimmed.startsWith("|") || trimmed.endsWith("|"))) {
+          const clean = rawCells.map((c) => c.replace(/^\*\*|\*\*$/g, "").trim()).filter(Boolean);
+          if (clean.length >= 2) {
+            const head = clean.length >= 2 && /^#?\d+$/.test(clean[0])
+              ? `**${clean[0]} — ${clean[1]}**`
+              : `**${clean[0]}**`;
+            const restStart = clean.length >= 2 && /^#?\d+$/.test(clean[0]) ? 2 : 1;
+            const rest = clean.slice(restStart).join(" · ");
+            newLines.push(rest ? `- ${head} — ${rest}` : `- ${head}`);
+            continue;
+          }
+        }
+
+        // 2-column row: | Key | Value | (guard against wrapping paragraphs/headings)
+        const row2Match = trimmed.match(/^\|?\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|?$/);
+        if (row2Match) {
+          const key = row2Match[1].trim().replace(/^\*\*|\*\*$/g, "");
+          let val = row2Match[2].trim().replace(/^\||\|$/g, "");
+          if (key && val && key.length <= 60 && !key.includes("**") && !key.includes("#")) {
+            if (/^[A-Z]{2,}-[A-Z0-9-]+$/.test(val)) {
+              val = `\`${val}\``;
+            }
+            newLines.push(`- **${key}:** ${val}`);
+            continue;
+          }
+        }
+
+        // 3-column row: | Col1 | Col2 | Col3 |
+        const row3Match = trimmed.match(/^\|?\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|?$/);
+        if (row3Match) {
+          const c1 = row3Match[1].trim().replace(/^\*\*|\*\*$/g, "");
+          const c2 = row3Match[2].trim();
+          const c3 = row3Match[3].trim();
+          if (c1 && c2 && c3 && c1.length <= 60 && !c1.includes("**") && !c1.includes("#")) {
+            newLines.push(`- **${c1}:** ${c2} — *${c3}*`);
+            continue;
+          }
         }
       }
 
@@ -88,7 +138,10 @@ export function normalizeAIContent(text) {
     processed = newLines.join("\n").replace(/\n{3,}/g, "\n\n");
   }
 
-  return processed;
+  // 8. Final safety: strip trailing stray bold delimiter before heading if model emitted unbalanced "**"
+  processed = processed.replace(/^(- \*\*.+?):\*\*\s*\*\*/gm, "$1:** ");
+
+  return processed.replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export default function FormattedAIMessage({ content = "", className = "" }) {

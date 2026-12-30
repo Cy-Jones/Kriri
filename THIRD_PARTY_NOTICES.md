@@ -31,3 +31,18 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## TinyASR (WebAssembly Runtime & Models)
+
+- Source: https://github.com/dkaraush/tinyasr
+- Pinned commit: `c2e03f26442ab2e4b9e14c3919a85eede2f86d84` (`2026-12-29`)
+- Model hub: https://huggingface.co/TelegramMessenger/TinyASR
+- Pinned model commit: `0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239` (`2026-12-29`)
+- License: Apache License, Version 2.0 (full license text included at [frontend/public/tinyasr/LICENSE](frontend/public/tinyasr/LICENSE))
+- Scope: Single-threaded WebAssembly binaries (`tinyasr-relaxed.wasm`, `tinyasr.wasm`) and on-demand INT4 model packs (`*.tzf.gz`, `silero_vad.onnx.gz`, `tinypar.tpar.gz`, `tinylid.bin.gz`) for optional local on-device speech transcription.
+
+### TinyASR Upstream Component & Dataset Attributions
+
+- **YODAS v3 (ESPnet):** Models were trained primarily on YODAS v3 (https://huggingface.co/datasets/espnet/yodas3), licensed under **CC BY 3.0** (https://creativecommons.org/licenses/by/3.0/). See the dataset card for per-source attribution.
+- **Silero VAD:** Voice activity detection uses Silero VAD (https://github.com/snakers4/silero-vad), licensed under the **MIT License**.
+- **kotib.ai:** The Uzbek model (`uz.tzf.gz`) was trained in collaboration with [kotib.ai](https://kotib.ai/), which contributed to dataset collection and benchmarking.

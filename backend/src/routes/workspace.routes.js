@@ -79,6 +79,21 @@ router.delete(
   requireMinimumRole("Admin"),
   workspaceController.removeWorkspaceLogo,
 );
+router.get(
+  "/current/storage",
+  requireMinimumRole("Member"),
+  workspaceController.getWorkspaceStorage,
+);
+router.delete(
+  "/current/storage/:projectId/:resourceId",
+  requireMinimumRole("Member"),
+  workspaceController.deleteWorkspaceStorageResource,
+);
+router.get(
+  "/current/export",
+  requireMinimumRole("Admin"),
+  workspaceController.exportWorkspaceData,
+);
 router.post(
   "/current/transfer-ownership",
   requireMinimumRole("Admin"),

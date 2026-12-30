@@ -80,9 +80,11 @@ app.use("/api/ai", aiRoutes);
 app.use("/api/contact", contactRoutes);
 
 const PORT = process.env.PORT || 5000;
+const { ensureSettingsSchema } = require("./config/ensureSettingsSchema");
 
 const server = app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+  ensureSettingsSchema().catch(() => undefined);
 });
 
 const io = require("./socket").init(server, corsOriginHandler);

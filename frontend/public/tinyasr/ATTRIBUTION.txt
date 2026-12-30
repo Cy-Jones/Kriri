@@ -1,0 +1,25 @@
+TinyASR WebAssembly Runtime & Model Attribution
+=================================================
+
+- Runtime source: https://github.com/dkaraush/tinyasr
+- Pinned GitHub commit: c2e03f26442ab2e4b9e14c3919a85eede2f86d84 (2026-12-29)
+- License: Apache License, Version 2.0 (see ./LICENSE)
+
+Bundled single-threaded WebAssembly binaries (loaded lazily on demand):
+- tinyasr-relaxed.wasm  (881,201 bytes)
+  SHA-256: 02f5b68c069a71596817992adfdfeb1657e979b39fdb9463c48ecbef7acf1e1d
+- tinyasr.wasm          (885,977 bytes)
+  SHA-256: feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7
+
+On-demand model files (fetched from Hugging Face, not bundled in dist/):
+- Hub: https://huggingface.co/TelegramMessenger/TinyASR
+- Pinned Hugging Face commit: 0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239 (2026-12-29)
+- License: Apache License, Version 2.0
+
+Upstream dataset & component attributions:
+- Models were trained primarily on YODAS v3 (ESPnet, CC BY 3.0):
+  https://huggingface.co/datasets/espnet/yodas3
+- Voice activity detection uses Silero VAD (MIT License):
+  https://github.com/snakers4/silero-vad
+- The Uzbek model (uz.tzf.gz) was trained in collaboration with kotib.ai:
+  https://kotib.ai/

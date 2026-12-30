@@ -43,6 +43,7 @@ const Contact = lazy(() => import("./pages/Contact"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const NotFound = lazy(() => import("./pages/NotFound"));
+const VoiceSample = import.meta.env.DEV ? lazy(() => import("./pages/VoiceSample")) : null;
 
 import Dashboard from "./pages/Dashboard";
 import Tasks from "./pages/Tasks";
@@ -312,6 +313,11 @@ function App() {
         {/* Legal Pages */}
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
+
+        {/* Dev-only standalone TinyASR voice sample & benchmark */}
+        {import.meta.env.DEV && VoiceSample && (
+          <Route path="/dev/voice-sample" element={<VoiceSample />} />
+        )}
 
         {/* Product & Company Pages */}
         <Route element={<MarketingLayout />}>

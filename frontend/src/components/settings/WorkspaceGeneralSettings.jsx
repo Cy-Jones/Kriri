@@ -1,20 +1,33 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
-  Upload,
-  Trash2,
-  Check,
-  Copy,
-  AlertTriangle,
-  Info,
-  RotateCcw,
-  ChevronDown,
-} from "lucide-react";
+  RiCheckLine,
+  RiDeleteBinLine,
+  RiFileCopyLine,
+  RiInformationLine,
+  RiRestartLine,
+  RiUpload2Line,
+} from "@remixicon/react";
 import { api } from "@/lib/api";
 import { sileo } from "sileo";
 import { playUiSound } from "@/lib/sound";
 import { formatKririDate } from "@/lib/userPreferences";
-import { ClerkSelect } from "./ClerkFormControls";
+import { ROLE_DEFINITIONS, WORKSPACE_ROLE_ORDER } from "@/lib/workspacePermissions";
 import { Button } from "@/components/base/buttons/button";
+import { Chip } from "@/components/base/badges/chip";
+import { InputBase, TextField } from "@/components/base/input/input";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@/components/base/segmented-control/segmented-control";
+import { Select, SelectItem } from "@/components/base/select/select";
+import { Switch } from "@/components/base/switch/switch";
+import { TextareaBase } from "@/components/base/textarea/textarea";
+import {
+  SettingsCard,
+  SettingsRow,
+  SettingsSectionLabel,
+  SettingsValueField,
+} from "@/components/application/settings/settings-rows";
 
 const TIMEZONES = [
   "UTC",
@@ -47,28 +60,6 @@ function formatTimezoneOffset(tz) {
   }
 }
 
-function getDatePreview(fmt) {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  if (fmt === "DD/MM/YYYY") return `${day}/${month}/${year}`;
-  if (fmt === "MM/DD/YYYY") return `${month}/${day}/${year}`;
-  return `${year}-${month}-${day}`;
-}
-
-function getTimePreview(fmt) {
-  const d = new Date();
-  const hours24 = d.getHours();
-  const mins = String(d.getMinutes()).padStart(2, "0");
-  if (fmt === "12h") {
-    const period = hours24 >= 12 ? "PM" : "AM";
-    const hours12 = String(hours24 % 12 || 12).padStart(2, "0");
-    return `${hours12}:${mins} ${period}`;
-  }
-  return `${String(hours24).padStart(2, "0")}:${mins}`;
-}
-
 export default function WorkspaceGeneralSettings({
   currentWorkspace,
   onWorkspaceUpdated,
@@ -77,7 +68,6 @@ export default function WorkspaceGeneralSettings({
 }) {
   const fileInputRef = useRef(null);
 
-  // Form State
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [slug, setSlug] = useState("");
@@ -85,7 +75,6 @@ export default function WorkspaceGeneralSettings({
   const [logoPreview, setLogoPreview] = useState(null);
   const [isLogoRemoved, setIsLogoRemoved] = useState(false);
 
-  // Preferences State
   const [defaultProjectView, setDefaultProjectView] = useState("board");
   const [defaultTaskView, setDefaultTaskView] = useState("board");
   const [defaultTaskPriority, setDefaultTaskPriority] = useState("Medium");
@@ -93,60 +82,65 @@ export default function WorkspaceGeneralSettings({
   const [defaultMemberRole, setDefaultMemberRole] = useState("Member");
   const [notifyNewMembers, setNotifyNewMembers] = useState(true);
   const [notifyWorkspaceActivity, setNotifyWorkspaceActivity] = useState(true);
+  const [defaultTaskStatus, setDefaultTaskStatus] = useState("Todo");
+  const [issueKeyPrefix, setIssueKeyPrefix] = useState("");
+  const [autoArchiveDays, setAutoArchiveDays] = useState("never");
+  const [requireAssignee, setRequireAssignee] = useState(false);
+  const [requireDueDate, setRequireDueDate] = useState(false);
+  const [aiDefaultAccessMode, setAiDefaultAccessMode] = useState("read_write");
 
-  // Regional Settings State
   const [defaultLanguage, setDefaultLanguage] = useState("en");
   const [defaultTimezone, setDefaultTimezone] = useState("UTC");
-  const [dateFormat, setDateFormat] = useState("YYYY-MM-DD");
-  const [timeFormat, setTimeFormat] = useState("24h");
-  const [firstDayOfWeek, setFirstDayOfWeek] = useState("monday");
 
-  // UI / Validation State
   const [isSaving, setIsSaving] = useState(false);
-  const [slugStatus, setSlugStatus] = useState({ checking: false, available: true, message: "" });
-  const [hasManuallyEditedSlug, setHasManuallyEditedSlug] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [copiedId, setCopiedId] = useState(false);
   const [copiedSlug, setCopiedSlug] = useState(false);
 
-  // Populate from currentWorkspace
-  const initializeFromWorkspace = useCallback((ws) => {
-    if (!ws) return;
-    setName(ws.name || "");
-    setDescription(ws.description || "");
-    setSlug(ws.slug || "");
-    setLogoUrl(ws.logo_url || organization?.imageUrl || null);
-    setLogoPreview(null);
-    setIsLogoRemoved(false);
+  const initializeFromWorkspace = useCallback(
+    (ws) => {
+      if (!ws) return;
+      setName(ws.name || "");
+      setDescription(ws.description || "");
+      setSlug(ws.slug || "");
+      setLogoUrl(ws.logo_url || organization?.imageUrl || null);
+      setLogoPreview(null);
+      setIsLogoRemoved(false);
 
-    setDefaultProjectView(ws.default_project_view || "board");
-    setDefaultTaskView(ws.default_task_view || "board");
-    const rawWsPriority = String(ws.default_task_priority || "Medium").trim().toLowerCase();
-    const priorityDisplayMap = {
-      "no priority": "No priority",
-      "no_priority": "No priority",
-      "no-priority": "No priority",
-      "none": "No priority",
-      "low": "Low",
-      "medium": "Medium",
-      "high": "High",
-      "urgent": "Urgent",
-    };
-    setDefaultTaskPriority(priorityDisplayMap[rawWsPriority] || "Medium");
-    setDefaultProjectVisibility(ws.default_project_visibility || "private");
-    setDefaultMemberRole(ws.default_member_role || "Member");
-    setNotifyNewMembers(ws.notify_new_members !== false);
-    setNotifyWorkspaceActivity(ws.notify_workspace_activity !== false);
+      setDefaultProjectView(ws.default_project_view || "board");
+      setDefaultTaskView(ws.default_task_view || "board");
+      const rawWsPriority = String(ws.default_task_priority || "Medium").trim().toLowerCase();
+      const priorityDisplayMap = {
+        "no priority": "No priority",
+        no_priority: "No priority",
+        "no-priority": "No priority",
+        none: "No priority",
+        low: "Low",
+        medium: "Medium",
+        high: "High",
+        urgent: "Urgent",
+      };
+      setDefaultTaskPriority(priorityDisplayMap[rawWsPriority] || "Medium");
+      setDefaultProjectVisibility(ws.default_project_visibility || "private");
+      setDefaultMemberRole(ws.default_member_role || "Member");
+      setNotifyNewMembers(ws.notify_new_members !== false);
+      setNotifyWorkspaceActivity(ws.notify_workspace_activity !== false);
+      setDefaultTaskStatus(ws.default_task_status || "Todo");
+      setIssueKeyPrefix(ws.issue_key_prefix || "");
+      setAutoArchiveDays(ws.auto_archive_days ? String(ws.auto_archive_days) : "never");
+      setRequireAssignee(Boolean(ws.require_assignee));
+      setRequireDueDate(Boolean(ws.require_due_date));
+      setAiDefaultAccessMode(
+        ws.ai_default_access_mode === "read_only" ? "read_only" : "read_write",
+      );
 
-    setDefaultLanguage(ws.default_language || "en");
-    setDefaultTimezone(ws.default_timezone || "UTC");
-    setDateFormat(ws.date_format || "YYYY-MM-DD");
-    setTimeFormat(ws.time_format || "24h");
-    setFirstDayOfWeek(ws.first_day_of_week ? ws.first_day_of_week.toLowerCase() : "monday");
+      setDefaultLanguage(ws.default_language || "en");
+      setDefaultTimezone(ws.default_timezone || "UTC");
 
-    setFieldErrors({});
-    setHasManuallyEditedSlug(false);
-  }, [organization?.imageUrl]);
+      setFieldErrors({});
+    },
+    [organization?.imageUrl],
+  );
 
   useEffect(() => {
     if (currentWorkspace) {
@@ -154,7 +148,6 @@ export default function WorkspaceGeneralSettings({
     }
   }, [currentWorkspace, initializeFromWorkspace]);
 
-  // Compute dirty state
   const isDirty = useMemo(() => {
     if (!currentWorkspace) return false;
     const baseLogo = currentWorkspace.logo_url || organization?.imageUrl || null;
@@ -163,13 +156,13 @@ export default function WorkspaceGeneralSettings({
     const rawWsPriority = String(currentWorkspace.default_task_priority || "Medium").trim().toLowerCase();
     const priorityDisplayMap = {
       "no priority": "No priority",
-      "no_priority": "No priority",
+      no_priority: "No priority",
       "no-priority": "No priority",
-      "none": "No priority",
-      "low": "Low",
-      "medium": "Medium",
-      "high": "High",
-      "urgent": "Urgent",
+      none: "No priority",
+      low: "Low",
+      medium: "Medium",
+      high: "High",
+      urgent: "Urgent",
     };
     const normalizedWsPriority = priorityDisplayMap[rawWsPriority] || "Medium";
 
@@ -177,7 +170,6 @@ export default function WorkspaceGeneralSettings({
       (!organization && name.trim() !== (currentWorkspace.name || "").trim()) ||
       (!organization && logoChanged) ||
       description.trim() !== (currentWorkspace.description || "").trim() ||
-      slug.trim().toLowerCase() !== (currentWorkspace.slug || "").trim().toLowerCase() ||
       defaultProjectView !== (currentWorkspace.default_project_view || "board") ||
       defaultTaskView !== (currentWorkspace.default_task_view || "board") ||
       defaultTaskPriority !== normalizedWsPriority ||
@@ -185,11 +177,14 @@ export default function WorkspaceGeneralSettings({
       defaultMemberRole !== (currentWorkspace.default_member_role || "Member") ||
       notifyNewMembers !== (currentWorkspace.notify_new_members !== false) ||
       notifyWorkspaceActivity !== (currentWorkspace.notify_workspace_activity !== false) ||
+      defaultTaskStatus !== (currentWorkspace.default_task_status || "Todo") ||
+      issueKeyPrefix.trim().toUpperCase() !== (currentWorkspace.issue_key_prefix || "").toUpperCase() ||
+      autoArchiveDays !== (currentWorkspace.auto_archive_days ? String(currentWorkspace.auto_archive_days) : "never") ||
+      requireAssignee !== Boolean(currentWorkspace.require_assignee) ||
+      requireDueDate !== Boolean(currentWorkspace.require_due_date) ||
+      aiDefaultAccessMode !== (currentWorkspace.ai_default_access_mode === "read_only" ? "read_only" : "read_write") ||
       defaultLanguage !== (currentWorkspace.default_language || "en") ||
-      defaultTimezone !== (currentWorkspace.default_timezone || "UTC") ||
-      dateFormat !== (currentWorkspace.date_format || "YYYY-MM-DD") ||
-      timeFormat !== (currentWorkspace.time_format || "24h") ||
-      firstDayOfWeek !== (currentWorkspace.first_day_of_week ? currentWorkspace.first_day_of_week.toLowerCase() : "monday")
+      defaultTimezone !== (currentWorkspace.default_timezone || "UTC")
     );
   }, [
     currentWorkspace,
@@ -206,14 +201,16 @@ export default function WorkspaceGeneralSettings({
     defaultMemberRole,
     notifyNewMembers,
     notifyWorkspaceActivity,
+    defaultTaskStatus,
+    issueKeyPrefix,
+    autoArchiveDays,
+    requireAssignee,
+    requireDueDate,
+    aiDefaultAccessMode,
     defaultLanguage,
     defaultTimezone,
-    dateFormat,
-    timeFormat,
-    firstDayOfWeek,
   ]);
 
-  // Warn before unload if dirty
   useEffect(() => {
     const handleBeforeUnload = (e) => {
       if (isDirty) {
@@ -226,70 +223,11 @@ export default function WorkspaceGeneralSettings({
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [isDirty]);
 
-  // Live auto-suggest slug from name when user hasn't explicitly customized slug
-  const handleNameChange = (e) => {
-    const val = e.target.value;
+  const handleNameChange = (val) => {
     setName(val);
     setFieldErrors((prev) => ({ ...prev, name: null }));
-
-    if (!hasManuallyEditedSlug && (!currentWorkspace?.slug || currentWorkspace.slug === slug)) {
-      const suggested = val
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "");
-      if (suggested) {
-        setSlug(`kriri-${suggested}`);
-      }
-    }
   };
 
-  // Validate slug as user edits
-  const handleSlugChange = (e) => {
-    setHasManuallyEditedSlug(true);
-    const rawVal = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "");
-    setSlug(rawVal);
-    setFieldErrors((prev) => ({ ...prev, slug: null }));
-
-    if (rawVal.length < 2) {
-      setSlugStatus({ checking: false, available: false, message: "Minimum 2 characters" });
-      return;
-    }
-
-    if (rawVal === currentWorkspace?.slug) {
-      setSlugStatus({ checking: false, available: true, message: "Current workspace slug" });
-      return;
-    }
-
-    setSlugStatus({ checking: true, available: false, message: "Checking availability..." });
-  };
-
-  // Debounced slug uniqueness check
-  useEffect(() => {
-    if (!slug || slug.length < 2 || slug === currentWorkspace?.slug) {
-      return;
-    }
-
-    const timer = setTimeout(async () => {
-      try {
-        const res = await api.get(`/workspaces/check-slug?slug=${encodeURIComponent(slug)}`);
-        if (res?.available) {
-          setSlugStatus({ checking: false, available: true, message: "Slug is available" });
-        } else {
-          setSlugStatus({
-            checking: false,
-            available: false,
-            message: "Slug is already taken by another workspace",
-          });
-        }
-      } catch (err) {
-        setSlugStatus({ checking: false, available: true, message: "" });
-      }
-    }, 450);
-
-    return () => clearTimeout(timer);
-  }, [slug, currentWorkspace?.slug]);
-
-  // Handle Logo file select
   const handleLogoFileSelect = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -303,8 +241,7 @@ export default function WorkspaceGeneralSettings({
       return;
     }
 
-    const maxSize = 5 * 1024 * 1024;
-    if (file.size > maxSize) {
+    if (file.size > 5 * 1024 * 1024) {
       sileo.error({
         title: "File Too Large",
         description: "Workspace logo cannot exceed 5MB.",
@@ -328,7 +265,6 @@ export default function WorkspaceGeneralSettings({
     playUiSound("delete");
   };
 
-  // Copy helper
   const handleCopy = (text, type) => {
     if (!text) return;
     navigator.clipboard.writeText(text);
@@ -346,7 +282,6 @@ export default function WorkspaceGeneralSettings({
     });
   };
 
-  // Save changes
   const handleSaveChanges = async () => {
     if (!isAdminOrOwner || !isDirty || isSaving) return;
 
@@ -354,14 +289,6 @@ export default function WorkspaceGeneralSettings({
     const trimmedName = name.trim();
     if (!organization && (trimmedName.length < 2 || trimmedName.length > 60)) {
       errors.name = "Workspace name must be between 2 and 60 characters.";
-    }
-
-    const cleanSlug = slug.toLowerCase().trim();
-    const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-    if (!slugRegex.test(cleanSlug) || cleanSlug.length < 2 || cleanSlug.length > 60) {
-      errors.slug = "Slug must be 2-60 characters and contain only lowercase letters, numbers, and hyphens.";
-    } else if (slugStatus.available === false && cleanSlug !== currentWorkspace?.slug) {
-      errors.slug = "This slug is currently unavailable.";
     }
 
     if (Object.keys(errors).length > 0) {
@@ -391,7 +318,6 @@ export default function WorkspaceGeneralSettings({
 
       const payload = {
         description: description.trim(),
-        slug: cleanSlug,
         default_project_view: defaultProjectView,
         default_task_view: defaultTaskView,
         default_task_priority: defaultTaskPriority,
@@ -399,11 +325,14 @@ export default function WorkspaceGeneralSettings({
         default_member_role: defaultMemberRole,
         notify_new_members: notifyNewMembers,
         notify_workspace_activity: notifyWorkspaceActivity,
+        default_task_status: defaultTaskStatus,
+        issue_key_prefix: issueKeyPrefix.trim().toUpperCase() || null,
+        auto_archive_days: autoArchiveDays === "never" ? null : parseInt(autoArchiveDays, 10),
+        require_assignee: requireAssignee,
+        require_due_date: requireDueDate,
+        ai_default_access_mode: aiDefaultAccessMode,
         default_language: defaultLanguage,
         default_timezone: defaultTimezone,
-        date_format: dateFormat,
-        time_format: timeFormat,
-        first_day_of_week: firstDayOfWeek.toLowerCase(),
       };
 
       if (!organization) {
@@ -414,9 +343,6 @@ export default function WorkspaceGeneralSettings({
       const updated = await api.patch("/workspaces/current", payload);
 
       if (typeof window !== "undefined") {
-        if (dateFormat) localStorage.setItem("kriri-calendar-date-order", dateFormat.toLowerCase());
-        if (timeFormat) localStorage.setItem("kriri-time-format", timeFormat);
-        if (firstDayOfWeek) localStorage.setItem("kriri-first-day", firstDayOfWeek.toLowerCase());
         if (defaultTimezone) localStorage.setItem("kriri-timezone", defaultTimezone);
         window.dispatchEvent(new Event("storage"));
       }
@@ -448,48 +374,11 @@ export default function WorkspaceGeneralSettings({
     ? null
     : logoPreview || logoUrl || organization?.imageUrl;
 
-  // Options configuration
   const languageOptions = [{ value: "en", label: "English (US)" }];
-
   const timezoneOptions = useMemo(
     () => TIMEZONES.map((tz) => ({ value: tz, label: formatTimezoneOffset(tz) })),
-    []
+    [],
   );
-
-  const dateFormatOptions = useMemo(
-    () => [
-      { value: "YYYY-MM-DD", label: `YYYY-MM-DD (${getDatePreview("YYYY-MM-DD")})` },
-      { value: "DD/MM/YYYY", label: `DD/MM/YYYY (${getDatePreview("DD/MM/YYYY")})` },
-      { value: "MM/DD/YYYY", label: `MM/DD/YYYY (${getDatePreview("MM/DD/YYYY")})` },
-    ],
-    []
-  );
-
-  const timeFormatOptions = useMemo(
-    () => [
-      { value: "12h", label: `12-hour (${getTimePreview("12h")})` },
-      { value: "24h", label: `24-hour (${getTimePreview("24h")})` },
-    ],
-    []
-  );
-
-  const firstDayOptions = [
-    { value: "sunday", label: "Sunday" },
-    { value: "monday", label: "Monday" },
-    { value: "saturday", label: "Saturday" },
-  ];
-
-  const projectViewOptions = [
-    { value: "board", label: "Board (Kanban)" },
-    { value: "list", label: "List" },
-    { value: "timeline", label: "Timeline" },
-  ];
-
-  const taskViewOptions = [
-    { value: "board", label: "Board" },
-    { value: "list", label: "List" },
-  ];
-
   const taskPriorityOptions = [
     { value: "No priority", label: "No Priority" },
     { value: "Low", label: "Low" },
@@ -497,92 +386,65 @@ export default function WorkspaceGeneralSettings({
     { value: "High", label: "High" },
     { value: "Urgent", label: "Urgent" },
   ];
-
-  const projectVisibilityOptions = [
-    { value: "private", label: "Private (Invite only)" },
-    { value: "workspace", label: "Workspace (All members)" },
-  ];
-
   const memberRoleOptions = [
-    { value: "Member", label: "Member (Create, edit, comment & assign)" },
-    { value: "Viewer", label: "Viewer (Workspace-wide read-only observer)" },
-    { value: "Guest", label: "Guest (Scoped assigned/shared items, read-only)" },
-    { value: "Admin", label: "Admin (Manage members & settings)" },
+    { value: "Member", label: "Member" },
+    { value: "Viewer", label: "Viewer" },
+    { value: "Guest", label: "Guest" },
+    { value: "Admin", label: "Admin" },
   ];
 
   const effectiveRoleLabel = currentWorkspace?.role || "Member";
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200 pb-16">
-      {/* Page Header (No pills here - pill is kept on the main container) */}
-      <div className="pb-4 border-b border-border-subtle">
-        <h3 className="text-[15px] font-semibold text-foreground tracking-tight">
-          Settings
-        </h3>
-        <p className="text-[12px] text-text-muted mt-0.5">
+    <div className="flex w-full flex-col gap-6 pb-12">
+      <div className="flex flex-col gap-0.5">
+        <h3 className="text-title-3-medium text-text-primary">Settings</h3>
+        <p className="text-body-2-regular text-text-secondary">
           Configure workspace identity, regional standards, and default behaviors.
         </p>
       </div>
 
       {!isAdminOrOwner && (
-        <div className="p-3 rounded-xl border border-amber-500/20 bg-amber-500/5 text-amber-600 dark:text-amber-400 text-[12px] flex items-center gap-2.5">
-          <Info size={14} className="shrink-0" />
+        <div className="flex items-start gap-2.5 rounded-2xl bg-status-yellow-background px-3.5 py-2.5 text-body-2-regular text-status-yellow-text">
+          <RiInformationLine className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
             You are viewing this workspace as a{" "}
-            <span className="font-semibold">{effectiveRoleLabel}</span>.{" "}
+            <span className="font-medium">{effectiveRoleLabel}</span>.{" "}
             {effectiveRoleLabel === "Guest"
-              ? "Guest collaborators have scoped read-only access to assigned/shared items and cannot modify workspace settings."
+              ? "Guest collaborators have scoped read-only access and cannot modify workspace settings."
               : effectiveRoleLabel === "Viewer"
-                ? "Viewers have workspace-wide read-only access and cannot modify workspace settings."
-                : "Administrative configuration settings are read-only."}
+              ? "Viewers have workspace-wide read-only access and cannot modify workspace settings."
+              : "Administrative configuration settings are read-only."}
           </span>
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* 1. WORKSPACE IDENTITY                                                     */}
-      {/* ========================================================================= */}
-      <div className="space-y-1">
-        <div className="pt-2 pb-2">
-          <h4 className="text-[13px] font-semibold text-foreground">
-            Workspace Identity
-          </h4>
-          <p className="text-[11.5px] text-text-muted mt-0.5">
-            Public workspace URL slug and canonical address.
-          </p>
-        </div>
-
-        <div className="divide-y divide-border-subtle border-t border-b border-border-subtle">
-          {/* Logo & Name for Personal Workspaces ONLY */}
+      {/* 1. Workspace Identity */}
+      <div className="flex flex-col gap-2">
+        <SettingsSectionLabel>Workspace Identity</SettingsSectionLabel>
+        <SettingsCard>
           {!organization && (
             <>
-              <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-0.5 max-w-sm">
-                  <span className="text-[13px] font-medium text-foreground block">
-                    Workspace Logo
-                  </span>
-                  <span className="text-[11.5px] text-text-muted block">
-                    PNG, JPG, or WebP up to 5MB.
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-3 shrink-0 self-start sm:self-auto">
-                  <div className="w-9 h-9 rounded-lg bg-surface-hover border border-border flex items-center justify-center overflow-hidden shrink-0">
+              <SettingsRow
+                label="Workspace logo"
+                description="PNG, JPG, or WebP up to 5 MB."
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-background-tertiary-default">
                     {currentDisplayLogo ? (
                       <img
                         src={currentDisplayLogo}
                         alt={name || "Workspace Logo"}
-                        className="w-full h-full object-cover"
+                        className="size-full object-cover"
                       />
                     ) : (
-                      <span className="font-semibold text-sm text-foreground">
+                      <span className="text-body-medium text-text-primary">
                         {name?.[0]?.toUpperCase() || "W"}
                       </span>
                     )}
                   </div>
-
                   {isAdminOrOwner && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <input
                         type="file"
                         ref={fileInputRef}
@@ -590,562 +452,510 @@ export default function WorkspaceGeneralSettings({
                         accept="image/png,image/jpeg,image/jpg,image/webp"
                         className="hidden"
                       />
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        leadingIcon={RiUpload2Line}
                         onClick={() => fileInputRef.current?.click()}
-                        className="h-8 px-2.5 rounded-lg bg-surface-hover hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-foreground border border-border text-[11.5px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Upload size={12} />
-                        <span>{currentDisplayLogo ? "Replace" : "Upload"}</span>
-                      </button>
+                        {currentDisplayLogo ? "Replace" : "Upload"}
+                      </Button>
                       {currentDisplayLogo && (
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          iconOnly
+                          leadingIcon={RiDeleteBinLine}
+                          aria-label="Remove logo"
+                          className="text-text-destructive"
                           onClick={handleRemoveLogo}
-                          className="p-1.5 h-8 rounded-lg text-text-muted hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                          title="Remove logo"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        />
                       )}
                     </div>
                   )}
                 </div>
-              </div>
+              </SettingsRow>
 
-              <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-0.5 max-w-sm">
-                  <span className="text-[13px] font-medium text-foreground block">
-                    Workspace Name <span className="text-red-500">*</span>
-                  </span>
-                  <span className="text-[11.5px] text-text-muted block">
-                    Display name throughout Kriri wherever workspace is referenced.
-                  </span>
-                </div>
-
-                <div className="w-full sm:w-64 space-y-1 shrink-0 self-start sm:self-auto">
-                  <input
-                    type="text"
+              <SettingsRow
+                label="Workspace name"
+                description="Display name throughout Kriri."
+              >
+                <div className="flex w-full flex-col gap-1 sm:w-[240px]">
+                  <TextField
+                    aria-label="Workspace name"
                     value={name}
                     maxLength={60}
-                    disabled={!isAdminOrOwner}
+                    isDisabled={!isAdminOrOwner}
                     onChange={handleNameChange}
-                    placeholder="e.g. Acme Engineering"
-                    className="w-full h-8 px-2.5 rounded-lg bg-surface-hover border border-border text-[12px] text-foreground placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-[var(--accent)] disabled:opacity-60 transition-colors"
-                  />
-                  <div className="flex items-center justify-between text-[10.5px]">
-                    {fieldErrors.name ? (
-                      <span className="text-red-500">{fieldErrors.name}</span>
-                    ) : (
-                      <span className="text-text-muted">Min 2, max 60 chars</span>
-                    )}
-                    <span className="text-text-muted">{name.length}/60</span>
-                  </div>
+                  >
+                    <InputBase size="small" placeholder="e.g. Engineering" />
+                  </TextField>
+                  {fieldErrors.name && (
+                    <span className="text-caption-1-regular text-text-error-primary">
+                      {fieldErrors.name}
+                    </span>
+                  )}
                 </div>
-              </div>
+              </SettingsRow>
             </>
           )}
 
-          {/* Workspace Description */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Workspace Description
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Brief description of this workspace's mission, team focus, or responsibilities.
-              </span>
-            </div>
-
-            <div className="w-full sm:w-72 space-y-1 shrink-0 self-start sm:self-auto">
-              <textarea
+          <SettingsRow
+            label="Workspace description"
+            description="Brief summary of this workspace's mission or team focus."
+          >
+            <div className="flex w-full flex-col gap-1 sm:w-[320px]">
+              <TextField
+                aria-label="Workspace description"
                 value={description}
                 maxLength={250}
-                rows={3}
-                disabled={!isAdminOrOwner}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Brief description of this workspace..."
-                className="w-full p-2.5 rounded-lg bg-surface-hover border border-border text-[12px] text-foreground placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-[var(--accent)] disabled:opacity-60 transition-colors resize-none"
-              />
-              <div className="flex justify-end text-[10.5px] text-text-muted">
-                <span>{description.length}/250</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Canonical Slug / URL */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Workspace URL & Slug <span className="text-red-500">*</span>
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                The unique web address for accessing your workspace boards and tasks.
-              </span>
-              {slugStatus.message && (
-                <span
-                  className={`text-[11px] inline-flex items-center gap-1 mt-0.5 ${
-                    slugStatus.available ? "text-emerald-500" : "text-amber-500"
-                  }`}
-                >
-                  {slugStatus.available ? <Check size={11} /> : <AlertTriangle size={11} />}
-                  <span>{slugStatus.message}</span>
-                </span>
-              )}
-              {fieldErrors.slug && (
-                <span className="text-[11px] text-red-500 block">{fieldErrors.slug}</span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto shrink-0 self-start sm:self-auto">
-              <div className="flex items-center h-8 px-2.5 rounded-lg bg-surface-hover border border-border text-[12.5px] focus-within:ring-1 focus-within:ring-[var(--accent)] transition-colors">
-                <span className="text-text-muted select-none shrink-0 pr-1 text-[11.5px]">
-                  kriri.app/
-                </span>
-                <input
-                  type="text"
-                  value={slug}
-                  disabled={!isAdminOrOwner}
-                  onChange={handleSlugChange}
-                  placeholder="workspace-slug"
-                  className="bg-transparent text-[12.5px] text-foreground font-medium focus:outline-none lowercase w-32 sm:w-44"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleCopy(`https://kriri.app/${slug}`, "slug")}
-                className="h-8 px-3 rounded-lg bg-surface-hover hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-foreground border border-border text-[12px] font-medium transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95"
+                isDisabled={!isAdminOrOwner}
+                onChange={setDescription}
               >
-                {copiedSlug ? (
-                  <>
-                    <Check size={12} className="text-emerald-500" />
-                    <span className="text-emerald-500">Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={12} />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* 2. REGIONAL SETTINGS (Clerk Dropdowns)                                    */}
-      {/* ========================================================================= */}
-      <div className="space-y-1">
-        <div className="pt-4 pb-2">
-          <h4 className="text-[13px] font-semibold text-foreground">
-            Regional Settings
-          </h4>
-          <p className="text-[11.5px] text-text-muted mt-0.5">
-            Configure default workspace time zones, calendar week starting days, and timestamp formatting.
-          </p>
-        </div>
-
-        <div className="divide-y divide-border-subtle border-t border-b border-border-subtle">
-          {/* Default Language */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Default Language
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Workspace default language for automated summaries, notices, and UI labels.
+                <TextareaBase
+                  size="small"
+                  rows={3}
+                  resize="none"
+                  placeholder="Brief description of this workspace..."
+                />
+              </TextField>
+              <span className="self-end font-mono text-caption-1-regular text-text-tertiary tabular-nums">
+                {description.length}/250
               </span>
             </div>
-            <ClerkSelect
-              value={defaultLanguage}
-              disabled={!isAdminOrOwner}
-              onChange={(e) => setDefaultLanguage(e.target.value)}
-              options={languageOptions}
-              minWidth="min-w-[130px]"
-            />
-          </div>
+          </SettingsRow>
 
-          {/* Workspace Time Zone */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Workspace Time Zone
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Timestamps, daily standup summaries, cycle boundaries, and task due dates align to this zone.
-              </span>
-            </div>
-            <ClerkSelect
-              value={defaultTimezone}
-              disabled={!isAdminOrOwner}
-              onChange={(e) => setDefaultTimezone(e.target.value)}
-              options={timezoneOptions}
-              minWidth="min-w-[180px]"
-            />
-          </div>
-
-          {/* Date Format (No pill - live preview formatted in dropdown option) */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Date Format
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Preferred presentation for roadmap dates, deadlines, and issue creation headers.
-              </span>
-            </div>
-            <ClerkSelect
-              value={dateFormat}
-              disabled={!isAdminOrOwner}
-              onChange={(e) => setDateFormat(e.target.value)}
-              options={dateFormatOptions}
-              minWidth="min-w-[190px]"
-            />
-          </div>
-
-          {/* Time Format (No pill - live preview formatted in dropdown option) */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Time Format
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                12-hour (AM/PM) or 24-hour timestamp rendering across workspace activity logs.
-              </span>
-            </div>
-            <ClerkSelect
-              value={timeFormat}
-              disabled={!isAdminOrOwner}
-              onChange={(e) => setTimeFormat(e.target.value)}
-              options={timeFormatOptions}
-              minWidth="min-w-[160px]"
-            />
-          </div>
-
-          {/* First Day of the Week */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                First Day of the Week
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Configures the initial calendar column in sprint roadmaps, cycles, and scheduling pickers.
-              </span>
-            </div>
-            <ClerkSelect
-              value={firstDayOfWeek.toLowerCase()}
-              disabled={!isAdminOrOwner}
-              onChange={(e) => setFirstDayOfWeek(e.target.value)}
-              options={firstDayOptions}
-              minWidth="min-w-[130px]"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* 3. WORKSPACE PREFERENCES (Clerk Dropdowns & Switches)                     */}
-      {/* ========================================================================= */}
-      <div className="space-y-1">
-        <div className="pt-4 pb-2">
-          <h4 className="text-[13px] font-semibold text-foreground">
-            Workspace Preferences
-          </h4>
-          <p className="text-[11.5px] text-text-muted mt-0.5">
-            Set default views, issue priorities, visibility levels, and notification triggers.
-          </p>
-        </div>
-
-        <div className="divide-y divide-border-subtle border-t border-b border-border-subtle">
-          {/* Default Project View */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Default Project View
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Initial layout presented when collaborators open a new workspace project.
-              </span>
-            </div>
-            <ClerkSelect
-              value={defaultProjectView}
-              disabled={!isAdminOrOwner}
-              onChange={(e) => setDefaultProjectView(e.target.value)}
-              options={projectViewOptions}
-              minWidth="min-w-[150px]"
-            />
-          </div>
-
-          {/* Default Task View */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Default Task View
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Standard presentation for workspace task queues and team backlog items.
-              </span>
-            </div>
-            <ClerkSelect
-              value={defaultTaskView}
-              disabled={!isAdminOrOwner}
-              onChange={(e) => setDefaultTaskView(e.target.value)}
-              options={taskViewOptions}
-              minWidth="min-w-[130px]"
-            />
-          </div>
-
-          {/* Default Task Priority */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Default Task Priority
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Default urgency assigned to tasks created without an explicit priority tag.
-              </span>
-            </div>
-            <ClerkSelect
-              value={defaultTaskPriority}
-              disabled={!isAdminOrOwner}
-              onChange={(e) => setDefaultTaskPriority(e.target.value)}
-              options={taskPriorityOptions}
-              minWidth="min-w-[130px]"
-            />
-          </div>
-
-          {/* Default Project Visibility */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Default Project Visibility
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Controls whether newly created projects are workspace-visible or private invite-only.
-              </span>
-            </div>
-            <ClerkSelect
-              value={defaultProjectVisibility}
-              disabled={!isAdminOrOwner}
-              onChange={(e) => setDefaultProjectVisibility(e.target.value)}
-              options={projectVisibilityOptions}
-              minWidth="min-w-[180px]"
-            />
-          </div>
-
-          {/* Default Member Role */}
-          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Default Member Role
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Initial authority granted when new teammates accept a workspace invitation.
-              </span>
-            </div>
-            <ClerkSelect
-              value={defaultMemberRole}
-              disabled={!isAdminOrOwner}
-              onChange={(e) => setDefaultMemberRole(e.target.value)}
-              options={memberRoleOptions}
-              minWidth="min-w-[210px]"
-            />
-          </div>
-
-          {/* New Member Notifications */}
-          <div className="py-3.5 flex items-center justify-between gap-4">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                New member notifications
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Notify workspace administrators when a new colleague joins or accepts an invitation.
-              </span>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={notifyNewMembers}
-              disabled={!isAdminOrOwner}
-              onClick={() => setNotifyNewMembers((prev) => !prev)}
-              className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 disabled:opacity-50 ${
-                notifyNewMembers ? "bg-[var(--accent,#5e6ad2)]" : "bg-zinc-300 dark:bg-zinc-700"
-              }`}
-            >
-              <div
-                className={`w-4 h-4 rounded-full bg-white absolute top-0.5 transition-transform ${
-                  notifyNewMembers ? "left-4.5" : "left-0.5"
-                }`}
+          <SettingsRow
+            label="Workspace URL & slug"
+            description="Unique web address for your boards and tasks."
+          >
+            <div className="flex w-full items-center gap-1.5 sm:w-auto">
+              <SettingsValueField
+                muted
+                className="w-full min-w-0 flex-1 font-mono sm:w-auto sm:max-w-[340px] sm:flex-none"
+              >
+                <span className="text-text-tertiary">kriri.app/</span>
+                <span className="text-text-primary">{slug || currentWorkspace?.slug || "—"}</span>
+              </SettingsValueField>
+              <Button
+                variant="secondary"
+                size="small"
+                iconOnly
+                leadingIcon={copiedSlug ? RiCheckLine : RiFileCopyLine}
+                aria-label="Copy workspace URL"
+                onClick={() =>
+                  handleCopy(`https://kriri.app/${slug || currentWorkspace?.slug || ""}`, "slug")
+                }
               />
-            </button>
-          </div>
-
-          {/* Workspace Activity Notifications */}
-          <div className="py-3.5 flex items-center justify-between gap-4">
-            <div className="space-y-0.5 max-w-sm">
-              <span className="text-[13px] font-medium text-foreground block">
-                Workspace activity notifications
-              </span>
-              <span className="text-[11.5px] text-text-muted block">
-                Send alerts and cycle digests for major project milestones and milestone completions.
-              </span>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={notifyWorkspaceActivity}
-              disabled={!isAdminOrOwner}
-              onClick={() => setNotifyWorkspaceActivity((prev) => !prev)}
-              className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 disabled:opacity-50 ${
-                notifyWorkspaceActivity ? "bg-[var(--accent,#5e6ad2)]" : "bg-zinc-300 dark:bg-zinc-700"
-              }`}
-            >
-              <div
-                className={`w-4 h-4 rounded-full bg-white absolute top-0.5 transition-transform ${
-                  notifyWorkspaceActivity ? "left-4.5" : "left-0.5"
-                }`}
-              />
-            </button>
-          </div>
-        </div>
+          </SettingsRow>
+        </SettingsCard>
       </div>
 
-      {/* ========================================================================= */}
-      {/* 4. WORKSPACE INFORMATION (READ-ONLY METADATA)                             */}
-      {/* ========================================================================= */}
-      <div className="space-y-1">
-        <div className="pt-4 pb-2">
-          <h4 className="text-[13px] font-semibold text-foreground">
-            Workspace Information
-          </h4>
-          <p className="text-[11.5px] text-text-muted mt-0.5">
-            Technical metadata, ownership attribution, and subscription details.
+      {/* 2. Regional Settings */}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-0.5">
+          <SettingsSectionLabel>Regional Settings</SettingsSectionLabel>
+          <p className="px-3 text-caption-1-regular text-text-tertiary">
+            Date, time, and first day of week formats are set per user in Preferences (G S).
           </p>
         </div>
+        <SettingsCard>
+          <SettingsRow
+            label="Default language"
+            description="Language for automated summaries, notices, and UI labels."
+          >
+            <Select
+              aria-label="Default language"
+              size="sm"
+              className="w-[220px]"
+              isDisabled={!isAdminOrOwner}
+              selectedKey={defaultLanguage}
+              onSelectionChange={(key) => key && setDefaultLanguage(String(key))}
+            >
+              {languageOptions.map((opt) => (
+                <SelectItem key={opt.value} id={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </Select>
+          </SettingsRow>
 
-        <div className="divide-y divide-border-subtle border-t border-b border-border-subtle">
-          {/* Workspace ID */}
-          <div className="py-3 flex items-center justify-between gap-3">
-            <span className="text-[13px] font-medium text-foreground">
-              Workspace ID
-            </span>
-            <div className="flex items-center gap-1.5">
-              <span className="text-[12px] font-mono text-text-muted select-all">
-                {currentWorkspace?.id || "—"}
-              </span>
-              {currentWorkspace?.id && (
-                <button
-                  type="button"
-                  onClick={() => handleCopy(currentWorkspace.id, "id")}
-                  className="text-text-muted hover:text-foreground transition-colors p-0.5 cursor-pointer"
-                  title="Copy ID"
+          <SettingsRow
+            label="Time zone"
+            description="Aligns cycle boundaries, standups, and due dates."
+          >
+            <Select
+              aria-label="Workspace time zone"
+              size="sm"
+              className="w-[220px]"
+              isDisabled={!isAdminOrOwner}
+              selectedKey={defaultTimezone}
+              onSelectionChange={(key) => key && setDefaultTimezone(String(key))}
+            >
+              {timezoneOptions.map((opt) => (
+                <SelectItem key={opt.value} id={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </Select>
+          </SettingsRow>
+        </SettingsCard>
+      </div>
+
+      {/* 3. Workspace Preferences */}
+      <div className="flex flex-col gap-2">
+        <SettingsSectionLabel>Workspace Preferences</SettingsSectionLabel>
+        <SettingsCard>
+          <SettingsRow
+            label="Default project view"
+            description="Initial layout when opening a workspace project."
+          >
+            <SegmentedControl
+              aria-label="Default project view"
+              isDisabled={!isAdminOrOwner}
+              selectedKeys={new Set([defaultProjectView])}
+              onSelectionChange={(keys) => {
+                const first = [...keys][0];
+                if (first) setDefaultProjectView(String(first));
+              }}
+            >
+              <SegmentedControlItem id="board">Board</SegmentedControlItem>
+              <SegmentedControlItem id="list">List</SegmentedControlItem>
+              <SegmentedControlItem id="timeline">Timeline</SegmentedControlItem>
+            </SegmentedControl>
+          </SettingsRow>
+
+          <SettingsRow
+            label="Default task view"
+            description="Standard presentation for task queues and backlogs."
+          >
+            <SegmentedControl
+              aria-label="Default task view"
+              isDisabled={!isAdminOrOwner}
+              selectedKeys={new Set([defaultTaskView])}
+              onSelectionChange={(keys) => {
+                const first = [...keys][0];
+                if (first) setDefaultTaskView(String(first));
+              }}
+            >
+              <SegmentedControlItem id="board">Board</SegmentedControlItem>
+              <SegmentedControlItem id="list">List</SegmentedControlItem>
+            </SegmentedControl>
+          </SettingsRow>
+
+          <SettingsRow
+            label="Default task priority"
+            description="Urgency applied when none is specified."
+          >
+            <Select
+              aria-label="Default task priority"
+              size="sm"
+              className="w-[168px]"
+              isDisabled={!isAdminOrOwner}
+              selectedKey={defaultTaskPriority}
+              onSelectionChange={(key) => key && setDefaultTaskPriority(String(key))}
+            >
+              {taskPriorityOptions.map((opt) => (
+                <SelectItem key={opt.value} id={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </Select>
+          </SettingsRow>
+
+          <SettingsRow
+            label="Default project visibility"
+            description="Controls whether new projects are invite-only or shared."
+          >
+            <SegmentedControl
+              aria-label="Default project visibility"
+              isDisabled={!isAdminOrOwner}
+              selectedKeys={new Set([defaultProjectVisibility])}
+              onSelectionChange={(keys) => {
+                const first = [...keys][0];
+                if (first) setDefaultProjectVisibility(String(first));
+              }}
+            >
+              <SegmentedControlItem id="private">Private</SegmentedControlItem>
+              <SegmentedControlItem id="workspace">Workspace</SegmentedControlItem>
+            </SegmentedControl>
+          </SettingsRow>
+
+          <SettingsRow
+            label="Default member role"
+            description="Authority granted when teammates accept an invite."
+          >
+            <Select
+              aria-label="Default member role"
+              size="sm"
+              className="w-[168px]"
+              isDisabled={!isAdminOrOwner}
+              selectedKey={defaultMemberRole}
+              onSelectionChange={(key) => key && setDefaultMemberRole(String(key))}
+            >
+              {memberRoleOptions.map((opt) => (
+                <SelectItem key={opt.value} id={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </Select>
+          </SettingsRow>
+
+          <SettingsRow
+            label="New member notifications"
+            description="Notify admins when someone joins or accepts an invite."
+          >
+            <Switch
+              size="md"
+              aria-label="New member notifications"
+              isDisabled={!isAdminOrOwner}
+              isSelected={notifyNewMembers}
+              onChange={setNotifyNewMembers}
+            />
+          </SettingsRow>
+
+          <SettingsRow
+            label="Workspace activity notifications"
+            description="Send cycle digests for key milestones and completions."
+          >
+            <Switch
+              size="md"
+              aria-label="Workspace activity notifications"
+              isDisabled={!isAdminOrOwner}
+              isSelected={notifyWorkspaceActivity}
+              onChange={setNotifyWorkspaceActivity}
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </div>
+
+      {/* 4. Workflow Defaults & Issue Policies */}
+      <div className="flex flex-col gap-2">
+        <SettingsSectionLabel>Workflow Defaults & Policies</SettingsSectionLabel>
+        <SettingsCard>
+          <SettingsRow
+            label="Default task status"
+            description="Starting column assigned when new tasks are created without a status."
+          >
+            <SegmentedControl
+              aria-label="Default task status"
+              isDisabled={!isAdminOrOwner}
+              selectedKeys={new Set([defaultTaskStatus])}
+              onSelectionChange={(keys) => {
+                const first = [...keys][0];
+                if (first) setDefaultTaskStatus(String(first));
+              }}
+            >
+              <SegmentedControlItem id="Backlog">Backlog</SegmentedControlItem>
+              <SegmentedControlItem id="Todo">Todo</SegmentedControlItem>
+              <SegmentedControlItem id="In Progress">In Progress</SegmentedControlItem>
+            </SegmentedControl>
+          </SettingsRow>
+
+          <SettingsRow
+            label="Issue key prefix"
+            description="Optional 2–6 character prefix shown on task references (e.g. KRI-123)."
+          >
+            <div className="w-full sm:w-[168px]">
+              <TextField
+                aria-label="Issue key prefix"
+                value={issueKeyPrefix}
+                maxLength={6}
+                isDisabled={!isAdminOrOwner}
+                onChange={(val) =>
+                  setIssueKeyPrefix(String(val || "").toUpperCase().replace(/[^A-Z0-9]/g, ""))
+                }
+              >
+                <InputBase size="small" placeholder="KRI" className="font-mono uppercase" />
+              </TextField>
+            </div>
+          </SettingsRow>
+
+          <SettingsRow
+            label="Auto-archive completed tasks"
+            description="Automatically archive tasks after they remain Done for this window."
+          >
+            <Select
+              aria-label="Auto-archive completed tasks"
+              size="sm"
+              className="w-[168px]"
+              isDisabled={!isAdminOrOwner}
+              selectedKey={autoArchiveDays}
+              onSelectionChange={(key) => key && setAutoArchiveDays(String(key))}
+            >
+              <SelectItem id="never">Never</SelectItem>
+              <SelectItem id="14">After 14 days</SelectItem>
+              <SelectItem id="30">After 30 days</SelectItem>
+              <SelectItem id="90">After 90 days</SelectItem>
+            </Select>
+          </SettingsRow>
+
+          <SettingsRow
+            label="Require assignee on new tasks"
+            description="Prevent creating top-level tasks without assigning a teammate."
+          >
+            <Switch
+              size="md"
+              aria-label="Require assignee on new tasks"
+              isDisabled={!isAdminOrOwner}
+              isSelected={requireAssignee}
+              onChange={setRequireAssignee}
+            />
+          </SettingsRow>
+
+          <SettingsRow
+            label="Require due date on new tasks"
+            description="Ensure top-level tasks always have a target due date."
+          >
+            <Switch
+              size="md"
+              aria-label="Require due date on new tasks"
+              isDisabled={!isAdminOrOwner}
+              isSelected={requireDueDate}
+              onChange={setRequireDueDate}
+            />
+          </SettingsRow>
+
+          <SettingsRow
+            label="Default AI access mode"
+            description="Starting mode for members using Kriri Agent (Viewers remain read-only)."
+          >
+            <SegmentedControl
+              aria-label="Default AI access mode"
+              isDisabled={!isAdminOrOwner}
+              selectedKeys={new Set([aiDefaultAccessMode])}
+              onSelectionChange={(keys) => {
+                const first = [...keys][0];
+                if (first) setAiDefaultAccessMode(String(first));
+              }}
+            >
+              <SegmentedControlItem id="read_only">Read-only</SegmentedControlItem>
+              <SegmentedControlItem id="read_write">Read & write</SegmentedControlItem>
+            </SegmentedControl>
+          </SettingsRow>
+        </SettingsCard>
+      </div>
+
+      {/* 5. Role Permissions Matrix (Read-only) */}
+      <div className="flex flex-col gap-2">
+        <SettingsSectionLabel>Role Permissions Matrix</SettingsSectionLabel>
+        <SettingsCard>
+          {WORKSPACE_ROLE_ORDER.map((roleName) => {
+            const def = ROLE_DEFINITIONS[roleName];
+            return (
+              <SettingsRow
+                key={roleName}
+                label={def.label}
+                description={def.shortDescription}
+              >
+                <Chip
+                  variant="caption"
+                  color={
+                    roleName === "Owner" || roleName === "Admin"
+                      ? "blue"
+                      : "neutral"
+                  }
+                  className={
+                    roleName === "Viewer" || roleName === "Guest"
+                      ? "border border-separator-border bg-background-primary-default text-text-secondary"
+                      : undefined
+                  }
                 >
-                  {copiedId ? (
-                    <Check size={12} className="text-emerald-500" />
-                  ) : (
-                    <Copy size={12} />
-                  )}
-                </button>
+                  {def.scope}
+                </Chip>
+              </SettingsRow>
+            );
+          })}
+        </SettingsCard>
+      </div>
+
+      {/* 6. Workspace Information */}
+      <div className="flex flex-col gap-2">
+        <SettingsSectionLabel>Workspace Information</SettingsSectionLabel>
+        <SettingsCard>
+          <SettingsRow label="Workspace ID">
+            <div className="flex items-center gap-1.5">
+              <SettingsValueField muted className="w-[164px] font-mono">
+                {currentWorkspace?.id || "—"}
+              </SettingsValueField>
+              {currentWorkspace?.id && (
+                <Button
+                  variant="secondary"
+                  size="small"
+                  iconOnly
+                  leadingIcon={copiedId ? RiCheckLine : RiFileCopyLine}
+                  aria-label="Copy workspace ID"
+                  onClick={() => handleCopy(String(currentWorkspace.id), "id")}
+                />
               )}
             </div>
-          </div>
+          </SettingsRow>
 
-          {/* Workspace Type & Tier */}
-          <div className="py-3 flex items-center justify-between gap-3">
-            <span className="text-[13px] font-medium text-foreground">
-              Workspace Type & Tier
-            </span>
-            <span className="text-[12.5px] text-foreground font-medium">
-              {organization ? "Organization Workspace" : "Personal Workspace"} · {currentWorkspace?.plan || "Free Tier"}
-            </span>
-          </div>
+          <SettingsRow label="Workspace type & tier">
+            <SettingsValueField muted>
+              {organization ? "Organization" : "Personal"} · {currentWorkspace?.plan || "Free"}
+            </SettingsValueField>
+          </SettingsRow>
 
-          {/* Active Members */}
-          <div className="py-3 flex items-center justify-between gap-3">
-            <span className="text-[13px] font-medium text-foreground">
-              Active Members
-            </span>
-            <span className="text-[12.5px] text-foreground font-medium">
+          <SettingsRow label="Active members">
+            <SettingsValueField muted>
               {currentWorkspace?.member_count || (organization?.membersCount ?? 1)} members
-            </span>
-          </div>
+            </SettingsValueField>
+          </SettingsRow>
 
-          {/* Workspace Owner */}
-          <div className="py-3 flex items-center justify-between gap-3">
-            <span className="text-[13px] font-medium text-foreground">
-              Workspace Owner
-            </span>
-            <span className="text-[12.5px] text-foreground font-medium">
-              {currentWorkspace?.owner_name || currentWorkspace?.owner_email || "Organization Admin"}
-            </span>
-          </div>
+          <SettingsRow label="Workspace owner">
+            <SettingsValueField>
+              {currentWorkspace?.owner_name ||
+                currentWorkspace?.owner_email ||
+                "Organization Admin"}
+            </SettingsValueField>
+          </SettingsRow>
 
-          {/* Created Date */}
-          <div className="py-3 flex items-center justify-between gap-3">
-            <span className="text-[13px] font-medium text-foreground">
-              Created Date
-            </span>
-            <span className="text-[12.5px] text-foreground font-medium">
+          <SettingsRow label="Created date">
+            <SettingsValueField muted className="font-mono">
               {currentWorkspace?.created_at
                 ? formatKririDate(currentWorkspace.created_at)
                 : "—"}
-            </span>
-          </div>
+            </SettingsValueField>
+          </SettingsRow>
 
-          {/* Last Configuration Update */}
-          <div className="py-3 flex items-center justify-between gap-3">
-            <span className="text-[13px] font-medium text-foreground">
-              Last Configuration Update
-            </span>
-            <span className="text-[12.5px] text-foreground font-medium">
+          <SettingsRow label="Last configuration update">
+            <SettingsValueField muted>
               {currentWorkspace?.updated_at
                 ? formatKririDate(currentWorkspace.updated_at, "relative")
                 : "Just now"}
-            </span>
-          </div>
-        </div>
+            </SettingsValueField>
+          </SettingsRow>
+        </SettingsCard>
       </div>
 
-      {/* ========================================================================= */}
-      {/* 5. STICKY SAVE / RESET ACTION BAR                                         */}
-      {/* ========================================================================= */}
+      {/* 5. Sticky Save Bar */}
       {isDirty && isAdminOrOwner && (
-        <div className="sticky bottom-4 z-30 mt-6 p-3 rounded-xl bg-surface/95 border border-border shadow-lg flex items-center justify-between gap-4 animate-in slide-in-from-bottom-2 duration-150">
+        <div className="sticky bottom-4 z-30 flex items-center justify-between gap-4 rounded-2xl border border-border-button-default bg-background-secondary-default px-4 py-3 shadow-md">
           <div className="flex items-center gap-2">
-            <div className="w-2 h-2 rounded-full bg-[var(--accent,#5e6ad2)] animate-pulse" />
-            <span className="text-[12px] font-medium text-foreground">
-              You have unsaved changes
-            </span>
+            <span className="size-2 rounded-full bg-accent-500" aria-hidden />
+            <span className="text-body-medium text-text-primary">You have unsaved changes</span>
           </div>
           <div className="flex items-center gap-2">
             <Button
-              variant="ghost"
+              variant="secondary"
               size="small"
+              leadingIcon={RiRestartLine}
               disabled={isSaving}
               onClick={() => initializeFromWorkspace(currentWorkspace)}
-              className="h-7 px-3 text-[11.5px] bg-transparent hover:bg-surface-hover text-text-muted hover:text-foreground"
             >
-              <RotateCcw size={12} />
-              <span>Reset</span>
+              Reset
             </Button>
             <Button
               variant="primary"
               size="small"
+              leadingIcon={RiCheckLine}
               disabled={isSaving}
               loading={isSaving}
               onClick={handleSaveChanges}
-              className="h-7 px-3.5 text-[11.5px]"
             >
-              {isSaving ? (
-                <span>Saving...</span>
-              ) : (
-                <>
-                  <Check size={12} className="text-white" />
-                  <span>Save changes</span>
-                </>
-              )}
+              {isSaving ? "Saving..." : "Save changes"}
             </Button>
           </div>
         </div>

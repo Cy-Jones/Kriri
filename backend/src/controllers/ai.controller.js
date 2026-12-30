@@ -47,6 +47,30 @@ async function assembleProjectContext(projectId, workspaceId) {
   );
   const membersList = membersRes.rows;
 
+  // 2b. Exact workspace-wide totals (independent of truncated prompt lists)
+  const totalsRes = await db.query(
+    `SELECT
+       (SELECT count(*)::int FROM projects WHERE workspace_id = $1) AS total_projects,
+       (SELECT count(*)::int FROM projects WHERE workspace_id = $1 AND status IN ('Completed', 'Done')) AS completed_projects,
+       (SELECT count(*)::int FROM projects WHERE workspace_id = $1 AND health = 'At Risk') AS at_risk_projects,
+       (SELECT count(*)::int FROM projects WHERE workspace_id = $1 AND health = 'Off Track') AS off_track_projects,
+       (SELECT count(*)::int FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.workspace_id = $1) AS total_tasks,
+       (SELECT count(*)::int FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.workspace_id = $1 AND t.status IN ('Done', 'Completed')) AS completed_tasks,
+       (SELECT count(*)::int FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.workspace_id = $1 AND t.due_date IS NOT NULL AND t.due_date < NOW() AND t.status NOT IN ('Done', 'Completed', 'Cancelled')) AS overdue_tasks,
+       (SELECT count(*)::int FROM milestones m JOIN projects p ON p.id = m.project_id WHERE p.workspace_id = $1) AS total_milestones`,
+    [workspaceId]
+  );
+  const exactTotals = totalsRes.rows[0] || {
+    total_projects: 0,
+    completed_projects: 0,
+    at_risk_projects: 0,
+    off_track_projects: 0,
+    total_tasks: 0,
+    completed_tasks: 0,
+    overdue_tasks: 0,
+    total_milestones: 0,
+  };
+
   // 3. Fetch recent projects in the workspace ordered by created_at DESC (capped at 50)
   const projRes = await db.query(
     `SELECT 
@@ -149,15 +173,18 @@ ${projMilestones.map((m) => `  * [${m.status}] "${m.name}" (Due: ${m.due_date ? 
 Current Date & Time: ${now.toISOString()} (${currentDateStr})
 Workspace: "${workspaceName}" (ID: ${workspaceId})
 Workspace Members: ${membersList.map((m) => `${m.name} (User ID: ${m.id}, Role: ${m.role})`).join(", ") || "None"}
-Total Projects in Workspace: ${allProjects.length}
+EXACT WORKSPACE TOTALS (Always report these exact counts — lists below may be capped for context size):
+- Total Projects in Workspace: ${exactTotals.total_projects} (${exactTotals.completed_projects} completed, ${exactTotals.at_risk_projects} at risk, ${exactTotals.off_track_projects} off track)
+- Total Tasks / Issues in Workspace: ${exactTotals.total_tasks} (${exactTotals.completed_tasks} completed, ${exactTotals.overdue_tasks} overdue)
+- Total Milestones in Workspace: ${exactTotals.total_milestones}
 ${focusedProjectSection}
-ALL PROJECTS IN THIS WORKSPACE (Listed from Most Recently Created to Oldest):
+ALL PROJECTS IN THIS WORKSPACE (Showing ${allProjects.length} most recently created of ${exactTotals.total_projects} total):
 ${projectsListFormatted || "No projects found in this workspace."}
 
-RECENT WORKSPACE TASKS / ISSUES:
+RECENT WORKSPACE TASKS / ISSUES (Showing ${allRecentTasks.length} most recently created of ${exactTotals.total_tasks} total):
 ${tasksListFormatted || "No tasks currently recorded."}
 
-ACTIVE MILESTONES:
+ACTIVE MILESTONES (Showing ${allMilestones.length} of ${exactTotals.total_milestones} total):
 ${allMilestones.length === 0 ? "No milestones recorded." : allMilestones.map((m) => `- [${m.status}] "${m.name}" (Project: ${m.project_name}, Due: ${m.due_date ? new Date(m.due_date).toISOString() : "None"})`).join("\n")}`;
 
   return {
@@ -165,7 +192,10 @@ ${allMilestones.length === 0 ? "No milestones recorded." : allMilestones.map((m)
     stats: {
       workspaceName,
       projectName: projectId ? allProjects.find((x) => x.id === parseInt(projectId, 10))?.name || "Project" : workspaceName,
-      totalProjectsCount: allProjects.length,
+      totalProjectsCount: exactTotals.total_projects,
+      totalTasksCount: exactTotals.total_tasks,
+      completedTasksCount: exactTotals.completed_tasks,
+      overdueTasksCount: exactTotals.overdue_tasks,
       allProjects: allProjects.map((p) => ({
         id: p.id,
         name: p.name,
@@ -178,10 +208,10 @@ ${allMilestones.length === 0 ? "No milestones recorded." : allMilestones.map((m)
         description: p.description,
       })),
       mostRecentProject: allProjects[0] || null,
-      completedProjectsCount: completedProjects.length,
+      completedProjectsCount: exactTotals.completed_projects,
       completedProjectsList: completedProjects.map((p) => p.name),
-      atRiskProjectsCount: atRiskProjects.length,
-      offTrackProjectsCount: offTrackProjects.length,
+      atRiskProjectsCount: exactTotals.at_risk_projects,
+      offTrackProjectsCount: exactTotals.off_track_projects,
       atRiskProjectsList: [...atRiskProjects, ...offTrackProjects].map((p) => `${p.name} (${p.health})`),
       openTasksCount: allRecentTasks.filter((t) => t.status !== "Done").length,
       overdueTasksCount: allRecentTasks.filter((t) => t.status !== "Done" && t.due_date && new Date(t.due_date) < now).length,
@@ -319,19 +349,47 @@ function normalizeAIContent(text) {
 
   let processed = text.replace(/^(?:Project|Task|Issue):\s*([^\n]+)$/gm, "### $1");
 
+  processed = processed
+    .replace(/(?:^|\n)\s*-\s+\*\*\s*(#{1,4}\s+)/g, "\n\n$1")
+    .replace(/\*\*\s*-\s+\*\*/g, "\n- **")
+    .replace(/-\s+\*\*\s*-\s+\*\*/g, "\n- **")
+    .replace(/(\*\*[^*\n]+:\*\*\s*[^\s*|]+):\*\*\s+/g, "$1\n")
+    .replace(/\*\*\*([A-Z])/g, "**$1")
+    .replace(/([^\n#])\s+(#{1,4}\s+(?!#))/g, "$1\n\n$2")
+    .replace(/(^|\n)(#{1,4}\s+[^\n]+?)\s+(\*\*(?:Current Date|Total|At Risk|Off Track))/g, "$1$2\n\n$3")
+    .replace(/(^|\n)(#{1,4}\s+[^\n]+?)\s+(-\s+\*\*)/g, "$1$2\n\n$3")
+    .replace(/(^|\n)(#{1,4}\s+[^\n]+?)\s+(\|\s*(?:ID|#|Title|Project|Task|Issue|Field)\s*\|)/gi, "$1$2\n\n$3")
+    .replace(/\s+\|\s*(?=\*\*(?:Total|Current Date|At Risk|Off Track))/g, "\n")
+    .replace(/\s+-\s*$/gm, "");
+
   if (processed.includes("||")) {
     processed = processed.replace(/\|\|\s*/g, "\n");
   }
+  if (processed.includes("|")) {
+    processed = processed
+      .replace(/\|\s+\|\s*(?=[-:#*\w])/g, "|\n| ")
+      .replace(/\|\s*(?=\|?-{3,})/g, "|\n")
+      .replace(/(-{3,}\|)\s*(?=\|?\s*(?:\*\*|#?\d))/g, "$1\n");
+  }
+
+  processed = processed
+    .replace(/([^\n])\s+(-\s+\*\*[^*\n]{1,40}:\*\*)/g, "$1\n$2")
+    .replace(/(\*\*[^*\n]+:\*\*\s+[^*\n#]+?)\s+(\*\*(?:Current Date|Total Projects|Total Overdue(?: Tasks)?|At Risk|Off Track|Status|Health|Priority|Lead|Tasks|Scope):\*\*)/g, "$1\n$2");
 
   if (processed.includes("|")) {
     const rawLines = processed.split("\n");
     const newLines = [];
 
+    const isSeparatorLine = (line) => {
+      const trimmed = line.trim();
+      return /^\|?[-:\s|]+\|?$/.test(trimmed) && trimmed.includes("-");
+    };
+
     const isHeaderOrSeparator = (line, nextLine) => {
       const trimmed = line.trim();
-      if (/^\|?[-:\s|]+\|?$/.test(trimmed) && trimmed.includes("-")) return true;
-      if (nextLine && /^\|?[-:\s|]+\|?$/.test(nextLine.trim()) && nextLine.includes("-")) return true;
-      if (/^\|?\s*(field|property|attribute|item|key|#|id|no\.?|task|project|issue)\s*\|\s*(details|value|description|info|name|title|assignee|status|priority)\s*(\|[^\n|]+)?\|?$/i.test(trimmed)) {
+      if (isSeparatorLine(trimmed)) return true;
+      if (nextLine && isSeparatorLine(nextLine)) return true;
+      if (/^\|?\s*(field|property|attribute|item|key|#|id|no\.?|task|project|issue)\s*\|\s*(details|value|description|info|name|title|assignee|status|priority)\s*(\|[^\n]+)?$/i.test(trimmed)) {
         return true;
       }
       return false;
@@ -346,29 +404,47 @@ function normalizeAIContent(text) {
         continue;
       }
 
-      // Check for row with 2 columns: | Key | Value |
-      const row2Match = trimmed.match(/^\|?\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|?$/);
-      if (row2Match) {
-        const key = row2Match[1].trim().replace(/^\*\*|\*\*$/g, "");
-        let val = row2Match[2].trim().replace(/^\||\|$/g, "");
-        if (key && val) {
-          if (/^[A-Z]{2,}-[A-Z0-9-]+$/.test(val)) {
-            val = `\`${val}\``;
-          }
-          newLines.push(`- **${key}:** ${val}`);
-          continue;
-        }
-      }
+      if (trimmed.includes("|") && !trimmed.includes("##")) {
+        const rawCells = trimmed
+          .split("|")
+          .map((c) => c.trim())
+          .filter(Boolean);
 
-      // Check for row with 3 columns: | Col1 | Col2 | Col3 |
-      const row3Match = trimmed.match(/^\|?\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|?$/);
-      if (row3Match) {
-        const c1 = row3Match[1].trim().replace(/^\*\*|\*\*$/g, "");
-        const c2 = row3Match[2].trim();
-        const c3 = row3Match[3].trim();
-        if (c1 && c2 && c3) {
-          newLines.push(`- **${c1}:** ${c2} — *${c3}*`);
-          continue;
+        if (rawCells.length >= 4 && (trimmed.startsWith("|") || trimmed.endsWith("|"))) {
+          const clean = rawCells.map((c) => c.replace(/^\*\*|\*\*$/g, "").trim()).filter(Boolean);
+          if (clean.length >= 2) {
+            const head = /^#?\d+$/.test(clean[0])
+              ? `**${clean[0]} — ${clean[1]}**`
+              : `**${clean[0]}**`;
+            const restStart = /^#?\d+$/.test(clean[0]) ? 2 : 1;
+            const rest = clean.slice(restStart).join(" · ");
+            newLines.push(rest ? `- ${head} — ${rest}` : `- ${head}`);
+            continue;
+          }
+        }
+
+        const row2Match = trimmed.match(/^\|?\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|?$/);
+        if (row2Match) {
+          const key = row2Match[1].trim().replace(/^\*\*|\*\*$/g, "");
+          let val = row2Match[2].trim().replace(/^\||\|$/g, "");
+          if (key && val && key.length <= 60 && !key.includes("**") && !key.includes("#")) {
+            if (/^[A-Z]{2,}-[A-Z0-9-]+$/.test(val)) {
+              val = `\`${val}\``;
+            }
+            newLines.push(`- **${key}:** ${val}`);
+            continue;
+          }
+        }
+
+        const row3Match = trimmed.match(/^\|?\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|?$/);
+        if (row3Match) {
+          const c1 = row3Match[1].trim().replace(/^\*\*|\*\*$/g, "");
+          const c2 = row3Match[2].trim();
+          const c3 = row3Match[3].trim();
+          if (c1 && c2 && c3 && c1.length <= 60 && !c1.includes("**") && !c1.includes("#")) {
+            newLines.push(`- **${c1}:** ${c2} — *${c3}*`);
+            continue;
+          }
         }
       }
 
@@ -377,7 +453,7 @@ function normalizeAIContent(text) {
     processed = newLines.join("\n").replace(/\n{3,}/g, "\n\n");
   }
 
-  return processed;
+  return processed.replace(/^(- \*\*.+?):\*\*\s*\*\*/gm, "$1:** ").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /**
@@ -451,6 +527,12 @@ exports.chat = async (req, res) => {
       project_id,
       custom_instructions,
       tone,
+      reasoning_depth,
+      cross_session_memory,
+      auto_subtasks,
+      arch_blueprints,
+      clarifying_decisions,
+      proactive_risk,
       access_mode,
     } = req.body;
     if (!message || typeof message !== "string") {
@@ -468,8 +550,42 @@ exports.chat = async (req, res) => {
     const targetProjectId = project_id || mentionedProjects[0]?.id || null;
 
     const canUseWriteMode = isAtLeastRole(req.workspaceRole, "Member");
+    let wsAiDefaultMode = "read_write";
+    let wsAgentSettings = null;
+    try {
+      const wsModeRes = await db.query(
+        "SELECT ai_default_access_mode, agent_settings FROM workspaces WHERE id = $1",
+        [req.workspace.id]
+      );
+      if (wsModeRes.rows[0]?.ai_default_access_mode === "read_only") {
+        wsAiDefaultMode = "read_only";
+      }
+      if (wsModeRes.rows[0]?.agent_settings && typeof wsModeRes.rows[0].agent_settings === "object") {
+        wsAgentSettings = wsModeRes.rows[0].agent_settings;
+      }
+    } catch {
+      wsAiDefaultMode = "read_write";
+    }
+    const effectiveAgent = normalizeAgentSettings(
+      wsAgentSettings && Object.keys(wsAgentSettings).length > 0
+        ? wsAgentSettings
+        : {
+            tone,
+            reasoning_depth,
+            cross_session_memory,
+            auto_subtasks,
+            arch_blueprints,
+            clarifying_decisions,
+            proactive_risk,
+            custom_instructions,
+          }
+    );
+    const effectiveRequestedMode =
+      access_mode === "read_only" || access_mode === "read_write"
+        ? access_mode
+        : wsAiDefaultMode;
     const accessMode =
-      !canUseWriteMode || access_mode === "read_only"
+      !canUseWriteMode || effectiveRequestedMode === "read_only"
         ? "read_only"
         : "read_write";
     const workspaceId = req.workspace.id;
@@ -564,15 +680,63 @@ exports.chat = async (req, res) => {
       : "";
 
     let personalizationPrompt = "";
-    if (custom_instructions && typeof custom_instructions === "string" && custom_instructions.trim()) {
-      personalizationPrompt += `\n\nUSER WORKSPACE CUSTOM INSTRUCTIONS (Apply these rules to your response):\n${custom_instructions.trim().slice(0, 1000)}`;
+    if (effectiveAgent.custom_instructions) {
+      personalizationPrompt += `\n\nUSER WORKSPACE CUSTOM INSTRUCTIONS (Apply these rules to your response):\n${effectiveAgent.custom_instructions}`;
     }
-    if (tone === "concise") {
+    if (effectiveAgent.tone === "concise") {
       personalizationPrompt += `\n\nCOMMUNICATION STYLE: Concise & Direct. Minimal fluff, rapid answers, bulleted takeaways, and immediate action items.`;
-    } else if (tone === "collaborative") {
+    } else if (effectiveAgent.tone === "collaborative") {
       personalizationPrompt += `\n\nCOMMUNICATION STYLE: Collaborative & Detailed. Step-by-step thinking, contextual explanations, and alternative approaches.`;
-    } else if (tone === "technical") {
-      personalizationPrompt += `\n\nCOMMUNICATION STYLE: Technical & Rigorous. Architecture-first, deep edge-case analysis, strict type correctness, and database schema evaluation.`;
+    } else if (effectiveAgent.tone === "technical") {
+      personalizationPrompt += `\n\nCOMMUNICATION STYLE: Structured & Analytical. Emphasize dependencies, timelines, resource load, milestones, and edge-case schedule risks.`;
+    }
+    if (effectiveAgent.reasoning_depth === "deep") {
+      personalizationPrompt += `\n\nREASONING DEPTH: Deep. Analyze root causes, trade-offs, dependencies, and second-order schedule impacts before giving your final recommendation.`;
+    }
+    if (effectiveAgent.auto_subtasks === false) {
+      personalizationPrompt += `\n\nCAPABILITY OFF — MILESTONE DECOMPOSITION: Do NOT proactively propose subtask lists or time estimates unless the user explicitly asks.`;
+    } else {
+      personalizationPrompt += `\n\nCAPABILITY ON — MILESTONE DECOMPOSITION: Proactively suggest actionable subtasks and realistic time estimates when planning work.`;
+    }
+    if (effectiveAgent.arch_blueprints === false) {
+      personalizationPrompt += `\n\nCAPABILITY OFF — PROJECT PLANS & DIAGRAMS: Do NOT include Mermaid diagrams or visual workflow maps unless explicitly requested.`;
+    } else {
+      personalizationPrompt += `\n\nCAPABILITY ON — PROJECT PLANS & DIAGRAMS: Offer concise workflow outlines, milestone maps, or dependency breakdowns when helpful.`;
+    }
+    if (effectiveAgent.clarifying_decisions === false) {
+      personalizationPrompt += `\n\nCAPABILITY OFF — CLARIFYING QUESTIONS: Make sensible defaults and answer directly instead of pausing to ask multiple-choice clarifying questions.`;
+    }
+    if (effectiveAgent.proactive_risk === false) {
+      personalizationPrompt += `\n\nCAPABILITY OFF — PROACTIVE RISK FLAGGING: Only report blockers or schedule risks when the user asks about them.`;
+    } else {
+      personalizationPrompt += `\n\nCAPABILITY ON — PROACTIVE RISK FLAGGING: Call out overdue tasks, blocked dependencies, and workload bottlenecks when relevant.`;
+    }
+
+    // Real PostgreSQL cross-session memory across recent conversations
+    let crossSessionSection = "";
+    if (effectiveAgent.cross_session_memory !== false) {
+      try {
+        const recentConvsRes = await db.query(
+          `SELECT c.id, c.title, c.updated_at,
+                  (SELECT content FROM ai_messages m WHERE m.conversation_id = c.id AND m.role = 'assistant' ORDER BY m.created_at DESC LIMIT 1) AS last_reply
+           FROM ai_conversations c
+           WHERE c.workspace_id = $1 AND c.user_id = $2 AND c.id != $3
+           ORDER BY c.updated_at DESC
+           LIMIT 3`,
+          [workspaceId, userId, convId]
+        );
+        const snippets = recentConvsRes.rows
+          .filter((r) => r.title || r.last_reply)
+          .map((r) => {
+            const reply = parsePromptTokens(r.last_reply || "").readable.replace(/\s+/g, " ").trim().slice(0, 260);
+            return `- "${r.title || "Previous thread"}"${reply ? `: ${reply}${reply.length >= 260 ? "..." : ""}` : ""}`;
+          });
+        if (snippets.length > 0) {
+          crossSessionSection = `\n\nCROSS-SESSION MEMORY (Recent prior conversations by this user in this workspace — use only when relevant):\n${snippets.join("\n")}`;
+        }
+      } catch {
+        crossSessionSection = "";
+      }
     }
 
     const accessPrompt = accessMode === "read_only"
@@ -617,17 +781,20 @@ CRITICAL INSTRUCTIONS:
 - If the user says "did you assign it?", "assign it", "go ahead", "do it", or refers to the task just discussed, immediately invoke \`assign_task\` for that task.
 - NEVER say "I need to correct myself—I mentioned creating the task but didn't actually execute it". If an issue or project was created in this conversation, it exists in the database.
 - NEVER return empty or placeholder responses like "Action completed successfully.". Always summarize the actual details, task ID, title, assignee, and project.
-6. INTERACTIVE DECISION CARDS: Whenever the user needs to select between multiple options (such as updating task status: Todo, In Progress, In Review, Done; or priority: Low, Medium, High, Urgent; or picking a project), ask directly and concisely. An interactive decision card will be attached for the user to click.
+${effectiveAgent.clarifying_decisions
+  ? "6. INTERACTIVE DECISION CARDS: Whenever the user needs to select between multiple options (such as updating task status: Todo, In Progress, In Review, Done; or priority: Low, Medium, High, Urgent; or picking a project), ask directly and concisely. An interactive decision card will be attached for the user to click."
+  : "6. DIRECT ANSWERS: Interactive clarifying questions are disabled for this workspace. Do NOT pause to ask multiple-choice clarifying questions or prompt for option cards unless execution is impossible without missing input — pick sensible defaults and answer directly."}
 7. ID FORMATTING: Always format task, issue, and project IDs in clean bold text directly without backticks or code blocks, e.g. (ID: **#1106**) or **#1106**. Never wrap single IDs in backticks.
-8. FORMATTING & OVERVIEWS: NEVER use markdown tables (no pipe tables like | Field | Details | or ||). Tables are strictly forbidden. Present all project or task overviews, summaries, and attribute breakdowns as clean, organized bullet points with bold property labels (e.g. - **Status:** Done, - **Health:** On Track, - **Lead:** Cyrus Jones). Use clear Markdown headings (e.g. ### Project Name).
+8. FORMATTING & OVERVIEWS: NEVER use markdown tables (no pipe tables like | Field | Details | or |---| or ||). Tables are strictly forbidden. Always separate headings, paragraphs, and every bullet item with real newlines (\n) and blank lines (\n\n) between sections — NEVER collapse multiple items onto one line. Present all project or task overviews as clean bullet points with bold property labels (e.g. - **Status:** Done\n- **Health:** On Track\n- **Lead:** Cyrus Jones). Use clear Markdown headings (e.g. ### Project Name).
 ${accessPrompt}
 
-${personalizationPrompt}
 ${convMemorySection}
+${crossSessionSection}
 ${commandDirective}
 
 ${projectContext}
-${ragContext}`;
+${ragContext}
+${personalizationPrompt}`;
 
     messages.unshift({ role: "system", content: systemPrompt });
     messages.push({ role: "user", content: parsedInput.readable || message });
@@ -647,6 +814,7 @@ ${ragContext}`;
     let response = await openRouterClient.chatCompletion({
       feature: "assistant",
       messages,
+      max_tokens: effectiveAgent.reasoning_depth === "deep" ? 6144 : 4096,
       tools: toolDefs.length > 0 ? toolDefs : undefined,
       workspaceId,
       userId,
@@ -772,7 +940,7 @@ ${ragContext}`;
     }
 
     // Auto-detect if the AI response is asking for status options without having attached a decision card
-    if (accessMode === "read_write" && !decisionCard && response.content) {
+    if (accessMode === "read_write" && effectiveAgent.clarifying_decisions && !decisionCard && response.content) {
       if (/(?:what|which) status/i.test(response.content) && (/todo/i.test(response.content) || /in progress/i.test(response.content))) {
         const targetTaskId = findRecentTaskId();
         if (targetTaskId) {
@@ -1244,13 +1412,75 @@ exports.uploadDocument = async (req, res) => {
 
 const { decryptSecret, encryptSecret, maskSecret } = require("../utils/cryptoKey");
 
+const CAPABILITY_META = [
+  { id: "assistant", title: "Core Assistant & Reasoning" },
+  { id: "agent", title: "Autonomous Tool & Action Agent" },
+  { id: "task_generator", title: "Smart Work Breakdown & Subtasks" },
+  { id: "rag", title: "Contextual Workspace Search" },
+  { id: "health_score", title: "Project Health & Predictive Insights" },
+];
+
+function formatOpenRouterKeyInfo(raw) {
+  if (!raw || typeof raw !== "object") {
+    return {
+      verified: false,
+      label: null,
+      usageUsd: null,
+      usageDailyUsd: null,
+      usageMonthlyUsd: null,
+      limitUsd: null,
+      limitRemainingUsd: null,
+      limitReset: null,
+      isFreeTier: null,
+      rateLimit: null,
+      error: "Live key metadata is currently unavailable from OpenRouter.",
+    };
+  }
+  return {
+    verified: true,
+    label: typeof raw.label === "string" && raw.label.trim() ? raw.label.trim() : null,
+    usageUsd: typeof raw.usage === "number" ? raw.usage : null,
+    usageDailyUsd: typeof raw.usage_daily === "number" ? raw.usage_daily : null,
+    usageMonthlyUsd: typeof raw.usage_monthly === "number" ? raw.usage_monthly : null,
+    limitUsd: typeof raw.limit === "number" ? raw.limit : null,
+    limitRemainingUsd: typeof raw.limit_remaining === "number" ? raw.limit_remaining : null,
+    limitReset: typeof raw.limit_reset === "string" ? raw.limit_reset : null,
+    isFreeTier: typeof raw.is_free_tier === "boolean" ? raw.is_free_tier : null,
+    rateLimit: raw.rate_limit && typeof raw.rate_limit === "object" ? raw.rate_limit : null,
+    error: null,
+  };
+}
+
+function buildDynamicCapabilities(keyInfo) {
+  const tierLabel = keyInfo?.verified
+    ? keyInfo.isFreeTier === true
+      ? "Free Key"
+      : keyInfo.isFreeTier === false
+      ? "Paid Key"
+      : "Custom Key"
+    : "Custom Key";
+
+  return CAPABILITY_META.map((item) => {
+    const cfg = MODEL_REGISTRY[item.id] || MODEL_REGISTRY.assistant || {};
+    return {
+      id: item.id,
+      title: item.title,
+      model: cfg.primary || "Configured model",
+      fallback: cfg.fallback || null,
+      contextLength: typeof cfg.contextLength === "number" ? cfg.contextLength : null,
+      tier: tierLabel,
+    };
+  });
+}
+
 /**
  * 9. AI Usage Analytics, Daily Quota & Model Configuration (Role-Guarded)
+ * Strictly gates telemetry, limits, routing, and activity behind a configured
+ * workspace OpenRouter API key so nothing is shown until a key is saved.
  */
 exports.getUsageStats = async (req, res) => {
   try {
     const workspaceId = req.workspace.id;
-    const stats = await usageService.getWorkspaceUsageStats(workspaceId);
     const configRes = await db.query(
       "SELECT * FROM ai_model_configs WHERE workspace_id = $1",
       [workspaceId]
@@ -1261,38 +1491,70 @@ exports.getUsageStats = async (req, res) => {
       : null;
     const isCustomKey = Boolean(decryptedCustomKey && decryptedCustomKey.trim().length > 5);
 
-    // Get daily quota tracking (50 requests/day free tier)
-    const dailyQuota = await rateLimiter.checkMasterDailyQuota(isCustomKey);
-    const circuit = circuitBreaker.getStatus();
+    const baseConfig = {
+      is_enabled: configRow ? configRow.is_enabled : true,
+      daily_token_budget: configRow ? configRow.daily_token_budget : 250000,
+      hasCustomKey: isCustomKey,
+      maskedCustomKey: isCustomKey ? maskSecret(decryptedCustomKey) : null,
+    };
 
-    // Friendly, enterprise capability mapping (hides raw technical slugs)
-    const capabilities = [
-      { id: "assistant", title: "Core Assistant & Reasoning", model: "NVIDIA Nemotron 70B & Gemma 27B", tier: "Free Tier" },
-      { id: "agent", title: "Autonomous Tool & Action Agent", model: "DeepSeek R1 & Nemotron Reasoner", tier: "Free Tier" },
-      { id: "task_generator", title: "Smart Work Breakdown & Subtasks", model: "Recursive Flint v1.0", tier: "Free Tier" },
-      { id: "rag", title: "Contextual Workspace Search", model: "NVIDIA Vision & Reasoning", tier: "Free Tier" },
-      { id: "health_score", title: "Project Health & Predictive Insights", model: "Statistical ML & Llama 3.3", tier: "Free Tier" },
-    ];
+    if (!isCustomKey) {
+      return res.json({
+        config: baseConfig,
+        keyInfo: null,
+        stats: null,
+        dailyQuota: null,
+        circuitStatus: null,
+        cooldownRemainingSec: 0,
+        capabilities: [],
+        isOpenRouterConfigured: false,
+      });
+    }
+
+    const [stats, dailyQuota, rawKeyInfo] = await Promise.all([
+      usageService.getWorkspaceUsageStats(workspaceId),
+      rateLimiter.checkMasterDailyQuota(true),
+      openRouterClient.getLiveAccountInfo(decryptedCustomKey),
+    ]);
+    const circuit = circuitBreaker.getStatus();
+    const keyInfo = formatOpenRouterKeyInfo(rawKeyInfo);
+    const capabilities = buildDynamicCapabilities(keyInfo);
+
+    // Compute today's workspace token spend for the progress bar
+    let tokensToday = 0;
+    let requestsToday = 0;
+    try {
+      const todayRes = await db.query(
+        `SELECT COALESCE(SUM(total_tokens), 0) as today_tokens, COUNT(*) as request_count
+         FROM ai_usage_logs
+         WHERE workspace_id = $1 AND created_at >= CURRENT_DATE`,
+        [workspaceId]
+      );
+      tokensToday = parseInt(todayRes.rows[0]?.today_tokens, 10) || 0;
+      requestsToday = parseInt(todayRes.rows[0]?.request_count, 10) || 0;
+    } catch {
+      tokensToday = 0;
+      requestsToday = 0;
+    }
 
     res.json({
       stats,
+      keyInfo,
       dailyQuota: {
         limit: dailyQuota.limit,
         usedToday: dailyQuota.usedToday,
         remainingToday: dailyQuota.remainingToday,
         percentUsed: dailyQuota.percentUsed,
-        isCustomKey: dailyQuota.isCustomKey,
+        isCustomKey: true,
+        requestsToday,
+        tokensToday,
+        tokenBudget: baseConfig.daily_token_budget,
       },
       circuitStatus: circuit.state,
       cooldownRemainingSec: circuit.cooldownRemainingSec,
-      config: {
-        is_enabled: configRow ? configRow.is_enabled : true,
-        daily_token_budget: configRow ? configRow.daily_token_budget : 250000,
-        hasCustomKey: isCustomKey,
-        maskedCustomKey: isCustomKey ? maskSecret(decryptedCustomKey) : null,
-      },
+      config: baseConfig,
       capabilities,
-      isOpenRouterConfigured: openRouterClient.isConfigured || isCustomKey,
+      isOpenRouterConfigured: true,
     });
   } catch (err) {
     console.error("Usage stats error:", err);
@@ -1307,12 +1569,14 @@ exports.updateAIConfig = async (req, res) => {
   try {
     const workspaceId = req.workspace.id;
     const { custom_api_key, is_enabled, daily_token_budget } = req.body;
+    const hasKeyUpdate = Object.prototype.hasOwnProperty.call(req.body, "custom_api_key");
 
     let storedKey = null;
     let plainKey = null;
-    if (typeof custom_api_key === "string" && custom_api_key.trim().length > 0) {
+    let keyInfo = null;
+    if (hasKeyUpdate && typeof custom_api_key === "string" && custom_api_key.trim().length > 0) {
       plainKey = custom_api_key.trim();
-      // Validate key against OpenRouter auth endpoint
+      // Validate key against OpenRouter auth endpoint and capture live metadata
       try {
         const testRes = await fetch("https://openrouter.ai/api/v1/auth/key", {
           headers: { Authorization: `Bearer ${plainKey}` },
@@ -1322,6 +1586,8 @@ exports.updateAIConfig = async (req, res) => {
             error: "The provided OpenRouter API key could not be verified. Please check your key at openrouter.ai/keys.",
           });
         }
+        const verifiedPayload = await testRes.json().catch(() => null);
+        keyInfo = formatOpenRouterKeyInfo(verifiedPayload?.data || null);
       } catch (verifyErr) {
         return res.status(400).json({
           error: "Failed to connect to OpenRouter to verify API key: " + verifyErr.message,
@@ -1337,27 +1603,48 @@ exports.updateAIConfig = async (req, res) => {
       }
     }
 
-    // Upsert ai_model_configs
+    const hasBudgetUpdate = Object.prototype.hasOwnProperty.call(req.body, "daily_token_budget");
+    const parsedBudget = hasBudgetUpdate
+      ? Math.min(10000000, Math.max(10000, parseInt(daily_token_budget, 10) || 250000))
+      : null;
     const upsertRes = await db.query(
-      `INSERT INTO ai_model_configs (
-        workspace_id, is_enabled, daily_token_budget, custom_api_key, updated_at
-      ) VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
-      ON CONFLICT (workspace_id) DO UPDATE SET
-        is_enabled = COALESCE($2, ai_model_configs.is_enabled),
-        daily_token_budget = COALESCE($3, ai_model_configs.daily_token_budget),
-        custom_api_key = $4,
-        updated_at = CURRENT_TIMESTAMP
-      RETURNING *`,
-      [
-        workspaceId,
-        typeof is_enabled === "boolean" ? is_enabled : true,
-        daily_token_budget ? parseInt(daily_token_budget, 10) : 250000,
-        storedKey,
-      ]
+      hasKeyUpdate
+        ? `INSERT INTO ai_model_configs (
+            workspace_id, is_enabled, daily_token_budget, custom_api_key, updated_at
+          ) VALUES ($1, $2, COALESCE($3, 250000), $4, CURRENT_TIMESTAMP)
+          ON CONFLICT (workspace_id) DO UPDATE SET
+            is_enabled = COALESCE($2, ai_model_configs.is_enabled),
+            daily_token_budget = COALESCE($3, ai_model_configs.daily_token_budget),
+            custom_api_key = $4,
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING *`
+        : `INSERT INTO ai_model_configs (
+            workspace_id, is_enabled, daily_token_budget, updated_at
+          ) VALUES ($1, $2, COALESCE($3, 250000), CURRENT_TIMESTAMP)
+          ON CONFLICT (workspace_id) DO UPDATE SET
+            is_enabled = COALESCE($2, ai_model_configs.is_enabled),
+            daily_token_budget = COALESCE($3, ai_model_configs.daily_token_budget),
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING *`,
+      hasKeyUpdate
+        ? [
+            workspaceId,
+            typeof is_enabled === "boolean" ? is_enabled : true,
+            parsedBudget,
+            storedKey,
+          ]
+        : [
+            workspaceId,
+            typeof is_enabled === "boolean" ? is_enabled : true,
+            parsedBudget,
+          ]
     );
 
     const saved = upsertRes.rows[0];
-    const isCustomKey = Boolean(plainKey);
+    const effectiveDecrypted = saved?.custom_api_key
+      ? decryptSecret(saved.custom_api_key.trim())
+      : null;
+    const isCustomKey = Boolean(plainKey || (effectiveDecrypted && effectiveDecrypted.trim().length > 5));
 
     res.json({
       success: true,
@@ -1365,8 +1652,13 @@ exports.updateAIConfig = async (req, res) => {
         is_enabled: saved.is_enabled,
         daily_token_budget: saved.daily_token_budget,
         hasCustomKey: isCustomKey,
-        maskedCustomKey: isCustomKey ? maskSecret(plainKey) : null,
+        maskedCustomKey: plainKey
+          ? maskSecret(plainKey)
+          : isCustomKey
+          ? maskSecret(effectiveDecrypted)
+          : null,
       },
+      keyInfo,
     });
   } catch (err) {
     console.error("Update AI config error:", err);
@@ -1733,6 +2025,264 @@ exports.generateProjectBlueprintEndpoint = async (req, res) => {
     console.error("Project blueprint error:", err);
     const fallback = generateDomainBlueprint(req.body.name, req.body.scope, req.body.priority, req.body.targetDate);
     res.json({ success: true, blueprint: fallback });
+  }
+};
+
+const DEFAULT_AGENT_SETTINGS = {
+  tone: "concise",
+  reasoning_depth: "balanced",
+  cross_session_memory: true,
+  auto_subtasks: true,
+  arch_blueprints: true,
+  clarifying_decisions: true,
+  proactive_risk: true,
+  custom_instructions:
+    "Break work into clear tasks with owners, priorities, and target dates. Keep status updates concise and action-oriented.",
+};
+
+function normalizeAgentSettings(input = {}, base = DEFAULT_AGENT_SETTINGS) {
+  const src = input && typeof input === "object" ? input : {};
+  const tone = ["concise", "collaborative", "technical"].includes(src.tone)
+    ? src.tone
+    : ["concise", "collaborative", "technical"].includes(base.tone)
+    ? base.tone
+    : DEFAULT_AGENT_SETTINGS.tone;
+  const reasoning_depth = ["balanced", "deep"].includes(src.reasoning_depth)
+    ? src.reasoning_depth
+    : ["balanced", "deep"].includes(base.reasoning_depth)
+    ? base.reasoning_depth
+    : DEFAULT_AGENT_SETTINGS.reasoning_depth;
+  const boolVal = (key) =>
+    typeof src[key] === "boolean"
+      ? src[key]
+      : typeof base[key] === "boolean"
+      ? base[key]
+      : DEFAULT_AGENT_SETTINGS[key];
+  const custom_instructions =
+    typeof src.custom_instructions === "string"
+      ? src.custom_instructions.trim().slice(0, 1000)
+      : typeof base.custom_instructions === "string"
+      ? base.custom_instructions.trim().slice(0, 1000)
+      : DEFAULT_AGENT_SETTINGS.custom_instructions;
+
+  return {
+    tone,
+    reasoning_depth,
+    cross_session_memory: boolVal("cross_session_memory"),
+    auto_subtasks: boolVal("auto_subtasks"),
+    arch_blueprints: boolVal("arch_blueprints"),
+    clarifying_decisions: boolVal("clarifying_decisions"),
+    proactive_risk: boolVal("proactive_risk"),
+    custom_instructions,
+  };
+}
+
+exports.getAgentSettings = async (req, res) => {
+  if (!req.workspace) {
+    return res.status(404).json({ error: "No active workspace context" });
+  }
+  try {
+    const { rows } = await db.query(
+      "SELECT agent_settings FROM workspaces WHERE id = $1",
+      [req.workspace.id]
+    );
+    const stored = rows[0]?.agent_settings;
+    const settings = normalizeAgentSettings(stored && typeof stored === "object" ? stored : {});
+    res.json({ settings });
+  } catch (err) {
+    console.error("getAgentSettings error:", err);
+    res.status(500).json({ error: "Failed to load agent settings" });
+  }
+};
+
+exports.updateAgentSettings = async (req, res) => {
+  if (!req.workspace) {
+    return res.status(404).json({ error: "No active workspace context" });
+  }
+  try {
+    const currentRes = await db.query(
+      "SELECT agent_settings FROM workspaces WHERE id = $1",
+      [req.workspace.id]
+    );
+    const currentStored =
+      currentRes.rows[0]?.agent_settings && typeof currentRes.rows[0].agent_settings === "object"
+        ? currentRes.rows[0].agent_settings
+        : {};
+    const merged = normalizeAgentSettings(req.body, normalizeAgentSettings(currentStored));
+
+    await db.query(
+      "UPDATE workspaces SET agent_settings = $1::jsonb, updated_at = NOW() WHERE id = $2",
+      [JSON.stringify(merged), req.workspace.id]
+    );
+    res.json({ success: true, settings: merged });
+  } catch (err) {
+    console.error("updateAgentSettings error:", err);
+    res.status(500).json({ error: "Failed to save agent settings" });
+  }
+};
+
+exports.translateMessage = async (req, res) => {
+  try {
+    const messageId = Number.parseInt(req.params.messageId, 10);
+    if (!Number.isInteger(messageId) || messageId <= 0) {
+      return res.status(400).json({ error: "Invalid message ID." });
+    }
+
+    const rawTarget = String(req.body?.targetLang || "en").trim().toLowerCase();
+    const targetLang = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/.test(rawTarget) ? rawTarget : "en";
+    const rawSource = req.body?.sourceLang ? String(req.body.sourceLang).trim().toLowerCase() : null;
+    const sourceLang = rawSource && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/.test(rawSource) ? rawSource : null;
+    const cachedText =
+      typeof req.body?.cachedText === "string" ? req.body.cachedText.trim() : "";
+
+    const workspaceId = req.workspace.id;
+    const userId = req.user.id;
+
+    // Verify ownership scoped strictly to workspace AND user
+    const msgRes = await db.query(
+      `SELECT m.id, m.conversation_id, m.role, m.content, m.metadata
+       FROM ai_messages m
+       JOIN ai_conversations c ON c.id = m.conversation_id
+       WHERE m.id = $1 AND c.workspace_id = $2 AND c.user_id = $3`,
+      [messageId, workspaceId, userId]
+    );
+
+    if (msgRes.rows.length === 0) {
+      return res.status(404).json({ error: "Message not found or access denied." });
+    }
+
+    const row = msgRes.rows[0];
+    let metadata = row.metadata;
+    if (typeof metadata === "string") {
+      try {
+        metadata = JSON.parse(metadata);
+      } catch {
+        metadata = {};
+      }
+    }
+    if (!metadata || typeof metadata !== "object") metadata = {};
+
+    const existing = metadata?.translations?.[targetLang];
+    if (existing && typeof existing.text === "string" && existing.text.trim()) {
+      return res.json({
+        text: existing.text,
+        sourceLang: existing.sourceLang || sourceLang,
+        targetLang,
+        provider: existing.provider || "db",
+        cached: true,
+      });
+    }
+
+    // Store client-side (Chrome on-device Translator) result without spending OpenRouter tokens
+    if (cachedText) {
+      if (cachedText.length > 50000) {
+        return res.status(400).json({ error: "Translated text exceeds maximum allowed length." });
+      }
+      const entry = {
+        text: cachedText,
+        sourceLang,
+        provider: "on-device",
+        updatedAt: new Date().toISOString(),
+      };
+      await db.query(
+        `UPDATE ai_messages
+         SET metadata = jsonb_set(
+           COALESCE(metadata, '{}'::jsonb)::jsonb,
+           '{translations}',
+           COALESCE(metadata->'translations', '{}'::jsonb) || jsonb_build_object($2::text, $3::jsonb),
+           true
+         )
+         WHERE id = $1`,
+        [messageId, targetLang, JSON.stringify(entry)]
+      );
+      return res.json({
+        text: entry.text,
+        sourceLang: entry.sourceLang,
+        targetLang,
+        provider: entry.provider,
+        cached: true,
+      });
+    }
+
+    const originalText = String(row.content || "").trim();
+    if (!originalText) {
+      return res.status(400).json({ error: "Message has no content to translate." });
+    }
+
+    const targetLabel = targetLang === "en" ? "English" : targetLang;
+    const translationResult = await openRouterClient.chatCompletion({
+      feature: "assistant",
+      messages: [
+        {
+          role: "system",
+          content: [
+            `Translate the user's message into clear, natural ${targetLabel}.`,
+            "Preserve all Markdown formatting (headings, bullets, bold, inline code, fenced code blocks, tables), numbers, URLs, issue keys (e.g. KRI-DK-8), numeric IDs (e.g. #314), and workspace/project proper nouns verbatim.",
+            "Output ONLY the translated text with no preamble, explanation, or quotes.",
+          ].join(" "),
+        },
+        {
+          role: "user",
+          content: originalText,
+        },
+      ],
+      workspaceId,
+      userId,
+      userEmail: req.user?.email,
+      conversationId: row.conversation_id,
+      temperature: 0.1,
+      max_tokens: 2048,
+    });
+
+    if (translationResult?.missing_api_key) {
+      return res.status(400).json({
+        error: "Add an OpenRouter API key in Settings → Usage & Limits to translate messages.",
+        missing_api_key: true,
+      });
+    }
+    if (translationResult?.quota_exceeded) {
+      return res.status(429).json({
+        error: translationResult.content || "Daily workspace token limit reached.",
+        quota_exceeded: true,
+      });
+    }
+    if (translationResult?.is_demo || !translationResult?.content?.trim()) {
+      return res.status(503).json({
+        error: "Translation is temporarily unavailable. Please try again shortly.",
+      });
+    }
+
+    const translatedText = normalizeAIContent(translationResult.content.trim());
+    const entry = {
+      text: translatedText,
+      sourceLang,
+      provider: "openrouter",
+      updatedAt: new Date().toISOString(),
+    };
+
+    await db.query(
+      `UPDATE ai_messages
+       SET metadata = jsonb_set(
+         COALESCE(metadata, '{}'::jsonb)::jsonb,
+         '{translations}',
+         COALESCE(metadata->'translations', '{}'::jsonb) || jsonb_build_object($2::text, $3::jsonb),
+         true
+       )
+       WHERE id = $1`,
+      [messageId, targetLang, JSON.stringify(entry)]
+    );
+
+    return res.json({
+      text: entry.text,
+      sourceLang: entry.sourceLang,
+      targetLang,
+      provider: "openrouter",
+      cached: false,
+      usage: translationResult.usage,
+    });
+  } catch (err) {
+    console.error("translateMessage error:", err);
+    res.status(500).json({ error: err.message || "Failed to translate message." });
   }
 };
 

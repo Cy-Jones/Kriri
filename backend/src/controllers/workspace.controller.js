@@ -124,6 +124,7 @@ exports.getCurrentWorkspace = async (req, res) => {
       ...ws,
       role: req.workspaceRole,
       plan: ws.plan || "Free",
+      current_user_id: req.user?.id ?? null,
     });
   } catch (err) {
     console.error("getCurrentWorkspace error:", err);
@@ -171,6 +172,8 @@ const {
   deleteObject,
   extractKeyFromPublicUrl,
   estimateDataUrlBytes,
+  getUserStorageQuotaBytes,
+  getUserStorageUsageBytes,
   checkUserStorageQuota,
   buildQuotaExceededPayload,
 } = require("../services/storage.service");
@@ -314,6 +317,12 @@ exports.updateCurrentWorkspace = async (req, res) => {
     default_member_role,
     notify_new_members,
     notify_workspace_activity,
+    default_task_status,
+    issue_key_prefix,
+    auto_archive_days,
+    require_assignee,
+    require_due_date,
+    ai_default_access_mode,
   } = req.body;
 
   // 1. Name validation
@@ -349,32 +358,8 @@ exports.updateCurrentWorkspace = async (req, res) => {
     }
   }
 
-  // 3. Slug validation & uniqueness
-  if (slug !== undefined) {
-    if (typeof slug !== "string") {
-      return res.status(400).json({ error: "Slug must be a string" });
-    }
-    const cleanSlug = slug.toLowerCase().trim();
-    const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-    if (!slugRegex.test(cleanSlug) || cleanSlug.length < 2 || cleanSlug.length > 60) {
-      return res.status(400).json({
-        error: "Slug must be 2-60 characters and contain only lowercase letters, numbers, and hyphens.",
-      });
-    }
-
-    const { rows: existingSlug } = await db.query(
-      "SELECT id FROM workspaces WHERE slug = $1 AND id != $2 LIMIT 1",
-      [cleanSlug, wsId],
-    );
-    if (existingSlug.length > 0) {
-      return res.status(400).json({
-        error: "This workspace URL/slug is already taken by another workspace",
-      });
-    }
-
-    updates.push(`slug = $${paramIdx++}`);
-    values.push(cleanSlug);
-  }
+  // 3. Slug is read-only in workspace settings (managed by Clerk for org workspaces)
+  // Ignore incoming slug mutations to prevent accidental URL changes.
 
   // 4. Logo URL
   if (logo_url !== undefined) {
@@ -530,6 +515,64 @@ exports.updateCurrentWorkspace = async (req, res) => {
     values.push(Boolean(notify_workspace_activity));
   }
 
+  // 16. Workflow Defaults & Issue Policies
+  if (default_task_status !== undefined) {
+    const cleanStatus = String(default_task_status).trim();
+    const validStatuses = ["Backlog", "Todo", "In Progress"];
+    if (!validStatuses.includes(cleanStatus)) {
+      return res.status(400).json({ error: "Invalid default task status selection" });
+    }
+    updates.push(`default_task_status = $${paramIdx++}`);
+    values.push(cleanStatus);
+  }
+  if (issue_key_prefix !== undefined) {
+    if (issue_key_prefix === null || String(issue_key_prefix).trim() === "") {
+      updates.push(`issue_key_prefix = NULL`);
+    } else {
+      const cleanPrefix = String(issue_key_prefix)
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "")
+        .slice(0, 6);
+      if (cleanPrefix.length < 2) {
+        return res.status(400).json({
+          error: "Issue key prefix must be 2–6 letters or numbers",
+        });
+      }
+      updates.push(`issue_key_prefix = $${paramIdx++}`);
+      values.push(cleanPrefix);
+    }
+  }
+  if (auto_archive_days !== undefined) {
+    if (auto_archive_days === null || auto_archive_days === "" || auto_archive_days === "never") {
+      updates.push(`auto_archive_days = NULL`);
+    } else {
+      const days = parseInt(auto_archive_days, 10);
+      if (![14, 30, 90].includes(days)) {
+        return res.status(400).json({
+          error: "Auto-archive window must be 14, 30, 90 days, or never",
+        });
+      }
+      updates.push(`auto_archive_days = $${paramIdx++}`);
+      values.push(days);
+    }
+  }
+  if (require_assignee !== undefined) {
+    updates.push(`require_assignee = $${paramIdx++}`);
+    values.push(Boolean(require_assignee));
+  }
+  if (require_due_date !== undefined) {
+    updates.push(`require_due_date = $${paramIdx++}`);
+    values.push(Boolean(require_due_date));
+  }
+  if (ai_default_access_mode !== undefined) {
+    const mode = String(ai_default_access_mode).trim().toLowerCase();
+    if (!["read_only", "read_write"].includes(mode)) {
+      return res.status(400).json({ error: "Invalid AI default access mode" });
+    }
+    updates.push(`ai_default_access_mode = $${paramIdx++}`);
+    values.push(mode);
+  }
+
   if (updates.length === 0) {
     return res.status(400).json({ error: "No settings provided for update" });
   }
@@ -548,17 +591,13 @@ exports.updateCurrentWorkspace = async (req, res) => {
     const { rows } = await db.query(queryText, values);
     const updatedWs = rows[0];
 
-    // Sync Clerk organization if linked
-    if (updatedWs.clerk_org_id && (name || slug)) {
+    // Sync Clerk organization name if linked (slug is read-only here)
+    if (updatedWs.clerk_org_id && name) {
       try {
         const { clerkClient } = require("@clerk/express");
-        const clerkUpdates = {};
-        if (name) clerkUpdates.name = name.trim();
-        if (slug) clerkUpdates.slug = slug.toLowerCase().trim();
-        await clerkClient.organizations.updateOrganization(
-          updatedWs.clerk_org_id,
-          clerkUpdates,
-        );
+        await clerkClient.organizations.updateOrganization(updatedWs.clerk_org_id, {
+          name: name.trim(),
+        });
       } catch (clerkErr) {
         console.warn("Clerk organization sync warning:", clerkErr.message);
       }
@@ -2193,6 +2232,259 @@ exports.deleteCurrentWorkspace = async (req, res) => {
   } catch (error) {
     console.error("Error deleting workspace:", error);
     res.status(500).json({ error: "Server error deleting workspace" });
+  }
+};
+
+exports.getWorkspaceStorage = async (req, res) => {
+  if (!req.workspace) {
+    return res.status(404).json({ error: "No active workspace context" });
+  }
+
+  try {
+    const userId = req.user?.id ?? req.workspace.owner_id;
+    const quotaBytes = getUserStorageQuotaBytes();
+    const usedBytes = await getUserStorageUsageBytes(db, userId);
+
+    const { rows: projectRows } = await db.query(
+      "SELECT id, name, resources FROM projects WHERE workspace_id = $1 ORDER BY updated_at DESC",
+      [req.workspace.id],
+    );
+
+    const files = [];
+    for (const proj of projectRows) {
+      const resources = Array.isArray(proj.resources) ? proj.resources : [];
+      for (const item of resources) {
+        if (!item || item.kind !== "file") continue;
+        const sizeBytes =
+          typeof item.size_bytes === "number" && Number.isFinite(item.size_bytes)
+            ? item.size_bytes
+            : typeof item.url === "string" && item.url.startsWith("data:")
+            ? estimateDataUrlBytes(item.url)
+            : 0;
+        files.push({
+          id: item.id,
+          project_id: proj.id,
+          project_name: proj.name,
+          title: item.title || "Untitled file",
+          url: item.url && !String(item.url).startsWith("data:") ? item.url : null,
+          content_type: item.content_type || "application/octet-stream",
+          size_bytes: sizeBytes,
+          uploaded_by: item.uploaded_by ?? null,
+          added_at: item.added_at || null,
+        });
+      }
+    }
+
+    files.sort((a, b) => new Date(b.added_at || 0).getTime() - new Date(a.added_at || 0).getTime());
+
+    res.json({
+      used_bytes: usedBytes,
+      quota_bytes: quotaBytes,
+      remaining_bytes: Math.max(0, quotaBytes - usedBytes),
+      file_count: files.length,
+      files,
+    });
+  } catch (error) {
+    console.error("getWorkspaceStorage error:", error);
+    res.status(500).json({ error: "Failed to load storage usage" });
+  }
+};
+
+exports.deleteWorkspaceStorageResource = async (req, res) => {
+  if (!req.workspace) {
+    return res.status(404).json({ error: "No active workspace context" });
+  }
+
+  const { projectId, resourceId } = req.params;
+  const roleLower = String(req.workspaceRole || "").toLowerCase();
+  const isAdminOrOwner = roleLower === "owner" || roleLower === "admin";
+
+  try {
+    const projRes = await db.query(
+      "SELECT id, resources FROM projects WHERE id = $1 AND workspace_id = $2",
+      [projectId, req.workspace.id],
+    );
+    if (projRes.rows.length === 0) {
+      return res.status(404).json({ error: "Project not found in active workspace" });
+    }
+
+    const resources = Array.isArray(projRes.rows[0].resources)
+      ? projRes.rows[0].resources
+      : [];
+    const target = resources.find((r) => r && String(r.id) === String(resourceId));
+    if (!target) {
+      return res.status(404).json({ error: "File resource not found" });
+    }
+
+    if (
+      !isAdminOrOwner &&
+      String(target.uploaded_by ?? "") !== String(req.user?.id ?? "")
+    ) {
+      return res.status(403).json({
+        error: "Only workspace admins or the file uploader can delete this file.",
+      });
+    }
+
+    const nextResources = resources.filter(
+      (r) => !(r && String(r.id) === String(resourceId)),
+    );
+    await db.query(
+      "UPDATE projects SET resources = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND workspace_id = $3",
+      [JSON.stringify(nextResources), projectId, req.workspace.id],
+    );
+
+    if (isStorageConfigured() && target.url && !String(target.url).startsWith("data:")) {
+      const key = extractKeyFromPublicUrl(target.url);
+      if (key) {
+        await deleteObject(key).catch(() => undefined);
+      }
+    }
+
+    const userId = req.user?.id ?? req.workspace.owner_id;
+    const quotaBytes = getUserStorageQuotaBytes();
+    const usedBytes = await getUserStorageUsageBytes(db, userId);
+
+    res.json({
+      success: true,
+      deleted_id: resourceId,
+      used_bytes: usedBytes,
+      quota_bytes: quotaBytes,
+      remaining_bytes: Math.max(0, quotaBytes - usedBytes),
+    });
+  } catch (error) {
+    console.error("deleteWorkspaceStorageResource error:", error);
+    res.status(500).json({ error: "Failed to delete file resource" });
+  }
+};
+
+function escapeCsvCell(value) {
+  let str = value === null || value === undefined ? "" : String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+exports.exportWorkspaceData = async (req, res) => {
+  if (!req.workspace) {
+    return res.status(404).json({ error: "No active workspace context" });
+  }
+
+  const format = String(req.query.format || "json").toLowerCase() === "csv" ? "csv" : "json";
+  const wsId = req.workspace.id;
+
+  try {
+    const [projectsRes, tasksRes] = await Promise.all([
+      db.query(
+        `SELECT id, identifier, name, status, health, progress, start_date, due_date, created_at
+         FROM projects WHERE workspace_id = $1 ORDER BY created_at DESC`,
+        [wsId],
+      ),
+      db.query(
+        `SELECT t.id, t.project_id, p.name AS project_name, p.identifier AS project_identifier,
+                t.title, t.status, t.priority, t.progress, t.estimated_hours, t.actual_hours,
+                t.start_date, t.due_date, t.created_at, t.completed_at, u.name AS assignee_name
+         FROM tasks t
+         JOIN projects p ON p.id = t.project_id
+         LEFT JOIN users u ON u.id = t.assignee_id
+         WHERE p.workspace_id = $1
+         ORDER BY t.created_at DESC`,
+        [wsId],
+      ),
+    ]);
+
+    const safeSlug = String(req.workspace.slug || `workspace-${wsId}`)
+      .replace(/[^a-z0-9-_]/gi, "-")
+      .toLowerCase();
+    const dateStamp = new Date().toISOString().slice(0, 10);
+
+    if (format === "csv") {
+      const headers = [
+        "type",
+        "id",
+        "project_name",
+        "title",
+        "status",
+        "priority",
+        "progress",
+        "estimated_hours",
+        "actual_hours",
+        "assignee",
+        "start_date",
+        "due_date",
+        "created_at",
+      ];
+      const rows = [
+        headers.join(","),
+        ...projectsRes.rows.map((p) =>
+          [
+            "project",
+            p.id,
+            p.name,
+            p.name,
+            p.status,
+            p.health,
+            p.progress,
+            "",
+            "",
+            "",
+            p.start_date,
+            p.due_date,
+            p.created_at ? new Date(p.created_at).toISOString() : "",
+          ]
+            .map(escapeCsvCell)
+            .join(","),
+        ),
+        ...tasksRes.rows.map((t) =>
+          [
+            "task",
+            t.id,
+            t.project_name,
+            t.title,
+            t.status,
+            t.priority,
+            t.progress,
+            t.estimated_hours ?? "",
+            t.actual_hours ?? "",
+            t.assignee_name,
+            t.start_date,
+            t.due_date,
+            t.created_at ? new Date(t.created_at).toISOString() : "",
+          ]
+            .map(escapeCsvCell)
+            .join(","),
+        ),
+      ];
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="kriri-${safeSlug}-${dateStamp}.csv"`,
+      );
+      return res.send(rows.join("\n"));
+    }
+
+    const payload = {
+      exported_at: new Date().toISOString(),
+      workspace: {
+        id: req.workspace.id,
+        name: req.workspace.name,
+        slug: req.workspace.slug,
+      },
+      projects: projectsRes.rows,
+      tasks: tasksRes.rows,
+    };
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="kriri-${safeSlug}-${dateStamp}.json"`,
+    );
+    return res.send(JSON.stringify(payload, null, 2));
+  } catch (error) {
+    console.error("exportWorkspaceData error:", error);
+    res.status(500).json({ error: "Failed to export workspace data" });
   }
 };
 

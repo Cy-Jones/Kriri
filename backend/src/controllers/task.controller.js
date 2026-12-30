@@ -208,12 +208,43 @@ exports.createTask = async (req, res) => {
       }
     }
 
+    // Load workspace task creation defaults & policies
+    let wsDefaults = {
+      default_task_status: "Todo",
+      require_assignee: false,
+      require_due_date: false,
+    };
+    try {
+      const wsRes = await db.query(
+        "SELECT default_task_status, require_assignee, require_due_date FROM workspaces WHERE id = $1",
+        [req.workspace.id],
+      );
+      if (wsRes.rows.length > 0) {
+        wsDefaults = { ...wsDefaults, ...wsRes.rows[0] };
+      }
+    } catch {
+      // Columns may not exist yet in older databases
+    }
+
+    if (!parent_task_id) {
+      if (wsDefaults.require_assignee && !assignee_id) {
+        return res.status(400).json({
+          error: "This workspace requires an assignee when creating a task.",
+        });
+      }
+      if (wsDefaults.require_due_date && !due_date) {
+        return res.status(400).json({
+          error: "This workspace requires a due date when creating a task.",
+        });
+      }
+    }
+
     const { rows } = await db.query(
       "INSERT INTO tasks (project_id, title, status, priority, assignee_id, description, due_date, start_date, reporter_id, parent_task_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *",
       [
         project_id,
         title,
-        status || "Todo",
+        status || wsDefaults.default_task_status || "Todo",
         priority || "Medium",
         assignee_id,
         description,

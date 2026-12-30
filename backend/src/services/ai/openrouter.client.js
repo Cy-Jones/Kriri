@@ -134,14 +134,17 @@ class OpenRouterClient {
     if (workspaceId) {
       const budgetCheck = await usageService.checkDailyBudget(workspaceId, userEmail, userId);
       if (!budgetCheck.allowed) {
-        console.warn("[OpenRouter] Daily workspace budget reached. Degrading gracefully to grounded workspace response.");
-        const demoContent = this._generateGroundedFallback(feature, messages, demoContext);
+        const message = budgetCheck.reason
+          ? `${budgetCheck.reason} You can review this in **Settings → Usage & Limits**.`
+          : `Daily workspace token limit reached (**${Number(budgetCheck.currentUsage || 0).toLocaleString()} / ${Number(budgetCheck.budget || 250000).toLocaleString()}** tokens used today). Raise the budget in **Settings → Usage & Limits → Daily token budget** or wait until the daily counter resets.`;
+        console.warn("[OpenRouter] Daily workspace budget reached. Returning clear quota message.");
         return {
-          content: demoContent,
-          model: "grounded-workspace-engine",
-          usage: { prompt_tokens: 100, completion_tokens: 250, total_tokens: 350 },
-          latencyMs: 15,
-          is_demo: true,
+          content: message,
+          model: "system-budget-limit",
+          usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+          latencyMs: 1,
+          is_demo: false,
+          quota_exceeded: true,
         };
       }
     }
@@ -210,31 +213,14 @@ class OpenRouterClient {
     const masterQuota = await rateLimiter.checkMasterDailyQuota(isCustom, isExempt);
     if (!masterQuota.allowed) {
       console.warn(
-        `[OpenRouter] Master daily free-tier limit (${masterQuota.limit} req/day) reached (${masterQuota.usedToday} used). Engaging deterministic fallback.`
+        `[OpenRouter] Master daily free-tier limit (${masterQuota.limit} req/day) reached (${masterQuota.usedToday} used). Returning clear quota message.`
       );
-      const demoContent = this._generateGroundedFallback(feature, messages, demoContext);
-      const inputTokens = 100;
-      const outputTokens = 250;
-
-      if (workspaceId) {
-        await usageService.logUsage({
-          workspaceId,
-          userId,
-          modelId: "grounded-workspace-engine",
-          feature,
-          inputTokens,
-          outputTokens,
-          latencyMs: 12,
-          status: "quota_fallback",
-        });
-      }
-
       return {
-        content: demoContent,
-        model: "grounded-workspace-engine",
-        usage: { prompt_tokens: inputTokens, completion_tokens: outputTokens, total_tokens: inputTokens + outputTokens },
-        latencyMs: 12,
-        is_demo: true,
+        content: `Daily request limit reached (**${masterQuota.usedToday} / ${masterQuota.limit}** requests today). Wait until tomorrow's reset or switch to a key with higher limits in **Settings → Usage & Limits**.`,
+        model: "system-quota-limit",
+        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+        latencyMs: 1,
+        is_demo: false,
         quota_exceeded: true,
       };
     }

@@ -59,9 +59,14 @@ export default function DatePicker({
     const year = date.getFullYear();
     const month = date.getMonth();
     const firstDay = new Date(year, month, 1);
-    const isMonFirst = (typeof window !== "undefined" ? localStorage.getItem("kriri-first-day") || "monday" : "monday") === "monday";
+    const storedFirstDay =
+      typeof window !== "undefined"
+        ? (localStorage.getItem("kriri-first-day") || "monday").toLowerCase()
+        : "monday";
+    const startOffset =
+      storedFirstDay === "monday" ? 1 : storedFirstDay === "saturday" ? 6 : 0;
     const dayOfWeek = firstDay.getDay();
-    const startingDayOfWeek = isMonFirst ? (dayOfWeek === 0 ? 6 : dayOfWeek - 1) : dayOfWeek;
+    const startingDayOfWeek = (dayOfWeek - startOffset + 7) % 7;
 
     const days = [];
     const startDate = new Date(firstDay);
@@ -244,10 +249,15 @@ export default function DatePicker({
                 </div>
               </div>
               <div className="grid grid-cols-7 gap-y-1 text-center">
-                {((typeof window !== "undefined" ? localStorage.getItem("kriri-first-day") || "monday" : "monday") === "monday"
-                  ? ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
-                  : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
-                ).map((d) => (
+                {(() => {
+                  const first =
+                    typeof window !== "undefined"
+                      ? (localStorage.getItem("kriri-first-day") || "monday").toLowerCase()
+                      : "monday";
+                  if (first === "monday") return ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+                  if (first === "saturday") return ["Sa", "Su", "Mo", "Tu", "We", "Th", "Fr"];
+                  return ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+                })().map((d) => (
                   <div key={d} className="mb-0.5 text-caption-1-medium text-text-tertiary">
                     {d}
                   </div>

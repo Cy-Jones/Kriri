@@ -21,6 +21,11 @@ router.post(
   requireMinimumRole("Viewer"),
   aiController.appendMessage,
 );
+router.post(
+  "/messages/:messageId/translate",
+  requireMinimumRole("Viewer"),
+  aiController.translateMessage,
+);
 router.patch(
   "/conversations/:conversationId",
   requireMinimumRole("Viewer"),
@@ -56,6 +61,10 @@ router.post("/tools/execute", requireMinimumRole("Viewer"), aiController.execute
 
 // Document Intelligence (RAG) (Members and above)
 router.post("/documents", requireMinimumRole("Member"), aiController.uploadDocument);
+
+// Workspace Agent Personalization Settings (persisted in PostgreSQL)
+router.get("/agent-settings", requireMinimumRole("Viewer"), aiController.getAgentSettings);
+router.patch("/agent-settings", requireMinimumRole("Member"), aiController.updateAgentSettings);
 
 // Usage Accounting & Observability Dashboard (Admin & Owner only)
 router.get("/usage", requireMinimumRole("Admin"), aiController.getUsageStats);

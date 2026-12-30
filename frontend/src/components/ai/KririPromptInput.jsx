@@ -1,4 +1,4 @@
-import React, { useRef, useMemo } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, ArrowUp, Paperclip, AtSign, PenLine, Eye, ChevronDown, Check } from "lucide-react";
 import { useOrganization } from "@clerk/react";
 import { RiTerminalLine } from "@remixicon/react";
@@ -15,6 +15,28 @@ import {
   stripTokenMarkup,
 } from "../../lib/tokenInputs";
 import { useWorkspaceRole } from "../../hooks/useWorkspaceRole";
+
+const VoiceDictationButton = lazy(() => import("./VoiceDictationButton"));
+const VoiceLanguageMenu = lazy(() => import("./VoiceLanguageMenu"));
+
+const VOICE_PACK_KEY = "kriri-voice-pack";
+const VOICE_LANG_KEY = "kriri-voice-lang";
+const VOICE_AUTODETECT_KEY = "kriri-voice-autodetect";
+
+function readVoicePrefs() {
+  if (typeof window === "undefined") {
+    return { pack: "en-ru-uk.tzf.gz", lang: "en", autoDetect: false };
+  }
+  try {
+    return {
+      pack: localStorage.getItem(VOICE_PACK_KEY) || "en-ru-uk.tzf.gz",
+      lang: localStorage.getItem(VOICE_LANG_KEY) || "en",
+      autoDetect: localStorage.getItem(VOICE_AUTODETECT_KEY) === "true",
+    };
+  } catch {
+    return { pack: "en-ru-uk.tzf.gz", lang: "en", autoDetect: false };
+  }
+}
 
 export default function KririPromptInput({
   value = "",
@@ -54,6 +76,36 @@ export default function KririPromptInput({
 
   const tokenFieldRef = useRef(null);
   const fileInputRef = useRef(null);
+  const voiceControlRef = useRef(null);
+  const [voicePrefs, setVoicePrefs] = useState(readVoicePrefs);
+  const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+
+  useEffect(() => {
+    const sync = () => setVoicePrefs(readVoicePrefs());
+    window.addEventListener("kriri-voice-prefs-changed", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("kriri-voice-prefs-changed", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  const handleVoiceLanguageChange = useCallback((pack, lang) => {
+    try {
+      localStorage.setItem(VOICE_PACK_KEY, pack);
+      localStorage.setItem(VOICE_LANG_KEY, lang);
+    } catch {}
+    setVoicePrefs((prev) => ({ ...prev, pack, lang }));
+    window.dispatchEvent(new CustomEvent("kriri-voice-prefs-changed"));
+  }, []);
+
+  const handleVoiceAutoDetectChange = useCallback((enabled) => {
+    try {
+      localStorage.setItem(VOICE_AUTODETECT_KEY, String(Boolean(enabled)));
+    } catch {}
+    setVoicePrefs((prev) => ({ ...prev, autoDetect: Boolean(enabled) }));
+    window.dispatchEvent(new CustomEvent("kriri-voice-prefs-changed"));
+  }, []);
 
   const { members, projects, tasks } = useWorkspaceTokenSources({
     organizationId: organization?.id,
@@ -126,6 +178,7 @@ export default function KririPromptInput({
   const handleSubmit = (submittedText) => {
     const target = typeof submittedText === "string" ? submittedText : value;
     if (!hasNonEmptyTokenContent(target) || loading) return;
+    voiceControlRef.current?.stopAndRelease?.();
     onSubmit?.(target);
   };
 
@@ -268,7 +321,10 @@ export default function KririPromptInput({
           side="top"
           align="start"
           sideOffset={10}
-          className="min-w-[272px]"
+          className="w-[276px] max-w-[calc(100vw-32px)]"
+          onOpenChange={(open) => {
+            if (!open) setVoicePickerOpen(false);
+          }}
           trigger={
             <button
               type="button"
@@ -283,28 +339,44 @@ export default function KririPromptInput({
             </button>
           }
         >
-          <ActionMenuItem
-            onClick={() => {
-              fileInputRef.current?.click();
-            }}
-            className="gap-2.5"
-          >
-            <Paperclip
-              size={14}
-              strokeWidth={1.85}
-              className="text-foreground-icon-secondary shrink-0"
-            />
-            <span className="whitespace-nowrap">Attach file or document</span>
-          </ActionMenuItem>
+          {!voicePickerOpen && (
+            <>
+              <ActionMenuItem
+                onClick={() => {
+                  fileInputRef.current?.click();
+                }}
+                className="gap-2.5"
+              >
+                <Paperclip
+                  size={14}
+                  strokeWidth={1.85}
+                  className="text-foreground-icon-secondary shrink-0"
+                />
+                <span className="whitespace-nowrap">Attach file or document</span>
+              </ActionMenuItem>
 
-          <ActionMenuItem onClick={handleMentionClick} className="gap-2.5">
-            <AtSign
-              size={14}
-              strokeWidth={1.85}
-              className="text-foreground-icon-secondary shrink-0"
+              <ActionMenuItem onClick={handleMentionClick} className="gap-2.5">
+                <AtSign
+                  size={14}
+                  strokeWidth={1.85}
+                  className="text-foreground-icon-secondary shrink-0"
+                />
+                <span className="whitespace-nowrap">Mention project, issue, or member</span>
+              </ActionMenuItem>
+            </>
+          )}
+
+          <Suspense fallback={null}>
+            <VoiceLanguageMenu
+              voicePack={voicePrefs.pack}
+              voiceLang={voicePrefs.lang}
+              autoDetect={voicePrefs.autoDetect}
+              isPickerOpen={voicePickerOpen}
+              onPickerOpenChange={setVoicePickerOpen}
+              onLanguageChange={handleVoiceLanguageChange}
+              onAutoDetectChange={handleVoiceAutoDetectChange}
             />
-            <span className="whitespace-nowrap">Mention project, issue, or member</span>
-          </ActionMenuItem>
+          </Suspense>
         </ActionMenu>
       </div>
 
@@ -357,6 +429,20 @@ export default function KririPromptInput({
         )}
       >
         {renderAccessModeDropdown()}
+
+        <Suspense fallback={null}>
+          <VoiceDictationButton
+            value={value}
+            onChange={onChange}
+            compact={isCompact}
+            disabled={loading}
+            voicePack={voicePrefs.pack}
+            voiceLang={voicePrefs.lang}
+            autoDetect={voicePrefs.autoDetect}
+            onLanguageChange={handleVoiceLanguageChange}
+            controlRef={voiceControlRef}
+          />
+        </Suspense>
 
         <button
           type="button"

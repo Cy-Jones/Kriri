@@ -26,6 +26,13 @@ import {
   FolderPlus,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { getAgentChatSettingsPayload } from "../lib/agentSettings";
+import {
+  clearAgentRun,
+  getActiveAgentRun,
+  startAgentRun,
+  subscribeAgentRuns,
+} from "../lib/agentRunStore";
 import { toast } from "../lib/toast";
 import KririPromptInput from "../components/ai/KririPromptInput";
 import RichTokenText from "../components/ui/RichTokenText";
@@ -33,7 +40,7 @@ import { parseAgentSubmission, hasNonEmptyTokenContent } from "../lib/tokenInput
 import InlineDecisionCard from "../components/ai/InlineDecisionCard";
 import TodoList from "../components/agents/todo-list";
 import { MessageScroller } from "../components/agents/message-scroller";
-import FormattedAIMessage from "../components/ai/FormattedAIMessage";
+import TranslatableAIMessage from "../components/ai/TranslatableAIMessage";
 import MissingApiKeyCard, { isMissingApiKeyMessage } from "../components/ai/MissingApiKeyCard";
 import ExecutiveProjectCard from "../components/ai/ExecutiveProjectCard";
 import { generatePlanForPrompt, startPlanStepper } from "../lib/agentPlanHelper";
@@ -117,6 +124,7 @@ export default function Agent() {
     }
   });
   const [loading, setLoading] = useState(false);
+  const [loadingStartedAt, setLoadingStartedAt] = useState(null);
   const [activePlan, setActivePlan] = useState(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
@@ -164,6 +172,144 @@ export default function Agent() {
   const currentConvIdRef = useRef(currentConvId);
   const isStartingNewChatRef = useRef(false);
   const skipUrlSyncForRef = useRef(null);
+  const isMountedRef = useRef(true);
+  const handledRunIdRef = useRef(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncRunState = () => {
+      const viewedConvId = currentConvId;
+      const run = getActiveAgentRun(userScopeKey, viewedConvId);
+      if (!run) {
+        setLoading(false);
+        setLoadingStartedAt(null);
+        return;
+      }
+      if (run.status === "pending") {
+        setLoading(true);
+        setLoadingStartedAt(run.startedAt);
+        if (run.pendingUserMsg) {
+          setMessages((prev) => {
+            if (prev.some((m) => String(m?.id) === String(run.pendingUserMsg.id))) {
+              return prev;
+            }
+            return [...prev, run.pendingUserMsg];
+          });
+        }
+        return;
+      }
+
+      if (handledRunIdRef.current === run.id) return;
+      handledRunIdRef.current = run.id;
+
+      if (run.status === "completed" && run.result) {
+        const res = run.result;
+        const resolvedConvId = res.conversation_id ? String(res.conversation_id) : run.convId;
+        if (res.conversation_id) {
+          if (!currentConvIdRef.current) {
+            setCurrentConvId(res.conversation_id);
+            if (isMountedRef.current && window.location.pathname === "/agent") {
+              skipUrlSyncForRef.current = String(res.conversation_id);
+              setSearchParams({ conversationId: String(res.conversation_id) }, { replace: true });
+            }
+            try {
+              localStorage.setItem(convStorageKey, String(res.conversation_id));
+              localStorage.removeItem(getDraftKey(null, userScopeKey));
+            } catch {}
+          }
+          if (res.conversation_title) {
+            setConversations((prev) => {
+              const exists = prev.some((c) => String(c.id) === String(res.conversation_id));
+              if (exists) {
+                return prev.map((c) =>
+                  String(c.id) === String(res.conversation_id)
+                    ? { ...c, title: res.conversation_title }
+                    : c
+                );
+              }
+              return [
+                {
+                  id: res.conversation_id,
+                  title: res.conversation_title,
+                  created_at: new Date().toISOString(),
+                  updated_at: new Date().toISOString(),
+                },
+                ...prev,
+              ];
+            });
+          } else {
+            loadConversations();
+          }
+        }
+
+        let meta = res.message?.metadata;
+        if (typeof meta === "string") {
+          try {
+            meta = JSON.parse(meta);
+          } catch {}
+        }
+        const assistantMsg = {
+          id: res.message?.id || `ai-${Date.now()}`,
+          role: "assistant",
+          content: res.message?.content || "Action completed successfully.",
+          plan: stepperRef.current?.finish() || null,
+          card: meta?.card || null,
+          createdProject: meta?.createdProject || null,
+          createdTask: meta?.createdTask || null,
+          requiresProject: meta?.requiresProject || false,
+        };
+        setActivePlan(null);
+        setMessages((prev) => {
+          const alreadyHasUser =
+            run.pendingUserMsg &&
+            prev.some(
+              (m) =>
+                String(m?.id) === String(run.pendingUserMsg.id) ||
+                (m?.role === "user" &&
+                  String(m?.content || "").trim() === String(run.pendingUserMsg.content || "").trim() &&
+                  prev.indexOf(m) >= Math.max(0, prev.length - 3))
+            );
+          const withUser =
+            run.pendingUserMsg && !alreadyHasUser
+              ? [...prev, run.pendingUserMsg]
+              : prev;
+          if (withUser.some((m) => String(m?.id) === String(assistantMsg.id))) {
+            return withUser;
+          }
+          return [...withUser, assistantMsg];
+        });
+        setLoading(false);
+        setLoadingStartedAt(null);
+        clearAgentRun(userScopeKey, viewedConvId, run.id);
+        if (resolvedConvId && resolvedConvId !== viewedConvId) {
+          clearAgentRun(userScopeKey, resolvedConvId, run.id);
+        }
+      } else if (run.status === "error") {
+        stepperRef.current?.cancel();
+        setActivePlan(null);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            role: "assistant",
+            content: `⚠️ ${run.error || "Failed to reach AI engine."}`,
+          },
+        ]);
+        setLoading(false);
+        setLoadingStartedAt(null);
+        clearAgentRun(userScopeKey, viewedConvId, run.id);
+      }
+    };
+
+    syncRunState();
+    return subscribeAgentRuns(syncRunState);
+  }, [userScopeKey, currentConvId, convStorageKey, setSearchParams]);
 
   useEffect(() => {
     currentConvIdRef.current = currentConvId;
@@ -286,18 +432,27 @@ export default function Agent() {
     const savedConvId = localStorage.getItem(convStorageKey);
 
     loadConversations().then((list) => {
-      if (urlCid) {
-        const matched = Array.isArray(list)
-          ? list.find((c) => String(c.id) === String(urlCid))
-          : null;
-        selectConversation(matched ? matched.id : urlCid);
+      const targetCid = urlCid || (savedConvId && savedConvId !== "null" && savedConvId !== "undefined" ? savedConvId : null);
+      const pendingNewRun = getActiveAgentRun(userScopeKey, null);
+      if (!urlCid && pendingNewRun?.status === "pending") {
+        currentConvIdRef.current = null;
+    setCurrentConvId(null);
+        setLoading(true);
+        setLoadingStartedAt(pendingNewRun.startedAt);
+        if (pendingNewRun.pendingUserMsg) {
+          setMessages((prev) =>
+            prev.some((m) => String(m?.id) === String(pendingNewRun.pendingUserMsg.id))
+              ? prev
+              : [...prev, pendingNewRun.pendingUserMsg]
+          );
+        }
         return;
       }
-      if (savedConvId && savedConvId !== "null" && savedConvId !== "undefined") {
+      if (targetCid) {
         const matched = Array.isArray(list)
-          ? list.find((c) => String(c.id) === String(savedConvId))
+          ? list.find((c) => String(c.id) === String(targetCid))
           : null;
-        selectConversation(matched ? matched.id : savedConvId);
+        selectConversation(matched ? matched.id : targetCid);
         return;
       }
       // If user had no active conversation selected in this workspace, restore their most recent conversation
@@ -341,12 +496,14 @@ export default function Agent() {
           selectConversation(savedConvId);
         } else {
           setMessages([]);
-          setCurrentConvId(null);
+          currentConvIdRef.current = null;
+    setCurrentConvId(null);
           setActivePlan(null);
         }
       } catch (e) {
         setMessages([]);
-        setCurrentConvId(null);
+        currentConvIdRef.current = null;
+    setCurrentConvId(null);
         setActivePlan(null);
         setInput("");
       }
@@ -431,7 +588,12 @@ export default function Agent() {
     const savedDraft = localStorage.getItem(newDraftKey) || "";
     setInput(savedDraft);
 
+    currentConvIdRef.current = convId;
     setCurrentConvId(convId);
+    const targetRun = getActiveAgentRun(userScopeKey, convId);
+    setLoading(targetRun?.status === "pending");
+    setLoadingStartedAt(targetRun?.status === "pending" ? targetRun.startedAt : null);
+    setActivePlan(null);
     try {
       localStorage.setItem(convStorageKey, String(convId));
     } catch {}
@@ -453,6 +615,7 @@ export default function Agent() {
         }
         return {
           ...m,
+          metadata: meta,
           card: meta?.card || m.card,
           plan: meta?.plan || m.plan,
           createdProject: meta?.createdProject || m.createdProject,
@@ -462,12 +625,29 @@ export default function Agent() {
           cardConfirmed: meta?.cardConfirmed !== undefined ? meta.cardConfirmed : (m.cardConfirmed || false),
         };
       });
-      setMessages(unpacked);
+      if (String(currentConvIdRef.current || "") !== String(convId || "")) return;
+      const pendingRun = getActiveAgentRun(userScopeKey, convId);
+      if (
+        pendingRun?.status === "pending" &&
+        pendingRun.pendingUserMsg
+      ) {
+        const alreadySaved = unpacked.some(
+          (m) => m.role === "user" && String(m.content || "").trim() === String(pendingRun.pendingUserMsg.content || "").trim()
+        );
+        setMessages(alreadySaved ? unpacked : [...unpacked, pendingRun.pendingUserMsg]);
+        setLoading(true);
+        setLoadingStartedAt(pendingRun.startedAt);
+      } else {
+        setMessages(unpacked);
+        setLoading(false);
+        setLoadingStartedAt(null);
+      }
     } catch (err) {
       console.error("Failed to load messages:", err);
       // Only clear if conversation was permanently not found (404)
       if (err.status === 404 || err.response?.status === 404) {
-        setCurrentConvId(null);
+        currentConvIdRef.current = null;
+    setCurrentConvId(null);
         setMessages([]);
         try {
           localStorage.removeItem(msgStorageKey);
@@ -499,9 +679,13 @@ export default function Agent() {
     const savedDraft = localStorage.getItem(newDraftKey) || "";
     setInput(savedDraft);
 
+    currentConvIdRef.current = null;
     setCurrentConvId(null);
     setMessages([]);
     setActivePlan(null);
+    const newChatRun = getActiveAgentRun(userScopeKey, null);
+    setLoading(newChatRun?.status === "pending");
+    setLoadingStartedAt(newChatRun?.status === "pending" ? newChatRun.startedAt : null);
     setIsDropdownOpen(false);
     try {
       localStorage.removeItem(msgStorageKey);
@@ -710,89 +894,24 @@ export default function Agent() {
 
     setLoading(true);
 
-    try {
-      const res = await api.post("/ai/chat", {
-        message: rawMessage,
-        command: command || undefined,
-        mentions,
-        project_id: mentionedProjectId || undefined,
-        conversation_id: currentConvId,
-        access_mode: effectiveAccessMode,
-      });
+    const runPromise = api.post("/ai/chat", {
+      message: rawMessage,
+      command: command || undefined,
+      mentions,
+      project_id: mentionedProjectId || undefined,
+      conversation_id: currentConvId,
+      access_mode: effectiveAccessMode,
+      ...getAgentChatSettingsPayload(),
+    });
 
-      if (res.conversation_id) {
-        if (!currentConvId) {
-          setCurrentConvId(res.conversation_id);
-          skipUrlSyncForRef.current = String(res.conversation_id);
-          setSearchParams({ conversationId: String(res.conversation_id) }, { replace: true });
-          try {
-            localStorage.setItem(convStorageKey, String(res.conversation_id));
-            localStorage.removeItem(getDraftKey(null, userScopeKey));
-          } catch {}
-        }
-        if (res.conversation_title) {
-          setConversations((prev) => {
-            const exists = prev.some((c) => c.id === res.conversation_id);
-            if (exists) {
-              return prev.map((c) =>
-                c.id === res.conversation_id ? { ...c, title: res.conversation_title } : c
-              );
-            }
-            return [
-              {
-                id: res.conversation_id,
-                title: res.conversation_title,
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-              },
-              ...prev,
-            ];
-          });
-          window.dispatchEvent(new CustomEvent("kriri-agent-conversations-changed"));
-        } else {
-          loadConversations();
-        }
-      }
-
-      const completedPlan = planItems.length > 0
-        ? (stepperRef.current?.finish() || planItems.map(p => ({ ...p, status: "completed" })))
-        : null;
-      setActivePlan(null);
-
-      let meta = res.message?.metadata;
-      if (typeof meta === "string") {
-        try {
-          meta = JSON.parse(meta);
-        } catch {}
-      }
-
-      const assistantMsg = {
-        id: res.message?.id || `ai-${Date.now()}`,
-        role: "assistant",
-        content: res.message?.content || "Action completed successfully.",
-        plan: completedPlan,
-        card: meta?.card || null,
-        createdProject: meta?.createdProject || null,
-        createdTask: meta?.createdTask || null,
-        requiresProject: meta?.requiresProject || false,
-      };
-
-      setMessages((prev) => [...prev, assistantMsg]);
-    } catch (err) {
-      stepperRef.current?.cancel();
-      setActivePlan(null);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: "assistant",
-          content: `⚠️ ${err.message || "Failed to reach AI engine."}`,
-        },
-      ]);
-    } finally {
-      setLoading(false);
-      setActivePlan(null);
-    }
+    startAgentRun({
+      scopeKey: userScopeKey,
+      convId: currentConvId,
+      pendingUserMsg: userMsg,
+      convStorageKey,
+      msgStorageKey,
+      runPromise,
+    });
   };
 
   // Handle URL deep-linked prompt (e.g. from Command Palette or shortcuts)
@@ -1294,7 +1413,7 @@ export default function Agent() {
   };
 
   const currentTitle =
-    conversations.find((c) => c.id === currentConvId)?.title || "New chat";
+    conversations.find((c) => String(c.id) === String(currentConvId))?.title || "New chat";
 
   if (organization && (isGuest || !canUseAIReadOnly)) {
     return (
@@ -1602,7 +1721,28 @@ export default function Agent() {
                         {msg.missing_api_key || isMissingApiKeyMessage(msg.content) ? (
                           <MissingApiKeyCard />
                         ) : (
-                          <FormattedAIMessage content={msg.content} />
+                          <TranslatableAIMessage
+                            message={msg}
+                            onTranslationSaved={(msgId, lang, entry) => {
+                              setMessages((prev) =>
+                                prev.map((m) => {
+                                  if (String(m.id) !== String(msgId)) return m;
+                                  const prevMeta =
+                                    m.metadata && typeof m.metadata === "object" ? m.metadata : {};
+                                  return {
+                                    ...m,
+                                    metadata: {
+                                      ...prevMeta,
+                                      translations: {
+                                        ...(prevMeta.translations || {}),
+                                        [lang]: entry,
+                                      },
+                                    },
+                                  };
+                                })
+                              );
+                            }}
+                          />
                         )}
                       </div>
                     )
@@ -1709,7 +1849,12 @@ export default function Agent() {
                       collapseOnComplete={false}
                     />
                   ) : (
-                    <AgentThinking variant="wave" label="Thinking" className="py-2" />
+                    <AgentThinking
+                      variant="wave"
+                      label="Thinking"
+                      startedAt={loadingStartedAt ?? undefined}
+                      className="py-2"
+                    />
                   )}
                 </div>
               )}

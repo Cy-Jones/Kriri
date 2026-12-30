@@ -244,6 +244,29 @@ const request = async (endpoint, options = {}) => {
   return res.json();
 };
 
+const downloadFile = async (endpoint, fallbackFilename = "download") => {
+  const token = await getToken(false);
+  const activeWsId = getActiveWorkspaceId();
+  const url = API_BASE_URL ? `${API_BASE_URL}${endpoint}` : `/api${endpoint}`;
+  const res = await fetch(url, {
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(activeWsId ? { "x-workspace-id": activeWsId } : {}),
+    },
+    credentials: "include",
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    const error = new Error(errorData.error || `Export failed (${res.status})`);
+    error.status = res.status;
+    throw error;
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get("content-disposition") || "";
+  const match = cd.match(/filename="?([^"]+)"?/i);
+  return { blob, filename: match?.[1] || fallbackFilename };
+};
+
 const invalidateMutationCache = (endpoint) => {
   const parts = (endpoint || "").split("?")[0].split("/").filter(Boolean);
   const prefix = parts.length > 0 ? `/${parts[0]}` : "";
@@ -258,6 +281,7 @@ const invalidateMutationCache = (endpoint) => {
 };
 
 export const api = {
+  download: downloadFile,
   getCached: (endpoint) => {
     const cacheKey = `${activeAuthScope}:${endpoint}`;
     const cached = apiCache.get(cacheKey);

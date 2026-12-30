@@ -16,14 +16,18 @@ import {
   Plus,
 } from "lucide-react";
 import {
-  RiAlertLine,
   RiArrowLeftLine,
   RiArrowLeftSLine,
   RiBuildingLine,
+  RiCheckLine,
   RiEqualizer3Line,
+  RiHardDrive2Line,
   RiLineChartLine,
+  RiLogoutBoxRLine,
   RiMenuLine,
+  RiRestartLine,
   RiSideBarLine,
+  RiSparklingLine,
   RiUser3Line,
 } from "@remixicon/react";
 import { Button as AriaButton } from "react-aria-components";
@@ -40,21 +44,33 @@ import AISettingsView from "../components/ai/AISettingsView";
 const AIAssistantModal = lazy(() => import("../components/ai/AIAssistantModal"));
 import { KririAgentIcon } from "../components/ai/KririAgentIcon";
 import { copyTextToClipboard } from "@/lib/use-copy-feedback";
-import { api, setActiveWorkspaceId, clearUserSessionData } from "@/lib/api";
-import { clearActiveThemeStorage } from "../lib/userTheme";
+import { api, setActiveWorkspaceId } from "@/lib/api";
+import {
+  DEFAULT_AGENT_INSTRUCTIONS as SHARED_DEFAULT_AGENT_INSTRUCTIONS,
+  writeAgentSettingsCache,
+} from "../lib/agentSettings";
 import { sileo } from "sileo";
 import { playUiSound } from "@/lib/sound";
 import { Button } from "@/components/base/buttons/button";
+import { Chip } from "@/components/base/badges/chip";
+import { InputBase, TextField } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
-import { Skeleton } from "@/components/base/skeleton/skeleton";
-import WorkspaceGeneralSettings from "../components/settings/WorkspaceGeneralSettings";
 import {
-  ClerkCard,
-  ClerkSection,
-  ClerkRow,
-  ClerkSelect,
-  ClerkSwitch,
-} from "../components/settings/ClerkFormControls";
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@/components/base/segmented-control/segmented-control";
+import { Select, SelectItem } from "@/components/base/select/select";
+import { Skeleton } from "@/components/base/skeleton/skeleton";
+import { Switch } from "@/components/base/switch/switch";
+import { TextareaBase } from "@/components/base/textarea/textarea";
+import {
+  SettingsCard,
+  SettingsRow,
+  SettingsSectionLabel,
+} from "@/components/application/settings/settings-rows";
+import WorkspaceGeneralSettings from "../components/settings/WorkspaceGeneralSettings";
+import WorkspaceStorageSettings from "../components/settings/WorkspaceStorageSettings";
+import { cx } from "@/utils/cx";
 
 const formatKririSlug = (raw) => {
   let text = (raw || "workspace")
@@ -99,7 +115,7 @@ export default function Settings() {
       if (lower === "ai") return "agent";
       if (lower === "connected-accounts" || lower === "connected" || lower === "accounts" || lower === "security" || lower === "profile") return "profile";
       if (lower === "general" || lower === "members" || lower === "organization") return "organization";
-      if (lower === "preferences" || lower === "appearance" || lower === "notifications" || lower === "shortcuts") {
+      if (lower === "danger" || lower === "preferences" || lower === "appearance" || lower === "notifications" || lower === "shortcuts") {
         return isGuest ? "profile" : "organization";
       }
       return tabParam;
@@ -109,8 +125,8 @@ export default function Settings() {
     if (path.includes("organization") || path.includes("general") || path.includes("members")) return "organization";
     if (path.includes("agent")) return "agent";
     if (path.includes("usage")) return "usage";
+    if (path.includes("storage")) return "storage";
     if (path.includes("ai")) return "agent";
-    if (path.includes("danger")) return "danger";
     return isGuest ? "profile" : "organization";
   }, [searchParams, location.pathname, isGuest]);
 
@@ -162,7 +178,7 @@ export default function Settings() {
 
   const { organization, membership, isLoaded: isOrgLoaded } = useOrganization();
   const { user, isLoaded: isUserLoaded } = useUser();
-  const { openUserProfile, openCreateOrganization, signOut, setActive } = useClerk();
+  const { openUserProfile, openCreateOrganization, setActive } = useClerk();
 
   // Clerk Sensitive Action Reverification Handlers
   const createExternalAccountWithReverification = useReverification((params) =>
@@ -176,9 +192,6 @@ export default function Settings() {
   );
   const destroyEmailAddressWithReverification = useReverification((emailObj) =>
     emailObj?.destroy()
-  );
-  const destroyOrganizationWithReverification = useReverification((org) =>
-    org?.destroy()
   );
 
   const primaryEmail = useMemo(() => {
@@ -238,14 +251,20 @@ export default function Settings() {
   const [profileError, setProfileError] = useState(null);
 
   // Agent Personalization State
+  const LEGACY_AGENT_INSTRUCTIONS =
+    "Focus on clean code, idiomatic React and Tailwind CSS patterns, and concise explanations.";
+  const DEFAULT_AGENT_INSTRUCTIONS =
+    "Break work into clear tasks with owners, priorities, and target dates. Keep status updates concise and action-oriented.";
+
   const [agentTone, setAgentTone] = useState(() => {
     return localStorage.getItem("kriri-agent-tone") || "concise";
   });
   const [agentInstructions, setAgentInstructions] = useState(() => {
-    return (
-      localStorage.getItem("kriri-agent-instructions") ||
-      "Focus on clean code, idiomatic React and Tailwind CSS patterns, and concise explanations."
-    );
+    const saved = localStorage.getItem("kriri-agent-instructions");
+    if (!saved || saved === LEGACY_AGENT_INSTRUCTIONS) {
+      return DEFAULT_AGENT_INSTRUCTIONS;
+    }
+    return saved;
   });
   const [agentReasoningDepth, setAgentReasoningDepth] = useState(() => {
     return localStorage.getItem("kriri-agent-reasoning-depth") || "balanced";
@@ -268,34 +287,55 @@ export default function Settings() {
   const [isSavingAgent, setIsSavingAgent] = useState(false);
   const [agentSavedSuccess, setAgentSavedSuccess] = useState(false);
 
-  const handleSaveAgent = () => {
+  const handleSaveAgent = async () => {
     setIsSavingAgent(true);
-    localStorage.setItem("kriri-agent-tone", agentTone);
-    localStorage.setItem("kriri-agent-instructions", agentInstructions);
-    localStorage.setItem("kriri-agent-reasoning-depth", agentReasoningDepth);
-    localStorage.setItem("kriri-agent-auto-subtasks", String(agentAutoSubtasks));
-    localStorage.setItem("kriri-agent-arch-blueprints", String(agentArchBlueprints));
-    localStorage.setItem("kriri-agent-clarifying-decisions", String(agentClarifyingDecisions));
-    localStorage.setItem("kriri-agent-proactive-risk", String(agentProactiveRisk));
-    localStorage.setItem("kriri-agent-memory", String(agentMemory));
+    try {
+      const payload = {
+        tone: agentTone,
+        custom_instructions: agentInstructions,
+        reasoning_depth: agentReasoningDepth,
+        auto_subtasks: agentAutoSubtasks,
+        arch_blueprints: agentArchBlueprints,
+        clarifying_decisions: agentClarifyingDecisions,
+        proactive_risk: agentProactiveRisk,
+        cross_session_memory: agentMemory,
+      };
+      const res = await api.patch("/ai/agent-settings", payload);
+      const saved = res?.settings || payload;
+      setAgentTone(saved.tone || "concise");
+      setAgentInstructions(
+        typeof saved.custom_instructions === "string"
+          ? saved.custom_instructions
+          : SHARED_DEFAULT_AGENT_INSTRUCTIONS,
+      );
+      setAgentReasoningDepth(saved.reasoning_depth || "balanced");
+      setAgentAutoSubtasks(saved.auto_subtasks !== false);
+      setAgentArchBlueprints(saved.arch_blueprints !== false);
+      setAgentClarifyingDecisions(saved.clarifying_decisions !== false);
+      setAgentProactiveRisk(saved.proactive_risk !== false);
+      setAgentMemory(saved.cross_session_memory !== false);
+      writeAgentSettingsCache(saved);
 
-    setTimeout(() => {
-      setIsSavingAgent(false);
       setAgentSavedSuccess(true);
       playUiSound("success");
       sileo.success({
-        title: "Agent personalization saved",
-        description: "Your workspace AI instructions and persona are now active.",
+        title: "Agent settings saved",
+        description: "Synced to your workspace across devices.",
       });
       setTimeout(() => setAgentSavedSuccess(false), 3000);
-    }, 250);
+    } catch (err) {
+      sileo.error({
+        title: "Could not save Agent settings",
+        description: err?.message || "Please try again.",
+      });
+    } finally {
+      setIsSavingAgent(false);
+    }
   };
 
   const handleResetAgent = () => {
     setAgentTone("concise");
-    setAgentInstructions(
-      "Focus on clean code, idiomatic React and Tailwind CSS patterns, and concise explanations."
-    );
+    setAgentInstructions(DEFAULT_AGENT_INSTRUCTIONS);
     setAgentReasoningDepth("balanced");
     setAgentAutoSubtasks(true);
     setAgentArchBlueprints(true);
@@ -380,10 +420,34 @@ export default function Settings() {
       .catch((err) => {
         console.warn("Could not load current workspace:", err.message);
       });
+    if (!isGuest) {
+      api
+        .get("/ai/agent-settings", { force: true })
+        .then((res) => {
+          const s = res?.settings;
+          if (!active || !s) return;
+          setAgentTone(s.tone || "concise");
+          setAgentInstructions(
+            typeof s.custom_instructions === "string"
+              ? s.custom_instructions
+              : SHARED_DEFAULT_AGENT_INSTRUCTIONS,
+          );
+          setAgentReasoningDepth(s.reasoning_depth || "balanced");
+          setAgentAutoSubtasks(s.auto_subtasks !== false);
+          setAgentArchBlueprints(s.arch_blueprints !== false);
+          setAgentClarifyingDecisions(s.clarifying_decisions !== false);
+          setAgentProactiveRisk(s.proactive_risk !== false);
+          setAgentMemory(s.cross_session_memory !== false);
+          writeAgentSettingsCache(s);
+        })
+        .catch(() => {
+          // Keep warm localStorage defaults if request is unavailable
+        });
+    }
     return () => {
       active = false;
     };
-  }, [organization?.id]);
+  }, [organization?.id, isGuest]);
 
   useEffect(() => {
     if (organization?.name) {
@@ -450,114 +514,6 @@ export default function Settings() {
       setOrgError(err.message || "Failed to update workspace name");
     } finally {
       setIsSavingOrg(false);
-    }
-  };
-
-  // Deletion modals state
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [isDeletingWorkspace, setIsDeletingWorkspace] = useState(false);
-
-  const isOrgWorkspace = Boolean(organization);
-  const isOwnerOrAdmin =
-    isOrgWorkspace &&
-    (membership?.role === "org:admin" ||
-      currentWorkspace?.role === "Owner" ||
-      currentWorkspace?.role === "Admin" ||
-      organization?.creatorId === user?.id);
-
-  const handleDeleteWorkspaceClick = () => {
-    if (!isOrgWorkspace) {
-      sileo.info({
-        title: "Personal Workspace",
-        description:
-          "Personal workspaces cannot be deleted as they are bound to your user account.",
-      });
-      return;
-    }
-    if (!isOwnerOrAdmin) {
-      sileo.warning({
-        title: "Action restricted",
-        description:
-          "Only the workspace owner or administrator can delete this workspace.",
-      });
-      return;
-    }
-    setIsDeleteModalOpen(true);
-  };
-
-  const handleConfirmDeleteWorkspace = async () => {
-    setIsDeletingWorkspace(true);
-    const workspaceTitle = workspaceName || organization?.name || "Workspace";
-    try {
-      if (organization?.destroy) {
-        await destroyOrganizationWithReverification(organization);
-      }
-      await api.delete("/workspaces/current");
-      setActiveWorkspaceId(null);
-      if (setActive) {
-        try {
-          await setActive({ organization: null });
-        } catch (setActiveErr) {
-          console.warn("Clerk setActive to personal error:", setActiveErr);
-        }
-      }
-      setIsDeleteModalOpen(false);
-      sileo.success({
-        title: "Workspace deleted",
-        description: `"${workspaceTitle}" has been permanently removed.`,
-      });
-      navigate("/dashboard");
-      window.location.reload();
-    } catch (err) {
-      if (isReverificationCancelledError(err) || err?.code === "reverification_cancelled") {
-        return;
-      }
-      console.error("Failed to delete workspace:", err);
-      sileo.error({
-        title: "Deletion failed",
-        description: err.message || "Failed to delete workspace.",
-      });
-    } finally {
-      setIsDeletingWorkspace(false);
-    }
-  };
-
-  const [isDeleteAccountModalOpen, setIsDeleteAccountModalOpen] = useState(false);
-  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
-
-  const userEmail =
-    user?.primaryEmailAddress?.emailAddress ||
-    user?.emailAddresses?.[0]?.emailAddress ||
-    "";
-
-  const handleConfirmDeleteAccount = async () => {
-    setIsDeletingAccount(true);
-    try {
-      await api.delete("/auth/account");
-      if (user?.delete) {
-        try {
-          await user.delete();
-        } catch (clerkErr) {
-          console.warn("Clerk user.delete note:", clerkErr);
-        }
-      }
-      setActiveWorkspaceId(null);
-      setIsDeleteAccountModalOpen(false);
-      sileo.success({
-        title: "Account deleted",
-        description: "Your account and data have been removed.",
-      });
-      clearUserSessionData();
-      clearActiveThemeStorage();
-      signOut(() => navigate("/"));
-    } catch (err) {
-      console.error("Failed to delete account:", err);
-      sileo.error({
-        title: "Account deletion failed",
-        description: err.message || "Failed to delete account.",
-      });
-    } finally {
-      setIsDeletingAccount(false);
     }
   };
 
@@ -1033,7 +989,17 @@ export default function Settings() {
       setActiveTab(safeTab);
       setSearchParams({ tab: safeTab }, { replace: true });
     }
-  }, [activeTab, isAdminOrOwner, isGuest, setSearchParams]);
+    if (activeTab === "storage" && (isGuest || isReadOnly)) {
+      const safeTab = isGuest ? "profile" : "organization";
+      setActiveTab(safeTab);
+      setSearchParams({ tab: safeTab }, { replace: true });
+    }
+    if (activeTab === "danger") {
+      const safeTab = isGuest ? "profile" : "organization";
+      setActiveTab(safeTab);
+      setSearchParams({ tab: safeTab }, { replace: true });
+    }
+  }, [activeTab, isAdminOrOwner, isGuest, isReadOnly, setSearchParams]);
 
   useEffect(() => {
     if (isGuest && !searchParams.get("tab") && activeTab === "organization") {
@@ -1112,7 +1078,7 @@ export default function Settings() {
     if (isPersonalWorkspace) {
       return {
         title: "Cannot Leave Personal Workspace",
-        message: "You cannot leave your personal workspace because you are the sole owner. Personal workspaces are permanently bound to your account. If you wish to delete your account entirely, navigate to the Danger Zone.",
+        message: "You cannot leave your personal workspace because you are the sole owner. Personal workspaces are permanently bound to your account. If you wish to delete your account entirely, navigate to Account & Security → Security.",
         confirmText: "Understood",
         cancelText: null,
         isBlocked: true,
@@ -1220,18 +1186,6 @@ export default function Settings() {
           keywords:
             "name email avatar picture user account credentials title username google github oauth connected accounts security authentication login",
         },
-        ...(isGuest
-          ? [
-              {
-                key: "danger",
-                label: "Danger Zone",
-                icon: RiAlertLine,
-                href: "/settings?tab=danger",
-                onClick: () => handleSelectTab("danger"),
-                keywords: "delete remove erase account permanent",
-              },
-            ]
-          : []),
       ],
     };
 
@@ -1275,14 +1229,19 @@ export default function Settings() {
                 },
               ]
             : []),
-          {
-            key: "danger",
-            label: "Danger Zone",
-            icon: RiAlertLine,
-            href: "/settings?tab=danger",
-            onClick: () => handleSelectTab("danger"),
-            keywords: "delete remove erase workspace account permanent",
-          },
+          ...(!isGuest && !isReadOnly
+            ? [
+                {
+                  key: "storage",
+                  label: "Storage",
+                  icon: RiHardDrive2Line,
+                  href: "/settings?tab=storage",
+                  onClick: () => handleSelectTab("storage"),
+                  keywords:
+                    "storage quota 250mb files uploads attachments resources export csv json backup",
+                },
+              ]
+            : []),
         ],
       },
       accountSection,
@@ -1327,27 +1286,41 @@ export default function Settings() {
   const settingsWorkspaceName =
     organization?.name || workspaceName || "Personal Workspace";
   const settingsWorkspaceInitial = settingsWorkspaceName.trim().charAt(0).toUpperCase() || "W";
+  const settingsWorkspaceLogo =
+    organization?.imageUrl || currentWorkspace?.logo_url || null;
+  const settingsMemberCount =
+    currentWorkspace?.member_count || organization?.membersCount || null;
+  const settingsWorkspaceRole = organization
+    ? `${authoritativeRole || userRole || "Member"}${
+        settingsMemberCount ? ` · ${settingsMemberCount} ${settingsMemberCount === 1 ? "member" : "members"}` : ""
+      }`
+    : "Personal workspace";
   const settingsSidebarFooter = isSidebarCollapsed ? null : (
-    <div className="rounded-xl border border-border-button-default bg-background-primary-default p-2.5 flex items-center gap-2.5">
-      <div
-        className="size-8 rounded-lg border flex items-center justify-center text-[13px] font-semibold shrink-0"
-        style={{
-          backgroundColor: "var(--kriri-accent-soft)",
-          borderColor: "var(--kriri-accent-border)",
-          color: "var(--kriri-accent-text)",
-        }}
-      >
-        {settingsWorkspaceInitial}
-      </div>
-      <div className="min-w-0 flex flex-col">
-        <span className="text-[12.5px] font-medium text-text-primary truncate leading-tight">
+    <button
+      type="button"
+      onClick={() => handleSelectTab(isGuest ? "profile" : "organization")}
+      className="flex w-full cursor-pointer items-center gap-2.5 rounded-2lg p-1.5 text-start transition-colors hover:bg-background-secondary-hover outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+    >
+      {settingsWorkspaceLogo ? (
+        <img
+          src={settingsWorkspaceLogo}
+          alt={settingsWorkspaceName}
+          className="size-8 shrink-0 rounded-lg object-cover"
+        />
+      ) : (
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-background-tertiary-default text-body-2-semibold text-text-primary">
+          {settingsWorkspaceInitial}
+        </span>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-body-2-medium text-text-primary leading-tight">
           {settingsWorkspaceName}
         </span>
-        <span className="text-[11px] text-text-tertiary truncate leading-tight mt-0.5 capitalize">
-          {organization ? `${userRole || "member"} role` : "Personal workspace"}
+        <span className="truncate text-caption-1-regular text-text-secondary leading-tight mt-0.5">
+          {settingsWorkspaceRole}
         </span>
       </div>
-    </div>
+    </button>
   );
 
   const memberCode = useMemo(() => {
@@ -1571,154 +1544,131 @@ export default function Settings() {
                       url="workspace"
                       labelIcon={<Building size={16} />}
                     >
-                      <div className="space-y-6 animate-in fade-in duration-200 pb-16">
-                        <div className="pb-4 border-b border-border-subtle">
-                          <h3 className="text-[15px] font-semibold text-foreground tracking-tight">
+                      <div className="flex w-full flex-col gap-6 pb-12">
+                        <div className="flex flex-col gap-0.5">
+                          <h3 className="text-title-3-medium text-text-primary">
                             Workspace Profile
                           </h3>
-                          <p className="text-[12px] text-text-muted mt-0.5">
+                          <p className="text-body-2-regular text-text-secondary">
                             Configure your role and handle within this Kriri workspace.
                           </p>
                         </div>
 
-                        <div className="space-y-1">
-                          <div className="pt-2 pb-2">
-                            <h4 className="text-[13px] font-semibold text-foreground">
-                              Role & Identity
-                            </h4>
-                          </div>
-
-                          <div className="divide-y divide-border-subtle border-t border-b border-border-subtle">
-                            {/* 1. Title & Role */}
-                            <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                              <div className="space-y-0.5 max-w-sm">
-                                <span className="text-[13px] font-medium text-foreground block">
-                                  Title
-                                </span>
-                                <span className="text-[11.5px] text-text-muted block">
-                                  Your job title or workspace role
-                                </span>
+                        <div className="flex flex-col gap-2">
+                          <SettingsSectionLabel>Role & Identity</SettingsSectionLabel>
+                          <SettingsCard>
+                            <SettingsRow
+                              label="Title"
+                              description="Your job title or workspace role."
+                            >
+                              <div className="w-full sm:w-[240px]">
+                                <TextField
+                                  aria-label="Job title"
+                                  value={jobTitle}
+                                  onChange={(val) => handleJobTitleChange({ target: { value: val } })}
+                                >
+                                  <InputBase
+                                    size="small"
+                                    placeholder="Software engineer"
+                                    onBlur={handleSaveJobTitle}
+                                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                                  />
+                                </TextField>
                               </div>
-                              <input
-                                type="text"
-                                aria-label="Job title"
-                                value={jobTitle}
-                                onChange={handleJobTitleChange}
-                                onBlur={handleSaveJobTitle}
-                                onKeyDown={(e) => e.key === "Enter" && e.target.blur()}
-                                placeholder="Software engineer"
-                                className="h-8 px-2.5 rounded-lg bg-surface-hover border border-border text-[12px] text-foreground placeholder:text-text-muted focus:outline-none focus:border-accent w-full sm:w-60 transition-colors shrink-0"
-                              />
-                            </div>
+                            </SettingsRow>
 
-                            {/* 2. Username */}
-                            <div className="py-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                              <div className="space-y-0.5 max-w-sm">
-                                <span className="text-[13px] font-medium text-foreground block">
-                                  Username
-                                </span>
-                                <span className="text-[11.5px] text-text-muted block">
-                                  Used for team mentions, comments, and project assignment tags
-                                </span>
-                              </div>
-                              <div className="flex flex-col items-start sm:items-end w-full sm:w-auto">
-                                <div className="relative w-full sm:w-60 shrink-0">
-                                  <input
-                                    type="text"
+                            <SettingsRow
+                              label="Username"
+                              description="Used for team mentions, comments, and assignment tags."
+                            >
+                              <div className="flex w-full flex-col items-start gap-1.5 sm:w-[240px] sm:items-end">
+                                <div className="relative w-full">
+                                  <TextField
                                     aria-label="Username"
                                     value={username}
-                                    onChange={handleUsernameChange}
-                                    onBlur={handleSaveUsername}
-                                    onKeyDown={(e) => e.key === "Enter" && e.target.blur()}
-                                    placeholder="cyruskjones"
-                                    className={`w-full h-8 px-2.5 pr-7 rounded-lg bg-surface-hover border text-[12px] text-foreground placeholder:text-text-muted focus:outline-none transition-colors ${
-                                      usernameStatus.status === "taken"
-                                        ? "border-red-500/60 focus:border-red-500"
-                                        : usernameStatus.status === "available"
-                                        ? "border-emerald-500/60 focus:border-emerald-500"
-                                        : "border-border focus:border-accent"
-                                    }`}
-                                  />
+                                    isInvalid={usernameStatus.status === "taken"}
+                                    onChange={(val) => handleUsernameChange({ target: { value: val } })}
+                                  >
+                                    <InputBase
+                                      size="small"
+                                      placeholder="cyruskjones"
+                                      className="font-mono pe-6"
+                                      onBlur={handleSaveUsername}
+                                      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                                    />
+                                  </TextField>
                                   {usernameStatus.status === "checking" && (
-                                    <div className="absolute right-2 top-1/2 -translate-y-1/2">
-                                      <div className="w-3.5 h-3.5 border-2 border-zinc-400 border-t-transparent rounded-full animate-spin" />
+                                    <div className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2">
+                                      <div className="size-3.5 animate-spin rounded-full border-2 border-text-tertiary border-t-transparent" />
                                     </div>
                                   )}
                                   {usernameStatus.status === "available" && (
-                                    <Check size={13} className="absolute right-2 top-1/2 -translate-y-1/2 text-emerald-500" />
+                                    <RiCheckLine
+                                      className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-status-lime-text"
+                                      aria-hidden
+                                    />
                                   )}
                                   {usernameStatus.status === "taken" && (
-                                    <AlertCircle size={13} className="absolute right-2 top-1/2 -translate-y-1/2 text-red-500" />
+                                    <AlertCircle
+                                      size={13}
+                                      className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-status-rose-text"
+                                    />
                                   )}
                                 </div>
 
                                 {usernameStatus.status === "taken" && (
-                                  <div className="w-full sm:w-60 mt-2 p-2 rounded-lg bg-red-500/5 dark:bg-red-500/10 border border-red-500/20 text-left space-y-1.5 animate-in fade-in duration-150">
-                                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-red-600 dark:text-red-400">
+                                  <div className="flex w-full flex-col gap-1.5 rounded-2lg bg-status-rose-background p-2.5 text-left">
+                                    <div className="flex items-center gap-1.5 text-caption-1-medium text-status-rose-text">
                                       <AlertCircle size={12} className="shrink-0" />
                                       <span>@{username} is already taken</span>
                                     </div>
                                     {usernameStatus.suggestions.length > 0 && (
-                                      <div>
-                                        <span className="text-[10.5px] text-zinc-500 dark:text-zinc-400 block mb-1">
-                                          Available suggestions:
-                                        </span>
-                                        <div className="flex flex-wrap gap-1">
-                                          {usernameStatus.suggestions.map((sug) => (
-                                            <button
-                                              key={sug}
-                                              type="button"
-                                              onClick={() => handleApplySuggestion(sug)}
-                                              className="px-2 py-0.5 rounded text-[10.5px] font-mono font-medium bg-[#5e6ad2]/10 hover:bg-[#5e6ad2]/20 text-[#5e6ad2] dark:text-[#818cf8] border border-[#5e6ad2]/25 transition-all cursor-pointer"
-                                              title={`Use @${sug}`}
-                                            >
-                                              @{sug}
-                                            </button>
-                                          ))}
-                                        </div>
+                                      <div className="flex flex-wrap gap-1">
+                                        {usernameStatus.suggestions.map((sug) => (
+                                          <button
+                                            key={sug}
+                                            type="button"
+                                            onClick={() => handleApplySuggestion(sug)}
+                                            className="cursor-pointer rounded-md bg-background-primary-default px-2 py-0.5 font-mono text-caption-1-medium text-text-primary transition-colors hover:bg-background-primary-hover"
+                                            title={`Use @${sug}`}
+                                          >
+                                            @{sug}
+                                          </button>
+                                        ))}
                                       </div>
                                     )}
                                   </div>
                                 )}
 
-                                {usernameStatus.status === "available" && username !== initialUsernameRef.current && (
-                                  <div className="w-full sm:w-60 mt-1 text-left sm:text-right">
-                                    <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium inline-flex items-center gap-1">
-                                      <Check size={11} strokeWidth={2.5} /> @{username} is available
+                                {usernameStatus.status === "available" &&
+                                  username !== initialUsernameRef.current && (
+                                    <span className="inline-flex items-center gap-1 text-caption-1-medium text-status-lime-text">
+                                      <RiCheckLine className="size-3.5" aria-hidden />@{username} is available
                                     </span>
-                                  </div>
-                                )}
+                                  )}
                               </div>
-                            </div>
-                          </div>
+                            </SettingsRow>
+                          </SettingsCard>
                         </div>
 
-                        {/* Workspace Access */}
-                        <div className="space-y-1">
-                          <div className="pt-2 pb-2">
-                            <h4 className="text-[13px] font-semibold text-foreground">
-                              Workspace Access
-                            </h4>
-                          </div>
-                          <div className="divide-y divide-border-subtle border-t border-b border-border-subtle">
-                            <div className="py-3.5 flex items-center justify-between gap-3">
-                              <div className="space-y-0.5 max-w-sm">
-                                <span className="text-[13px] font-medium text-foreground block">
-                                  Leave Workspace
-                                </span>
-                                <span className="text-[11.5px] text-text-muted block">
-                                  Remove yourself and relinquish your membership in this workspace.
-                                </span>
-                              </div>
-                              <button
-                                type="button"
+                        <div className="flex flex-col gap-2">
+                          <SettingsSectionLabel>Workspace Access</SettingsSectionLabel>
+                          <SettingsCard>
+                            <SettingsRow
+                              label="Leave workspace"
+                              description="Remove yourself and relinquish membership in this workspace."
+                            >
+                              <Button
+                                variant="secondary"
+                                size="small"
+                                leadingIcon={RiLogoutBoxRLine}
+                                className="text-text-destructive"
                                 onClick={() => setIsLeaveWorkspaceModalOpen(true)}
-                                className="text-[12.5px] font-medium text-red-500 hover:text-red-400 transition-colors cursor-pointer shrink-0"
                               >
                                 Leave workspace
-                              </button>
-                            </div>
-                          </div>
+                              </Button>
+                            </SettingsRow>
+                          </SettingsCard>
                         </div>
                       </div>
                     </UserProfile.Page>
@@ -1876,7 +1826,7 @@ export default function Settings() {
           )}
 
           {/* ========================================================================= */}
-          {/* 5. WORKSPACE: AGENT PERSONALIZATION                                       */}
+          {/* 5. WORKSPACE: AGENT PERSONALIZATION (BoardUI Rules & Workflows style)     */}
           {/* ========================================================================= */}
           {activeTab === "agent" && (
             isGuest ? (
@@ -1886,15 +1836,28 @@ export default function Settings() {
                 featureName="Kriri AI Agent settings"
               />
             ) : (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2">
-                  <KririAgentIcon size={22} className="text-[#5e6ad2]" />
-                  <span>Agent</span>
-                </h1>
-                <p className="text-[13px] text-text-muted mt-1">
-                  Personalize how Kriri Agent reasons, communicates, and collaborates with your team.
-                </p>
+            <div className="flex w-full max-w-[840px] flex-col gap-6">
+              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                <div className="flex flex-col gap-0.5">
+                  <h1 className="text-title-3-medium text-text-primary">Agent</h1>
+                  <p className="text-body-2-regular text-text-secondary">
+                    Personalize how Kriri Agent reasons, communicates, and collaborates.
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Chip variant="caption" color="lime" className="gap-1.5">
+                    <span className="size-1.5 rounded-full bg-status-lime-text" aria-hidden />
+                    Online
+                  </Chip>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    leadingIcon={RiSparklingLine}
+                    onClick={() => setIsAIAssistantOpen(true)}
+                  >
+                    Open Agent
+                  </Button>
+                </div>
               </div>
 
               {isReadOnly && (
@@ -1905,274 +1868,291 @@ export default function Settings() {
                 />
               )}
 
-              <fieldset disabled={isReadOnly} className={isReadOnly ? "pointer-events-none opacity-75" : "contents"}>
-
-              <ClerkCard
-                title="Agent Configuration"
-                description="Configure persona parameters, system instructions, and autonomous capabilities."
-                badge={
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      Online & Active
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setIsAIAssistantOpen(true)}
-                      className="h-8 px-2.5 rounded-lg bg-surface-hover hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-foreground border border-border text-[11.5px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <KririAgentIcon size={13} />
-                      <span>Open Agent</span>
-                    </button>
-                  </div>
-                }
+              <fieldset
+                disabled={isReadOnly}
+                className={cx(
+                  "flex flex-col gap-6 border-0 p-0 m-0 min-w-0",
+                  isReadOnly && "pointer-events-none opacity-75",
+                )}
               >
-                {/* 1. Communication & Persona */}
-                <ClerkSection
-                  title="Communication & Persona"
-                  description="Control how the agent formats responses, explanations, and action proposals."
-                >
-                  <ClerkRow
-                    title="Response Style"
-                    description="Tone and formatting depth for suggestions, summaries, and action plans."
+                <SettingsCard>
+                  <SettingsRow
+                    label="Response style"
+                    description="Tone and depth for suggestions, summaries, and action plans."
                   >
-                    <ClerkSelect
-                      value={agentTone}
-                      onChange={(e) => {
-                        setAgentTone(e.target.value);
-                        playUiSound("toggle");
+                    <Select
+                      aria-label="Response style"
+                      size="sm"
+                      className="min-w-[196px]"
+                      isDisabled={isReadOnly}
+                      selectedKey={agentTone}
+                      onSelectionChange={(key) => {
+                        if (key) {
+                          setAgentTone(String(key));
+                          playUiSound("toggle");
+                        }
                       }}
-                      options={[
-                        { value: "concise", label: "Concise & Direct (Linear speed)" },
-                        { value: "collaborative", label: "Collaborative & Detailed" },
-                        { value: "technical", label: "Technical & Rigorous" },
-                      ]}
-                      minWidth="min-w-[240px]"
-                    />
-                  </ClerkRow>
-                </ClerkSection>
+                    >
+                      <SelectItem id="concise">Concise & Direct</SelectItem>
+                      <SelectItem id="collaborative">Collaborative & Detailed</SelectItem>
+                      <SelectItem id="technical">Structured & Analytical</SelectItem>
+                    </Select>
+                  </SettingsRow>
 
-                {/* 2. Custom Workspace Instructions */}
-                <div className="space-y-1">
-                  <div className="pt-3 pb-2 flex items-center justify-between">
-                    <div>
-                      <h4 className="text-[13px] font-semibold text-foreground">
-                        Custom Workspace Instructions
-                      </h4>
-                      <p className="text-[11.5px] text-text-muted mt-0.5 leading-relaxed">
-                        Project tech stack, coding standards, naming conventions, and team guidelines.
-                      </p>
-                    </div>
-                    <span className="text-[11px] font-mono text-text-muted">
-                      {agentInstructions.length}/1000
-                    </span>
+                  <SettingsRow
+                    label="Reasoning depth"
+                    description="Inference depth for chat, planning, and task generation."
+                  >
+                    <SegmentedControl
+                      aria-label="Reasoning depth"
+                      isDisabled={isReadOnly}
+                      selectedKeys={new Set([agentReasoningDepth])}
+                      onSelectionChange={(keys) => {
+                        const first = [...keys][0];
+                        if (first) {
+                          setAgentReasoningDepth(String(first));
+                          playUiSound("toggle");
+                        }
+                      }}
+                    >
+                      <SegmentedControlItem id="balanced">Balanced</SegmentedControlItem>
+                      <SegmentedControlItem id="deep">Deep</SegmentedControlItem>
+                    </SegmentedControl>
+                  </SettingsRow>
+
+                  <SettingsRow
+                    label="Cross-session memory"
+                    description="Retain key project decisions from your 3 most recent conversations."
+                  >
+                    <Switch
+                      size="md"
+                      aria-label="Cross-session context memory"
+                      isDisabled={isReadOnly}
+                      isSelected={agentMemory}
+                      onChange={(next) => {
+                        setAgentMemory(next);
+                      }}
+                    />
+                  </SettingsRow>
+                </SettingsCard>
+
+                {/* Autonomous Capabilities (BoardUI Rules & Workflows style) */}
+                <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-0.5 px-3">
+                    <p className="text-body-2-medium text-text-secondary">
+                      Autonomous Capabilities
+                    </p>
+                    <p className="text-caption-1-regular text-text-tertiary">
+                      Behaviors the agent applies proactively.{" "}
+                      {[
+                        agentAutoSubtasks,
+                        agentArchBlueprints,
+                        agentClarifyingDecisions,
+                        agentProactiveRisk,
+                      ].filter(Boolean).length}{" "}
+                      of 4 on.
+                    </p>
                   </div>
-
-                  <div className="border-t border-b border-border-subtle py-3.5 space-y-3">
-                    <textarea
-                      aria-label="Agent custom instructions"
-                      rows={3}
-                      maxLength={1000}
-                      value={agentInstructions}
-                      onChange={(e) => setAgentInstructions(e.target.value)}
-                      placeholder="e.g. We use React 19 with Tailwind CSS. Propose concise modular components, adhere to TypeScript strictness, and format PR descriptions with bulleted verification checklists..."
-                      className="w-full h-22 p-2.5 rounded-lg bg-surface-hover border border-border text-[12px] text-foreground placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-[var(--accent)] resize-none transition-colors"
-                    />
-
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[11px] text-text-muted font-medium mr-1 flex items-center gap-1">
-                          <Wand2 size={12} />
-                          Quick insert:
-                        </span>
-                        {[
-                          { label: "+ React & Tailwind", text: " Use React functional components with Tailwind CSS utility classes." },
-                          { label: "+ Strict TypeScript", text: " Provide type-safe interfaces for all data structures and props." },
-                          { label: "+ Bulleted summaries", text: " Format all plans and PR descriptions with punchy bullet points." },
-                          { label: "+ Architecture first", text: " Provide high-level system diagrams before writing implementation details." },
-                        ].map((chip) => (
-                          <button
-                            key={chip.label}
-                            type="button"
-                            onClick={() => {
-                              setAgentInstructions((prev) => {
-                                const trimmed = prev.trim();
-                                return trimmed ? `${trimmed}${chip.text}` : chip.text.trim();
-                              });
-                              playUiSound("toggle");
-                            }}
-                            className="px-2 py-0.5 rounded text-[11px] font-medium bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.08] dark:hover:bg-white/[0.1] text-foreground transition-colors cursor-pointer"
-                          >
-                            {chip.label}
-                          </button>
-                        ))}
+                  <SettingsCard>
+                    {[
+                      {
+                        label: "Milestone decomposition",
+                        tag: "Always",
+                        color: "blue",
+                        description:
+                          "Propose subtasks, issue breakdowns, and realistic time estimates.",
+                        checked: agentAutoSubtasks,
+                        onChange: setAgentAutoSubtasks,
+                      },
+                      {
+                        label: "Project plans & diagrams",
+                        tag: "Planning",
+                        color: "purple",
+                        description:
+                          "Draft workflow outlines, milestone maps, and dependency views.",
+                        checked: agentArchBlueprints,
+                        onChange: setAgentArchBlueprints,
+                      },
+                      {
+                        label: "Interactive clarifying decisions",
+                        tag: "Decision",
+                        color: "cyan",
+                        description:
+                          "Surface choice cards when trade-offs are ambiguous.",
+                        checked: agentClarifyingDecisions,
+                        onChange: setAgentClarifyingDecisions,
+                      },
+                      {
+                        label: "Risk & bottleneck flagging",
+                        tag: "Safety",
+                        color: "orange",
+                        description:
+                          "Highlight blocked dependencies and overdue milestones.",
+                        checked: agentProactiveRisk,
+                        onChange: setAgentProactiveRisk,
+                      },
+                    ].map((rule) => (
+                      <div
+                        key={rule.label}
+                        className="flex min-h-[58px] w-full flex-col items-start justify-between gap-2.5 border-b border-separator-border py-2.5 pe-3 last:border-b-0 sm:flex-row sm:items-center sm:gap-4"
+                      >
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-body-regular text-text-primary">{rule.label}</p>
+                            <Chip variant="caption" color={rule.color}>
+                              {rule.tag}
+                            </Chip>
+                          </div>
+                          <p className="text-body-2-regular text-text-secondary">
+                            {rule.description}
+                          </p>
+                        </div>
+                        <div className="shrink-0 self-start sm:self-auto">
+                          <Switch
+                            size="md"
+                            aria-label={rule.label}
+                            isDisabled={isReadOnly}
+                            isSelected={rule.checked}
+                            onChange={(next) => rule.onChange(next)}
+                          />
+                        </div>
                       </div>
-                      {agentInstructions && (
-                        <button
-                          type="button"
-                          onClick={() => setAgentInstructions("")}
-                          className="text-[11px] text-text-muted hover:text-red-500 transition-colors cursor-pointer"
+                    ))}
+
+                    {isAdminOrOwner && (
+                      <div className="flex min-h-[58px] w-full flex-col items-start justify-between gap-2.5 py-2.5 pe-3 sm:flex-row sm:items-center sm:gap-4">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-background-tertiary-default text-foreground-icon-secondary">
+                            <RiLineChartLine className="size-4" aria-hidden />
+                          </span>
+                          <div className="flex min-w-0 flex-col">
+                            <p className="text-body-regular text-text-primary">
+                              Usage & Limits Telemetry
+                            </p>
+                            <p className="text-body-2-regular text-text-secondary">
+                              Inspect live token usage, latency, and OpenRouter model routing.
+                            </p>
+                          </div>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          onClick={() => handleSelectTab("usage")}
                         >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                          View usage
+                        </Button>
+                      </div>
+                    )}
+                  </SettingsCard>
                 </div>
 
-                {/* 3. Autonomous Capabilities */}
-                <ClerkSection
-                  title="Autonomous Capabilities"
-                  description="Configure proactive reasoning behaviors and workflow automation triggers."
-                >
-                  <ClerkRow
-                    title="Milestone Decomposition"
-                    description="Proactively propose actionable subtasks, issue breakdowns, and estimated story points."
-                  >
-                    <ClerkSwitch
-                      checked={agentAutoSubtasks}
-                      onChange={() => {
-                        setAgentAutoSubtasks(!agentAutoSubtasks);
-                        playUiSound("toggle");
-                      }}
-                      ariaLabel="Milestone Decomposition"
-                    />
-                  </ClerkRow>
-
-                  <ClerkRow
-                    title="System Architecture & Blueprints"
-                    description="Generate Mermaid dataflow diagrams, entity-relationship schemas, and module contracts."
-                  >
-                    <ClerkSwitch
-                      checked={agentArchBlueprints}
-                      onChange={() => {
-                        setAgentArchBlueprints(!agentArchBlueprints);
-                        playUiSound("toggle");
-                      }}
-                      ariaLabel="System Architecture & Blueprints"
-                    />
-                  </ClerkRow>
-
-                  <ClerkRow
-                    title="Interactive Clarifying Decisions"
-                    description="Surface structured multiple-choice decision cards when requests have ambiguous architectural trade-offs."
-                  >
-                    <ClerkSwitch
-                      checked={agentClarifyingDecisions}
-                      onChange={() => {
-                        setAgentClarifyingDecisions(!agentClarifyingDecisions);
-                        playUiSound("toggle");
-                      }}
-                      ariaLabel="Interactive Clarifying Decisions"
-                    />
-                  </ClerkRow>
-
-                  <ClerkRow
-                    title="Risk & Bottleneck Flagging"
-                    description="Highlight blocked task dependencies, overdue milestones, and workload hotspots in workspace audits."
-                  >
-                    <ClerkSwitch
-                      checked={agentProactiveRisk}
-                      onChange={() => {
-                        setAgentProactiveRisk(!agentProactiveRisk);
-                        playUiSound("toggle");
-                      }}
-                      ariaLabel="Risk & Bottleneck Flagging"
-                    />
-                  </ClerkRow>
-                </ClerkSection>
-
-                {/* 4. Reasoning & Context */}
-                <ClerkSection
-                  title="Reasoning & Context"
-                  description="Control model inference depth and long-term conversation continuity."
-                >
-                  <ClerkRow
-                    title="Reasoning Depth"
-                    description="Select inference depth for chat, planning, and task generation."
-                  >
-                    <ClerkSelect
-                      value={agentReasoningDepth}
-                      onChange={(e) => {
-                        setAgentReasoningDepth(e.target.value);
-                        playUiSound("toggle");
-                      }}
-                      options={[
-                        { value: "balanced", label: "Balanced (Fast)" },
-                        { value: "deep", label: "Deep Reasoning" },
-                      ]}
-                    />
-                  </ClerkRow>
-
-                  <ClerkRow
-                    title="Cross-Session Context Memory"
-                    description="Retain contextual project decisions and architectural guidelines across separate chat sessions."
-                  >
-                    <ClerkSwitch
-                      checked={agentMemory}
-                      onChange={() => {
-                        setAgentMemory(!agentMemory);
-                        playUiSound("toggle");
-                      }}
-                      ariaLabel="Cross-Session Context Memory"
-                    />
-                  </ClerkRow>
-                </ClerkSection>
-
-                {/* 5. Telemetry Link (Admin/Owner only) */}
-                {isAdminOrOwner && (
-                  <ClerkSection>
-                    <ClerkRow
-                      title="Usage & Limits Telemetry"
-                      description="Monitor live token consumption, average inference latency, and OpenRouter model routing."
-                    >
-                      <button
-                        type="button"
-                        onClick={() => handleSelectTab("usage")}
-                        className="h-8 px-3 rounded-lg bg-surface-hover hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-foreground border border-border text-[12px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+                {/* Custom Workspace Instructions */}
+                <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-0.5 px-3">
+                    <p className="text-body-2-medium text-text-secondary">
+                      Custom Workspace Instructions
+                    </p>
+                    <p className="text-caption-1-regular text-text-tertiary">
+                      Planning style, team conventions, and update guidelines applied to every prompt.
+                    </p>
+                  </div>
+                  <SettingsCard>
+                    <div className="flex flex-col gap-3 py-3 pe-3">
+                      <TextField
+                        aria-label="Agent custom instructions"
+                        value={agentInstructions}
+                        maxLength={1000}
+                        isDisabled={isReadOnly}
+                        onChange={setAgentInstructions}
                       >
-                        <span>View Usage</span>
-                        <ChevronRight size={13} />
-                      </button>
-                    </ClerkRow>
-                  </ClerkSection>
-                )}
-              </ClerkCard>
+                        <TextareaBase
+                          size="small"
+                          rows={3}
+                          resize="none"
+                          placeholder="e.g. Group work by milestone, flag overdue blockers first, and format weekly updates as short bullet points with clear owners..."
+                        />
+                      </TextField>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[
+                            {
+                              label: "+ Owners & due dates",
+                              text: " Always suggest clear owners, priorities, and target dates when breaking down tasks.",
+                            },
+                            {
+                              label: "+ Milestone focus",
+                              text: " Organize plans around milestones and highlight dependencies between deliverables.",
+                            },
+                            {
+                              label: "+ Bulleted summaries",
+                              text: " Format all updates, recaps, and plans as short, scannable bullet points.",
+                            },
+                            {
+                              label: "+ Flag blockers first",
+                              text: " Call out overdue work, blocked dependencies, and schedule risks before general updates.",
+                            },
+                          ].map((chip) => (
+                            <Button
+                              key={chip.label}
+                              variant="secondary"
+                              size="xs"
+                              disabled={isReadOnly}
+                              onClick={() => {
+                                setAgentInstructions((prev) => {
+                                  const trimmed = prev.trim();
+                                  return trimmed ? `${trimmed}${chip.text}` : chip.text.trim();
+                                });
+                                playUiSound("toggle");
+                              }}
+                            >
+                              {chip.label}
+                            </Button>
+                          ))}
+                          {agentInstructions && (
+                            <button
+                              type="button"
+                              disabled={isReadOnly}
+                              onClick={() => setAgentInstructions("")}
+                              className="cursor-pointer rounded-md px-2 py-1 text-caption-1-medium text-text-secondary transition-colors hover:bg-background-tertiary-default hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        <span className="font-mono text-caption-1-regular text-text-tertiary tabular-nums">
+                          {agentInstructions.length}/1000
+                        </span>
+                      </div>
+                    </div>
+                  </SettingsCard>
+                </div>
               </fieldset>
 
-              {/* ACTION BUTTONS */}
               {!isReadOnly && (
-                <div className="pt-2 flex items-center justify-between gap-3">
-                  <button
-                    type="button"
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    leadingIcon={RiRestartLine}
                     onClick={handleResetAgent}
-                    className="flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-text-muted hover:text-foreground transition-colors cursor-pointer"
                   >
-                    <RotateCcw size={13} />
-                    <span>Reset to defaults</span>
-                  </button>
-
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="primary"
-                      size="small"
-                      onClick={handleSaveAgent}
-                      disabled={isSavingAgent}
-                      loading={isSavingAgent}
-                      className="h-9 px-4 text-[13px] rounded-lg"
-                    >
-                      {isSavingAgent ? (
-                        <span>Saving...</span>
-                      ) : agentSavedSuccess ? (
-                        <>
-                          <Check size={14} />
-                          <span>Saved</span>
-                        </>
-                      ) : (
-                        <span>Save changes</span>
-                      )}
-                    </Button>
-                  </div>
+                    Reset to defaults
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="small"
+                    leadingIcon={agentSavedSuccess ? RiCheckLine : undefined}
+                    onClick={handleSaveAgent}
+                    disabled={isSavingAgent}
+                    loading={isSavingAgent}
+                  >
+                    {isSavingAgent
+                      ? "Saving..."
+                      : agentSavedSuccess
+                      ? "Saved"
+                      : "Save changes"}
+                  </Button>
                 </div>
               )}
             </div>
@@ -2180,16 +2160,14 @@ export default function Settings() {
           )}
 
           {/* ========================================================================= */}
-          {/* 5b. WORKSPACE: USAGE & LIMITS (Telemetry & Gateway Metrics)               */}
+          {/* 5b. WORKSPACE: USAGE & LIMITS (BoardUI Billing style + BYOK gating)       */}
           {/* ========================================================================= */}
           {activeTab === "usage" && isAdminOrOwner && (
-            <div className="space-y-6 animate-in fade-in duration-200">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-900 dark:text-white">
-                  Usage & Limits
-                </h1>
-                <p className="text-[13px] text-zinc-500 dark:text-[#8a8f98] mt-1">
-                  Monitor live token consumption, model routing, and OpenRouter API metrics.
+            <div className="flex w-full max-w-[840px] flex-col gap-6">
+              <div className="flex flex-col gap-0.5">
+                <h1 className="text-title-3-medium text-text-primary">Usage & Limits</h1>
+                <p className="text-body-2-regular text-text-secondary">
+                  Connect your OpenRouter key to inspect live limits, model routing, and activity.
                 </p>
               </div>
 
@@ -2198,53 +2176,21 @@ export default function Settings() {
           )}
 
           {/* ========================================================================= */}
-          {/* 8. WORKSPACE & ACCOUNT: DANGER ZONE                                       */}
+          {/* 5c. WORKSPACE: STORAGE & DATA EXPORT (BoardUI Storage style)              */}
           {/* ========================================================================= */}
-          {activeTab === "danger" && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-                  Danger Zone
-                </h1>
-                <p className="text-[13px] text-text-muted mt-1">
-                  Irreversible actions for workspace removal and personal account deletion.
+          {activeTab === "storage" && !isGuest && !isReadOnly && (
+            <div className="flex w-full max-w-[840px] flex-col gap-6">
+              <div className="flex flex-col gap-0.5">
+                <h1 className="text-title-3-medium text-text-primary">Storage</h1>
+                <p className="text-body-2-regular text-text-secondary">
+                  Monitor your 250 MB per-user storage quota, manage uploaded files, and export workspace data.
                 </p>
               </div>
 
-              <ClerkCard
-                title="Danger Zone"
-                description="Irreversible actions for workspace removal and personal account deletion."
-              >
-                <ClerkSection>
-                  {!isGuest && isAdminOrOwner && (
-                    <ClerkRow
-                      title="Delete Workspace"
-                      description="Permanently destroy this workspace along with all issues, projects, and milestones."
-                    >
-                      <button
-                        type="button"
-                        onClick={handleDeleteWorkspaceClick}
-                        className="text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 text-[12.5px] font-medium transition-colors cursor-pointer shrink-0"
-                      >
-                        Delete workspace
-                      </button>
-                    </ClerkRow>
-                  )}
-
-                  <ClerkRow
-                    title="Delete Account"
-                    description="Permanently delete your profile, user credentials, and personal workspaces."
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setIsDeleteAccountModalOpen(true)}
-                      className="text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 text-[12.5px] font-medium transition-colors cursor-pointer shrink-0"
-                    >
-                      Delete account
-                    </button>
-                  </ClerkRow>
-                </ClerkSection>
-              </ClerkCard>
+              <WorkspaceStorageSettings
+                isAdminOrOwner={isAdminOrOwner}
+                currentUserId={currentWorkspace?.current_user_id ?? null}
+              />
             </div>
           )}
           </div>
@@ -2263,31 +2209,6 @@ export default function Settings() {
           />
         )}
       </Suspense>
-
-      {/* Confirmation Modals */}
-      <ConfirmModal
-        isOpen={isDeleteModalOpen}
-        onClose={() => setIsDeleteModalOpen(false)}
-        onConfirm={handleConfirmDeleteWorkspace}
-        title={`Delete "${workspaceName || organization?.name || "Workspace"}"`}
-        message="Are you sure you want to permanently delete this workspace? This will remove all associated projects, tasks, issues, and team data. This action cannot be undone."
-        confirmMatchText={workspaceName || organization?.name || "Software Development"}
-        confirmText={isDeletingWorkspace ? "Deleting..." : "Delete Workspace"}
-        cancelText="Cancel"
-        isDanger={true}
-      />
-
-      <ConfirmModal
-        isOpen={isDeleteAccountModalOpen}
-        onClose={() => setIsDeleteAccountModalOpen(false)}
-        onConfirm={handleConfirmDeleteAccount}
-        title="Delete Your Account"
-        message="Are you sure you want to delete your entire account? This will permanently delete your user profile, personal workspaces, projects, tasks, and data from the database. This action is irreversible."
-        confirmMatchText={userEmail || "delete my account"}
-        confirmText={isDeletingAccount ? "Deleting..." : "Delete Account"}
-        cancelText="Cancel"
-        isDanger={true}
-      />
 
       {/* Leave / Transfer Workspace Modal */}
       <Modal
@@ -2310,7 +2231,7 @@ export default function Settings() {
         <ModalBody>
           {isPersonalWorkspace ? (
             <p className="text-body-2-regular text-text-secondary leading-relaxed">
-              You cannot leave your personal workspace because you are the sole owner. Personal workspaces are permanently bound to your account. If you wish to delete your account entirely, navigate to the Danger Zone.
+              You cannot leave your personal workspace because you are the sole owner. Personal workspaces are permanently bound to your account. If you wish to delete your account entirely, navigate to Account & Security → Security.
             </p>
           ) : userRole === "owner" ? (
             <div className="space-y-4">
@@ -2356,7 +2277,7 @@ export default function Settings() {
                 </div>
               ) : (
                 <div className="p-3.5 rounded-xl bg-status-yellow-background border border-separator-border text-caption-1-regular text-status-yellow-text leading-relaxed">
-                  There are currently no other members in this workspace to transfer ownership to. To leave, invite a colleague from the Members directory first, or permanently delete the workspace from the Danger Zone.
+                  There are currently no other members in this workspace to transfer ownership to. To leave, invite a colleague from the Members directory first, or permanently delete the organization from Organization → General.
                 </div>
               )}
             </div>
@@ -2425,10 +2346,10 @@ export default function Settings() {
                   size="medium"
                   onClick={() => {
                     setIsLeaveWorkspaceModalOpen(false);
-                    handleSelectTab("danger");
+                    handleSelectTab("organization");
                   }}
                 >
-                  Delete Workspace
+                  Open Organization Settings
                 </Button>
               </>
             )

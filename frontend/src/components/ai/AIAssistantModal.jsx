@@ -15,13 +15,14 @@ import {
   CheckSquare,
 } from "lucide-react";
 import { api } from "../../lib/api";
+import { getAgentChatSettingsPayload } from "../../lib/agentSettings";
 import KririPromptInput from "./KririPromptInput";
 import RichTokenText from "../ui/RichTokenText";
 import { parseAgentSubmission, hasNonEmptyTokenContent } from "../../lib/tokenInputs";
 import { useWorkspaceRole } from "../../hooks/useWorkspaceRole";
 import InlineDecisionCard from "./InlineDecisionCard";
 import TodoList from "../agents/todo-list";
-import FormattedAIMessage from "./FormattedAIMessage";
+import TranslatableAIMessage from "./TranslatableAIMessage";
 import MissingApiKeyCard, { isMissingApiKeyMessage } from "./MissingApiKeyCard";
 import { generatePlanForPrompt, startPlanStepper } from "../../lib/agentPlanHelper";
 import { playUiSound } from "../../lib/sound";
@@ -283,17 +284,14 @@ export default function AIAssistantModal({
     setLoading(true);
 
     try {
-      const agentInstructions = localStorage.getItem("kriri-agent-instructions");
-      const agentTone = localStorage.getItem("kriri-agent-tone");
       const res = await api.post("/ai/chat", {
         message: rawMessage,
         command: command || undefined,
         mentions,
         conversation_id: conversationId,
         project_id: projectId || mentionedProjectId || undefined,
-        custom_instructions: agentInstructions || undefined,
-        tone: agentTone || undefined,
         access_mode: effectiveAccessMode,
+        ...getAgentChatSettingsPayload(),
       });
 
       if (res.conversation_id && !conversationId) {
@@ -692,7 +690,29 @@ export default function AIAssistantModal({
                         {msg.missing_api_key || isMissingApiKeyMessage(msg.content) ? (
                           <MissingApiKeyCard compact onNavigate={onClose} />
                         ) : (
-                          <FormattedAIMessage content={msg.content} />
+                          <TranslatableAIMessage
+                            compact
+                            message={msg}
+                            onTranslationSaved={(msgId, lang, entry) => {
+                              setMessages((prev) =>
+                                prev.map((m) => {
+                                  if (String(m.id) !== String(msgId)) return m;
+                                  const prevMeta =
+                                    m.metadata && typeof m.metadata === "object" ? m.metadata : {};
+                                  return {
+                                    ...m,
+                                    metadata: {
+                                      ...prevMeta,
+                                      translations: {
+                                        ...(prevMeta.translations || {}),
+                                        [lang]: entry,
+                                      },
+                                    },
+                                  };
+                                })
+                              );
+                            }}
+                          />
                         )}
                       </div>
                     )

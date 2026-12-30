@@ -32,8 +32,10 @@ export interface AgentThinkingProps {
   tone?: AgentThinkingTone;
   /** Animated highlight traveling across the label. */
   shimmer?: boolean;
-  /** Elapsed seconds since mount, rendered after the label. */
+  /** Elapsed seconds since mount (or `startedAt` epoch ms if provided). */
   showTimer?: boolean;
+  /** Optional `Date.now()` timestamp when the run began, so remounts continue counting seamlessly. */
+  startedAt?: number;
   className?: string;
 }
 
@@ -223,18 +225,21 @@ function InfinityIndicator() {
 
 /* ------------------------------------------------------------------ timer */
 
-function ElapsedTimer() {
+function ElapsedTimer({ startedAt }: { startedAt?: number }) {
   const localize = useTemplateCopy();
-  const [elapsed, setElapsed] = useState(0);
+  const [elapsed, setElapsed] = useState(() =>
+    startedAt ? Math.max(0, (Date.now() - startedAt) / 1000) : 0,
+  );
 
   useEffect(() => {
-    const started = performance.now();
+    const origin = startedAt ?? Date.now();
+    setElapsed(Math.max(0, (Date.now() - origin) / 1000));
     const id = window.setInterval(
-      () => setElapsed((performance.now() - started) / 1000),
+      () => setElapsed(Math.max(0, (Date.now() - origin) / 1000)),
       100,
     );
     return () => window.clearInterval(id);
-  }, []);
+  }, [startedAt]);
 
   return localize((
     <span className="font-mono text-caption-1-regular text-text-tertiary tabular-nums">
@@ -251,6 +256,7 @@ export function AgentThinking({
   tone,
   shimmer = true,
   showTimer = true,
+  startedAt,
   className,
 }: AgentThinkingProps) {
   const localize = useTemplateCopy();
@@ -271,7 +277,7 @@ export function AgentThinking({
       >
         {label}
       </span>
-      {showTimer && <ElapsedTimer />}
+      {showTimer && <ElapsedTimer startedAt={startedAt} />}
     </div>
   ));
 }

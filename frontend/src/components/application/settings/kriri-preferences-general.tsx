@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RiRestartLine, RiVolumeUpLine } from "@remixicon/react";
+import { RiDeleteBinLine, RiRestartLine, RiVolumeUpLine } from "@remixicon/react";
+import { clearApiCache } from "@/lib/api";
+import { persistSoundVolume } from "@/lib/audio-context";
+import { sileo } from "sileo";
 import { Button } from "@/components/base/buttons/button";
 import {
   SegmentedControl,
@@ -59,13 +62,30 @@ export function KririPreferencesGeneral() {
   }, []);
 
   const updateField = (field: string, value: string | boolean) => {
+    if (field === "soundVolume") {
+      persistSoundVolume(Number(value));
+    }
     const next = setExtendedPreference(field, value);
     setPrefs(next);
+    if (field === "soundVolume") {
+      playUiSound("select");
+    }
     showSaved();
   };
 
   const handleReset = () => {
+    persistSoundVolume(1);
     setPrefs(resetExtendedPreferences());
+    showSaved();
+  };
+
+  const handleClearCache = () => {
+    clearApiCache();
+    playUiSound("delete");
+    sileo.success({
+      title: "Local cache cleared",
+      description: "Cached workspace data was refreshed without signing you out.",
+    });
     showSaved();
   };
 
@@ -81,7 +101,7 @@ export function KririPreferencesGeneral() {
             <Select
               aria-label="Startup view"
               size="sm"
-              className="min-w-[144px]"
+              className="w-[168px]"
               selectedKey={prefs.defaultView}
               onSelectionChange={(key) => {
                 if (key) updateField("defaultView", String(key));
@@ -146,6 +166,55 @@ export function KririPreferencesGeneral() {
               <SegmentedControlItem id="110%">110%</SegmentedControlItem>
             </SegmentedControl>
           </SettingsRow>
+
+          <SettingsRow
+            label="Remember last active view"
+            description="Restore your previous Tasks or Projects layout when returning."
+          >
+            <Switch
+              size="sm"
+              aria-label="Remember last active view"
+              isSelected={Boolean(prefs.rememberLastView)}
+              onChange={(next) => updateField("rememberLastView", next)}
+            />
+          </SettingsRow>
+
+          <SettingsRow
+            label="Personal Tasks view"
+            description="Override the workspace default for your own Tasks screen."
+          >
+            <SegmentedControl
+              aria-label="Personal Tasks view"
+              selectedKeys={new Set([prefs.defaultTasksViewOverride || "workspace"])}
+              onSelectionChange={(keys) => {
+                const first = [...keys][0];
+                if (first) updateField("defaultTasksViewOverride", String(first));
+              }}
+            >
+              <SegmentedControlItem id="workspace">Default</SegmentedControlItem>
+              <SegmentedControlItem id="board">Board</SegmentedControlItem>
+              <SegmentedControlItem id="list">List</SegmentedControlItem>
+            </SegmentedControl>
+          </SettingsRow>
+
+          <SettingsRow
+            label="Personal Projects view"
+            description="Override the workspace default for your own Projects screen."
+          >
+            <SegmentedControl
+              aria-label="Personal Projects view"
+              selectedKeys={new Set([prefs.defaultProjectsViewOverride || "workspace"])}
+              onSelectionChange={(keys) => {
+                const first = [...keys][0];
+                if (first) updateField("defaultProjectsViewOverride", String(first));
+              }}
+            >
+              <SegmentedControlItem id="workspace">Default</SegmentedControlItem>
+              <SegmentedControlItem id="board">Board</SegmentedControlItem>
+              <SegmentedControlItem id="list">List</SegmentedControlItem>
+              <SegmentedControlItem id="timeline">Timeline</SegmentedControlItem>
+            </SegmentedControl>
+          </SettingsRow>
         </SettingsCard>
       </div>
 
@@ -166,6 +235,7 @@ export function KririPreferencesGeneral() {
             >
               <SegmentedControlItem id="monday">Monday</SegmentedControlItem>
               <SegmentedControlItem id="sunday">Sunday</SegmentedControlItem>
+              <SegmentedControlItem id="saturday">Saturday</SegmentedControlItem>
             </SegmentedControl>
           </SettingsRow>
 
@@ -210,7 +280,7 @@ export function KririPreferencesGeneral() {
             <Select
               aria-label="Calendar date order"
               size="sm"
-              className="min-w-[144px]"
+              className="w-[168px]"
               selectedKey={prefs.calendarDateOrder}
               onSelectionChange={(key) => {
                 if (key) updateField("calendarDateOrder", String(key));
@@ -252,6 +322,45 @@ export function KririPreferencesGeneral() {
           </SettingsRow>
 
           <SettingsRow
+            label="Sound volume"
+            description="Output level for synthesized Kriri UI sounds."
+          >
+            <SegmentedControl
+              aria-label="Sound volume"
+              isDisabled={!prefs.soundEffects}
+              selectedKeys={new Set([String(prefs.soundVolume || "1")])}
+              onSelectionChange={(keys) => {
+                const first = [...keys][0];
+                if (first) updateField("soundVolume", String(first));
+              }}
+            >
+              <SegmentedControlItem id="0.25">25%</SegmentedControlItem>
+              <SegmentedControlItem id="0.5">50%</SegmentedControlItem>
+              <SegmentedControlItem id="0.75">75%</SegmentedControlItem>
+              <SegmentedControlItem id="1">100%</SegmentedControlItem>
+            </SegmentedControl>
+          </SettingsRow>
+
+          <SettingsRow
+            label="Default Inbox snooze"
+            description="Preferred snooze duration highlighted inside Inbox triage menus."
+          >
+            <Select
+              aria-label="Default Inbox snooze"
+              size="sm"
+              className="w-[168px]"
+              selectedKey={prefs.defaultSnoozePreset || "later_today"}
+              onSelectionChange={(key) => {
+                if (key) updateField("defaultSnoozePreset", String(key));
+              }}
+            >
+              <SelectItem id="later_today">Later today (3h)</SelectItem>
+              <SelectItem id="tomorrow">Tomorrow (9 AM)</SelectItem>
+              <SelectItem id="next_week">Next week (7d)</SelectItem>
+            </Select>
+          </SettingsRow>
+
+          <SettingsRow
             label="Fluid animations"
             description="Enable motion transitions across panels, menus, and status shifts."
           >
@@ -290,6 +399,19 @@ export function KririPreferencesGeneral() {
       </div>
 
       <SettingsCard>
+        <SettingsRow
+          label="Clear local cache"
+          description="Drop cached workspace lists and view state without signing out."
+        >
+          <Button
+            variant="secondary"
+            size="small"
+            leadingIcon={RiDeleteBinLine}
+            onClick={handleClearCache}
+          >
+            Clear cache
+          </Button>
+        </SettingsRow>
         <SettingsRow
           label="Restore defaults"
           description="Reset general display, date/time, and feedback preferences."

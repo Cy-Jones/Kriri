@@ -9,11 +9,20 @@ import {
 import { cx } from "@/utils/cx";
 import { playUiSound } from "@/lib/sound";
 
-export function ActionMenu({ trigger, children, align = "end", side = "bottom", sideOffset = 6, className }) {
+export function ActionMenu({
+  trigger,
+  children,
+  align = "end",
+  side = "bottom",
+  sideOffset = 6,
+  className,
+  onOpenChange,
+}) {
   return (
     <DropdownPrimitive.Root
       onOpenChange={(open) => {
         if (open) playUiSound("open");
+        onOpenChange?.(open);
       }}
     >
       <DropdownPrimitive.Trigger asChild>{trigger}</DropdownPrimitive.Trigger>
